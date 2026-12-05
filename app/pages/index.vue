@@ -1,5 +1,48 @@
+<script setup lang="ts">
+const { create } = useChats()
+const text = ref('')
+const busy = ref(false)
+const error = ref('')
+const hour = new Date().getHours()
+const greeting = hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+const suggestions = [
+  'Explain how passkeys differ from passwords',
+  'Write a Dockerfile for a Nuxt 4 app',
+  'Review my SQL schema for chat history',
+  'Summarise the pi-durable resume flow',
+]
+
+const start = async (t = text.value) => {
+  if (busy.value || !t.trim()) return
+  busy.value = true
+  error.value = ''
+  try {
+    await navigateTo(`/chat/${await create(t)}`)
+  } catch (e) {
+    error.value = apiError(e, 'Could not start the chat. Try again.').message
+    busy.value = false
+  }
+}
+</script>
+
 <template>
-  <main class="flex min-h-svh items-center justify-center bg-(--ui-bg-panel)">
-    <h1 class="text-2xl font-semibold">piano</h1>
-  </main>
+  <UDashboardPanel :ui="{ body: 'items-center justify-center' }">
+    <template #header><UDashboardNavbar title="piano" /></template>
+    <template #body>
+      <div class="flex w-full max-w-2xl flex-col items-center gap-6 text-center">
+        <span class="grid size-11 place-items-center rounded-xl bg-primary text-inverted"><UIcon name="i-lucide-piano" class="size-6" /></span>
+        <div>
+          <p class="text-sm text-muted">{{ greeting }}</p>
+          <h1 class="text-2xl font-semibold">What are we working on?</h1>
+        </div>
+        <UChatPrompt v-model="text" class="w-full text-left" placeholder="Message piano…" :disabled="busy" :error="error ? new Error(error) : undefined" @submit="start()">
+          <UChatPromptSubmit :status="busy ? 'submitted' : 'ready'" :disabled="!text.trim()" />
+        </UChatPrompt>
+        <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
+        <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Suggestions">
+          <UButton v-for="s in suggestions" :key="s" :label="s" color="neutral" variant="soft" size="sm" :disabled="busy" @click="start(s)" />
+        </div>
+      </div>
+    </template>
+  </UDashboardPanel>
 </template>
