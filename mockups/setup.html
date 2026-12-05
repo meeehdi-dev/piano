@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Setup · piano</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('piano-theme')||'dark'}catch(e){}</script>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body data-page="setup">
+<a class="skip" href="#main">Skip to content</a>
+<button class="btn btn-ghost btn-icon corner" type="button" data-theme-toggle aria-label="Switch theme"></button>
+<!-- Nuxt UI: layout "auth" · UPageCard + UStepper-like indicator; steps = components/setup/Step*.vue -->
+<main class="auth top" id="main">
+  <div class="auth-card wide card"><div class="card-body">
+    <div class="auth-head"><span class="brand-mark"><svg data-i="piano"></svg></span><h1>Set up piano</h1></div>
+    <ol class="steps" id="steps" aria-label="Setup progress"></ol>
+    <div id="wizard" aria-live="polite"></div>
+  </div></div>
+  <!-- REVIEW ONLY, not part of the design -->
+  <div class="mockbar" role="group" aria-label="Mock state (design review only)"><b>Mock state (review only)</b>
+    <span class="sep"></span><span>Flow:</span><button type="button" data-group="mode" data-state="first">First setup</button><button type="button" data-group="mode" data-state="resetup">Re-setup</button>
+    <span class="sep"></span><span>Step 1 code:</span><button type="button" data-group="unlock" data-state="ok">Valid</button><button type="button" data-group="unlock" data-state="wrong">Wrong</button><button type="button" data-group="unlock" data-state="locked">Locked out</button>
+    <span class="sep"></span><span>Session:</span><button type="button" data-group="session" data-state="stale">Stale (confirm first)</button><button type="button" data-group="session" data-state="fresh">Fresh</button>
+    <span class="sep"></span><span>Claude result:</span><button type="button" data-group="claude" data-state="ok">Success</button><button type="button" data-group="claude" data-state="expired">Code expired</button><button type="button" data-group="claude" data-state="noplan">No Pro/Max</button><button type="button" data-group="claude" data-state="timeout">Timed out</button>
+    <span class="sep"></span><span class="dimmed">Deep links: ?mode=resetup&amp;step=passkey|model|default</span></div>
+</main>
+<!-- UModal -->
+<dialog id="confirm" aria-labelledby="c-t"><form method="dialog" onsubmit="return false"><h2 id="c-t">Delete passkey?</h2>
+  <p class="muted">“<span id="confirm-name"></span>” will no longer be able to sign in. This cannot be undone.</p>
+  <div class="foot"><button class="btn btn-ghost" type="button" data-close>Cancel</button><button class="btn btn-solid-danger" type="button" id="confirm-ok">Delete</button></div></form></dialog>
+</body></html>

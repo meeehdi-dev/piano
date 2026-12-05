@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Sign in · piano</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('piano-theme')||'dark'}catch(e){}</script>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body data-page="login">
+<a class="skip" href="#main">Skip to content</a>
+<button class="btn btn-ghost btn-icon corner" type="button" data-theme-toggle aria-label="Switch theme"></button>
+<!-- Nuxt UI: layout "auth" · UPageCard + UButton (passkey only) -->
+<main class="auth" id="main">
+  <div class="auth-card card"><div class="card-body">
+    <div class="auth-head"><span class="brand-mark"><svg data-i="piano"></svg></span><h1>piano</h1><p class="muted">Sign in to continue</p></div>
+    <div id="err" class="alert alert-error" role="alert" hidden style="margin-bottom:1rem"><svg data-i="alert"></svg><div><strong>Passkey sign-in failed</strong><p>No matching passkey was found or the request was cancelled. Try again.</p></div></div>
+    <button class="btn btn-solid btn-lg btn-block" type="button" id="signin"><svg data-i="key"></svg>Sign in with passkey</button>
+    <p class="sr-only" id="live" role="status" aria-live="polite"></p>
+  </div></div>
+  <p class="footnote">Lost your passkeys? <button class="link-btn" type="button" id="rec-btn" aria-expanded="false" aria-controls="recovery">Recovery</button></p>
+  <!-- UAlert variant=soft -->
+  <div class="alert alert-info auth-card" id="recovery" hidden><svg data-i="shield"></svg><div><strong>Recover access</strong>
+    <p>In Coolify → piano → Environment, set <code>SETUP_TOKEN</code> and restart. Then open <a href="setup.html">/setup</a> and enter it as your setup code. Remove it afterwards.</p></div></div>
+  <div class="mockbar" style="max-width:28rem" role="group" aria-label="Mock state (design review only)"><b>Mock (review only)</b><span>Result on click:</span>
+    <button type="button" data-state="ok">Success</button><button type="button" data-state="fail">Failure</button></div>
+</main>
+</body></html>

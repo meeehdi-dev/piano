@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Mockups · piano</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('piano-theme')||'dark'}catch(e){}</script>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<button class="btn btn-ghost btn-icon corner" type="button" data-theme-toggle aria-label="Switch theme"></button>
+<main class="index" id="main"><div><a class="brand" href="index.html"><span class="brand-mark"><svg data-i="piano"></svg></span> piano</a><h1 style="margin-top:1rem;font-size:1.5rem">Design mockups</h1>
+<p class="muted" style="margin-top:.4rem">Static HTML/JS, no build. Tokens mirror ~/code/spk (zinc neutral, amber primary, no borders). Mock-state toggles on auth pages are for review only. Try a narrow window for the mobile layout.</p></div>
+<ul class="gap-list">
+<li class="card"><a class="tile" href="setup.html"><svg data-i="shield"></svg><div><b>Setup wizard</b><span>4 steps: unlock, passkey, connect model, default model</span></div><svg data-i="right"></svg></a></li>
+<li class="card"><a class="tile" href="setup.html?mode=resetup"><svg data-i="shield"></svg><div><b>Setup wizard: re-setup</b><span>Signed in; Keep / Reconnect / Change</span></div><svg data-i="right"></svg></a></li>
+<li class="card"><a class="tile" href="login.html"><svg data-i="key"></svg><div><b>Sign in</b><span>Passkey only, loading state</span></div><svg data-i="right"></svg></a></li>
+<li class="card"><a class="tile" href="chat.html"><svg data-i="spark"></svg><div><b>Chat</b><span>Sidebar, streaming reply, Stop</span></div><svg data-i="right"></svg></a></li>
+<li class="card"><a class="tile" href="chat.html?new"><svg data-i="plus"></svg><div><b>Chat: empty state</b><span>New chat with suggestions</span></div><svg data-i="right"></svg></a></li>
+<li class="card"><a class="tile" href="settings.html"><svg data-i="sliders"></svg><div><b>Settings</b><span>Passkeys, model access, session</span></div><svg data-i="right"></svg></a></li>
+</ul></main>
+<script>document.body.dataset.page='index'</script>
+</body></html>
