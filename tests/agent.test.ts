@@ -22,7 +22,7 @@ const makeRuntime = (faux: ReturnType<typeof fauxProvider>, lease = { waitMs: 10
     DATA_DIR: dir, BETTER_AUTH_SECRET: 'a'.repeat(32), BETTER_AUTH_URL: 'http://localhost:3000', CREDENTIALS_KEY: key,
   }))
   const base = Layer.mergeAll(Db.layer, Crypto.layer).pipe(Layer.provideMerge(config))
-  const services = Layer.mergeAll(ModelAccess.layer, ClaudeProvider.layer).pipe(Layer.provideMerge(base))
+  const services = Layer.mergeAll(ModelAccess.layer, Layer.succeed(ClaudeProvider, ClaudeProvider.of({ available: false, register: () => Effect.void }))).pipe(Layer.provideMerge(base))
   return ManagedRuntime.make(Agent.make({ lease, providers: () => [faux.provider] }).pipe(Layer.provideMerge(services)))
 }
 

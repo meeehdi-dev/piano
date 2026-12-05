@@ -9,7 +9,8 @@
   "types": "./dist/provider.d.ts",
   "exports": {
     ".": { "types": "./dist/provider.d.ts", "import": "./dist/provider.js" },
-    "./stream": { "types": "./dist/stream.d.ts", "import": "./dist/stream.js" }
+    "./stream": { "types": "./dist/stream.d.ts", "import": "./dist/stream.js" },
+    "./model-catalog": { "types": "./dist/model-catalog.d.ts", "import": "./dist/model-catalog.js" }
   },
   "files": ["dist", "LICENSE"],
   "scripts": {

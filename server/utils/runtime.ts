@@ -4,6 +4,7 @@ import { AppConfig } from '../services/Config'
 import { Crypto } from '../services/Crypto'
 import { Db } from '../services/Db'
 import { Agent } from '../services/Agent'
+import { ClaudeLogin } from '../services/ClaudeLogin'
 import { ClaudeProvider } from '../services/ClaudeProvider'
 import { ModelAccess } from '../services/ModelAccess'
 
@@ -15,7 +16,7 @@ import { ModelAccess } from '../services/ModelAccess'
  * service in the same tier, move it to a new tier above (`Layer.provideMerge(prev)`).
  */
 const Core = Layer.mergeAll(Db.layer, Crypto.layer).pipe(Layer.provideMerge(AppConfig.layer))
-const Models = Layer.mergeAll(ModelAccess.layer, ClaudeProvider.layer).pipe(Layer.provideMerge(Core))
+const Models = Layer.mergeAll(ModelAccess.layer, ClaudeProvider.layer, ClaudeLogin.layer).pipe(Layer.provideMerge(Core))
 const Services = Layer.mergeAll(Agent.layer).pipe(Layer.provideMerge(Models))
 
 export const AppLayer = Services
