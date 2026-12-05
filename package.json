@@ -11,7 +11,8 @@
     "build": "nuxt build",
     "preview": "nuxt preview",
     "typecheck": "nuxt typecheck",
-    "test": "vitest run"
+    "test": "vitest run",
+    "postinstall": "pnpm --filter @piano/pi-claude-code build"
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.29",
@@ -19,6 +20,7 @@
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-durable": "1.8.0",
     "@nuxt/ui": "^4.13.1",
+    "@piano/pi-claude-code": "workspace:*",
     "better-auth": "1.7.29",
     "effect": "4.2.0",
     "nuxt": "^4.7.1"

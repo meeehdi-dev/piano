@@ -23,6 +23,9 @@ importers:
       '@nuxt/ui':
         specifier: ^4.13.1
         version: 4.13.1(405a6a4538dceeb5306a55d5cfd3f4c2)
+      '@piano/pi-claude-code':
+        specifier: workspace:*
+        version: link:packages/pi-claude-code
       better-auth:
         specifier: 1.7.29
         version: 1.7.29(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)))(vue@3.5.47(typescript@6.0.3))
@@ -42,6 +45,18 @@ importers:
       vue-tsc:
         specifier: ^3.4.0
         version: 3.4.0(typescript@6.0.3)
+
+  packages/pi-claude-code:
+    devDependencies:
+      '@earendil-works/pi-ai':
+        specifier: 1.8.0
+        version: 1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.14.1)(ws@8.23.1)(zod@4.6.7)
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
 
 packages:
 
@@ -4382,7 +4397,7 @@ snapshots:
       '@aws-sdk/types': 3.975.2
       '@smithy/core': 3.42.0
       '@smithy/fetch-http-handler': 5.8.1
-      '@smithy/node-http-handler': 4.12.1
+      '@smithy/node-http-handler': 4.14.2
       '@smithy/types': 4.21.0
       tslib: 2.9.1
 
