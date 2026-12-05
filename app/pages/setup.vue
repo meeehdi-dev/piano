@@ -13,6 +13,9 @@ const items = [
 const needsUnlock = computed(() => !state.value?.signedIn && !state.value?.unlocked)
 // Signed in = step 1 already satisfied; deep links (?step=…) jump straight in.
 const deep = STEPS[route.query.step as keyof typeof STEPS]
+// Only same-origin paths: `from` feeds navigateTo.
+const rawFrom = route.query.from
+const from = typeof rawFrom === 'string' && /^\/(?!\/)/.test(rawFrom) ? rawFrom : rawFrom === 'settings' ? '/settings' : undefined
 const step = ref(needsUnlock.value ? 0 : (deep ?? 1))
 
 async function unlocked() { await refresh(); step.value = 1 }
@@ -25,7 +28,8 @@ async function unlocked() { await refresh(); step.value = 1 }
       <UStepper v-model="step" :items="items" :linear="false" disabled size="xs" />
       <SetupStepUnlock v-if="step === 0" @unlocked="unlocked" />
       <SetupStepPasskey v-else-if="step === 1" :state="state" @refresh="refresh" @next="step = 2" />
-      <UAlert v-else color="info" variant="soft" title="Coming next" description="Connecting a model and picking a default arrive in the next update." />
+      <SetupStepConnect v-else-if="step === 2" :state="state" @refresh="refresh" @next="step = 3" />
+      <SetupStepModel v-else :state="state" :from="from" @refresh="refresh" />
     </div>
   </UCard>
 </template>
