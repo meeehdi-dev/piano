@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+allowBuilds:
+  esbuild: true
+  protobufjs: false
+  vue-demi: false
+# @nuxt/ui's CSS does `@import 'tailwindcss'`; hoist it instead of adding a direct dep.
+publicHoistPattern:
+  - tailwindcss

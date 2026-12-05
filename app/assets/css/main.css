@@ -1,0 +1,56 @@
+@import 'tailwindcss';
+@import '@nuxt/ui';
+
+@theme {
+  --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* White text on amber-500 is ~2:1; amber-700 gives ~5:1. Dark mode keeps amber-400 with dark text. */
+:root {
+  --ui-primary: var(--color-amber-700);
+  /* Main content panel and cards (`bg-(--ui-bg-panel)`). Light: between neutral-100 and 200, so it stands out from the neutral-50 sidebar. */
+  --ui-bg-panel: color-mix(in oklab, var(--ui-color-neutral-100) 50%, var(--ui-color-neutral-200));
+  /* Sidebar, header, overlays, and surfaces inside the panel (`bg-(--ui-bg-base)`). Base and panel alternate at each nesting level. */
+  --ui-bg-base: var(--ui-color-neutral-50);
+}
+.dark {
+  --ui-primary: var(--color-amber-400);
+  /* One step lighter than Nuxt UI's dark defaults, so the sidebar and header keep neutral-900 as the darkest surface. */
+  --ui-bg: var(--ui-color-neutral-800);
+  --ui-bg-muted: var(--ui-color-neutral-700);
+  --ui-bg-elevated: var(--ui-color-neutral-700);
+  --ui-bg-accented: var(--ui-color-neutral-600);
+  --ui-border: var(--ui-color-neutral-700);
+  --ui-border-muted: var(--ui-color-neutral-600);
+  --ui-border-accented: var(--ui-color-neutral-600);
+  --ui-bg-panel: color-mix(in oklab, var(--ui-bg-elevated) 25%, var(--ui-color-neutral-900));
+  --ui-bg-base: var(--ui-color-neutral-900);
+}
+
+/* Tailwind v4 dropped the pointer cursor on buttons; every clickable control gets it back. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='menuitem']:not([data-disabled]),
+  [role='menuitemcheckbox']:not([data-disabled]),
+  [role='menuitemradio']:not([data-disabled]),
+  [role='option']:not([data-disabled]),
+  [role='tab']:not([data-disabled]),
+  [role='switch']:not([data-disabled]),
+  [role='radio']:not([data-disabled]),
+  [role='checkbox']:not([data-disabled]),
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+
+  /* Keyboard focus only (not touch/mouse): primary outline on buttons and links. */
+  button:focus-visible,
+  a:focus-visible,
+  [role='button']:focus-visible,
+  [role='tab']:focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 2px;
+  }
+}
