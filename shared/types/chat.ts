@@ -84,4 +84,13 @@ export interface ChatUpdate {
   cursor: number
   /** True on branch change / file rewrite: replace local messages with `messages`. */
   reset?: true
+  /** Who holds the session file (null = nobody). Sent on every frame. */
+  owner?: 'piano' | 'terminal' | null
+  terminal?: { workspaceId: string; paneId: string }
+  /** Same status as the sidebar list. */
+  status?: ChatStatus
+  /** Texts queued behind the running turn (steer + follow-up), piano-owned only. */
+  queued?: string[]
+  /** Extension `notify` calls since the previous frame. */
+  notify?: Array<{ message: string; notifyType: 'info' | 'warning' | 'error' }>
 }

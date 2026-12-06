@@ -73,6 +73,21 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, herdr: Contex
   const touch = (id: string) => db.run('UPDATE project SET updated_at = ? WHERE id = ?', Date.now(), id)
 
   return {
+    /** Project owning `cwd` as one of its repos or herdr worktrees (worktrees need herdr online). */
+    byCwd: (cwdIn: string): Effect.Effect<{ project: Project; repo: string; worktree?: Worktree } | undefined, DbError> =>
+      Effect.gen(function*() {
+        const cwd = resolve(cwdIn)
+        const { ps, repos } = yield* rows()
+        const projectOf = (r: RepoRow) => build(ps.find((p) => p.id === r.project_id)!, repos, new Map())
+        const direct = repos.find((r) => r.path === cwd)
+        if (direct) return { project: projectOf(direct), repo: direct.path }
+        for (const r of repos) {
+          const worktree = (yield* worktreesOf(r.path)).find((w) => resolve(w.path) === cwd)
+          if (worktree) return { project: projectOf(r), repo: r.path, worktree }
+        }
+        return undefined
+      }),
+
     /** No worktrees here (one herdr call per repo is too much for a sidebar list). */
     list: () => rows().pipe(Effect.map(({ ps, repos }) => ps.map((p) => build(p, repos, new Map())))),
 
