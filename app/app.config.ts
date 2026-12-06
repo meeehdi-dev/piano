@@ -93,7 +93,7 @@ export default defineAppConfig({
       slots: { queue: 'border-0 bg-(--ui-bg-base)' },
       variants: { variant: { outline: { root: field }, subtle: { root: field }, soft: { root: field } } },
       compoundVariants: [
-        { color: ['neutral', 'primary', 'secondary', 'success', 'info', 'warning', 'error'], variant: ['outline', 'subtle', 'soft'], class: { root: 'has-[textarea:focus-visible]:bg-elevated has-[textarea:focus-visible]:ring-0 has-[textarea:focus-visible]:outline-0 has-[[contenteditable]:focus-visible]:bg-elevated has-[[contenteditable]:focus-visible]:ring-0 has-[[contenteditable]:focus-visible]:outline-0' } },
+        { color: ['neutral', 'primary', 'secondary', 'success', 'info', 'warning', 'error'], variant: ['outline', 'subtle', 'soft'], class: { root: 'has-[textarea:focus-visible]:ring-0 has-[textarea:focus-visible]:outline-0 has-[[contenteditable]:focus-visible]:ring-0 has-[[contenteditable]:focus-visible]:outline-0' } },
       ],
     },
     chatMessage: {
@@ -107,7 +107,7 @@ export default defineAppConfig({
     },
     dashboardSidebar: { variants: { side: { left: { root: 'border-e-0' } } } },
     dashboardPanel: { slots: { root: 'bg-(--ui-bg-base) lg:not-last:border-e-0', body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg [--ui-bg-field:var(--ui-bg-base)]' } },
-    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base)' } },
+    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) lg:px-8' } },
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
     // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.
