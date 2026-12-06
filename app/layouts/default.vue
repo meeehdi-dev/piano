@@ -82,7 +82,7 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
       :default-size="288"
       :collapsed-size="64"
       class="bg-(--ui-bg-base)"
-      :ui="{ body: 'gap-2 px-2', header: 'justify-center', content: 'bg-(--ui-bg-base)' }"
+      :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center', content: 'bg-(--ui-bg-base)' }"
     >
       <template #header="{ collapsed }">
         <NuxtLink to="/" class="flex w-full items-center justify-center gap-2 text-2xl font-bold text-primary" aria-label="piano">
