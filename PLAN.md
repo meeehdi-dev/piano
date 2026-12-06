@@ -1,198 +1,144 @@
-# piano: Phase 1 plan
+# piano: plan (pivot to pi + herdr + Tailscale)
 
-Private, single-owner, self-hosted remote agent orchestrator. Nuxt 4 + Nuxt UI frontend, pi-durable backend, better-auth (passkey only), Effect v4 on the server, deployed on Coolify.
+Private single-owner agent UI on the owner's Mac. Nuxt 4 + Nuxt UI, Effect v4 on the server. It drives the user's own **pi** (same sessions, same config), mirrors projects into **herdr**, and is reachable only over **Tailscale**.
 
 ## Goal
-- Sign in with a passkey (phone + laptop).
-- One setup wizard (first run and re-setup): unlock with setup code → passkey → connect **Claude subscription** (primary) or API key → default model.
-- Chats: sidebar with "New chat" + chat history; main panel = pi-durable conversation output, live streaming, full history.
-- Docker image ready for Coolify (no actual deploy yet).
+- Chat with pi from the phone or laptop. Open the same session in the terminal (`pi --resume`, `pi --session <id>`) and back, at any time, without losing or forking history.
+- pi's own config is the only source of truth: `~/.pi/agent/settings.json` (claude-code / claude-opus-5-5 / medium), packages (pi-claude-code, ponytail, @shopify/ai-toolkit), `auth.json`, `AGENTS.md`, extensions, skills, `trust.json`.
+- Projects = local git repos grouped under a name, mirrored as herdr workspaces/worktrees. Chats can run in a repo or worktree cwd.
+- No app login: tailnet-only access, checked by identity header.
 
-## Out of scope (Phase 1)
-Agent tools (bash/read/write), projects/repos/worktrees, multi-user, Coolify project/DNS creation, volume backups. (In-chat model switching moved into Phase 1.1.)
+**Out of scope:** GitHub cloning (local paths only), multi-user, a custom tool sandbox, editing pi settings/auth from piano, migrating Phase 1 chats (pi-durable), Funnel/public access, E2E tests.
 
-## Decisions
+## Removed / kept
+| Removed | Why |
+|---|---|
+| deps `better-auth`, `@better-auth/passkey`, `@earendil-works/pi-durable`, `@earendil-works/pi-ai`, `@earendil-works/chord`, `@piano/pi-claude-code` (workspace) + `postinstall` + `packages:` in `pnpm-workspace.yaml` | pi runs as a subprocess; Tailscale replaces auth |
+| `packages/pi-claude-code/`, `docs/spikes/s4-claude.md` | user's pi loads its own pi-claude-code package |
+| `Dockerfile`, `.dockerignore`, Coolify part of `README.md`, `.env.example` (rewritten) | runs natively on the Mac |
+| `server/services/{Agent,Lease,ModelAccess,Crypto,SetupGate,ClaudeLogin,ClaudeProvider,Chats}.ts`, `server/utils/{auth,claude,session,setupState,modelAccessInput,entries}.ts`, `server/api/{auth,setup,model-access}/**`, `server/api/chats/**` (rewritten) | pi-durable / auth / own credentials gone |
+| `app/pages/{login,setup,settings}.vue`, `app/layouts/auth.vue`, `app/components/setup/*`, `app/middleware/auth.global.ts`, `app/utils/auth-client.ts` | no login, no wizard |
+| env `BETTER_AUTH_*`, `CREDENTIALS_KEY`, `SETUP_TOKEN`, `CLAUDE_CONFIG_DIR`; `agent_lease`, `model_access`, `chat` tables | – |
+| tests `setup`, `claude`, `model-access*`, `agent`, `core` (crypto part), `chats`/`entries` (rewritten) | – |
+
+**Kept:** Nuxt 4, Nuxt UI 4.13, `@nuxtjs/mdc` 0.23.4, `effect` 4.2.0, spk style rules (`app.config.ts`, `main.css`), `ChatText` + `useMarkdown` (markdown + streaming fade), `ChatModelPicker` + `useModels` + `modelLabel`, `ChatStatusDot`, `useChats` + 4 s visible-only polling, `useChatStream` (SSE + reconnect), `cleanTitle`, `runtime.ts` (`run()`, `toHttpError`), `Db.ts` (new schema), `mockups/`.
+
+**New deps: none.** Removal only changes `package.json` + `pnpm-lock.yaml` (orchestrator, slice R0).
+
+## Architecture
 | Topic | Decision |
 |---|---|
-| Users | Single owner. Auth = security + phone access, not multi-tenancy. |
-| Auth | better-auth 1.7.29 + `@better-auth/passkey`, passkey only. No email/password/OTP (no email provider). 30-day sliding sessions. Rate limit on, IP from `cf-connecting-ip`. |
-| Bootstrap / recovery | **Setup code = security gate for the first passkey only** (and recovery). Setup mode is on when no owner exists OR `SETUP_TOKEN` env is set. No owner + no env: boot generates a random 128-bit one-time code (memory only) and prints `piano setup code: XXXX-…` in container logs (Jupyter-style); new code each boot until an owner exists. Recovery: set `SETUP_TOKEN` in Coolify + restart (boot warns while set). Constant-time check, rate limit (5/15min/IP), lockout after 20 failures → 5-min single-use signed grant cookie → `addPasskey({ createSession: true })` with `registration.requireSession: false` + `resolveUser` gated on the grant. `hooks.before` on registration requires grant OR fresh session. Code never stored or put in errors. |
-| Claude Code | Uses the Pro/Max **subscription**, never API billing (`ANTHROPIC_API_KEY` always stripped). Primary, no terminal needed (works from phone): in-app **Connect Claude**: server runs `claude auth login --claudeai` under a PTY (`script -qefc 'stty cols 500 rows 50; exec claude auth login --claudeai'`; `COLUMNS` does not size the pty, `stty` does) with a fresh staging `CLAUDE_CONFIG_DIR` → returns claude.ai URL → user approves, pastes the code shown → server feeds it; on exit 0 `claude auth status` must show `loggedIn` + `subscriptionType` (plan), then the staging dir atomically replaces `DATA_DIR/claude` (old kept on failure). No secret stored: the CLI owns and auto-refreshes the credentials; requests run with `CLAUDE_CONFIG_DIR=DATA_DIR/claude` (no token). One pending login, 10-min timeout, kill process group on cancel/timeout/shutdown, delete staging dir, never log output. Fallback (collapsed "Already have a token?"): paste a `claude setup-token` token (encrypted, `CLAUDE_CODE_OAUTH_TOKEN`, ~1-year expiry), with docs + install links. `node-pty` only if `script` fails (ask). pi-claude-code vendored at `d5b5e04` into `packages/pi-claude-code`. |
-| API key | Secondary option (anthropic/openai/openrouter), pi-ai `CredentialStore` on the `model_access` row. |
-| Default model | Chosen in the wizard; each chat copies it at creation. |
-| Settings | No forms: summary (passkeys, model access + token age/expiry, default model), each linking to its wizard step (`/setup?step=…`), plus Sign out. |
-| Server runtime | Nuxt 4 / Nitro, single Node process. Effect v4 for Config, Db, Crypto, ModelAccess, Agent, typed errors; one `ManagedRuntime` on `globalThis`, handlers call `run(effect)`. better-auth and UI stay plain. |
-| Data | `node:sqlite`, WAL, `busy_timeout=5000`. `DATA_DIR/app.sqlite` (better-auth + ours), `DATA_DIR/durable.sqlite` (pi-durable). |
-| Agent | One Harness + one pi-ai `Models`. One durable conversation per chat. `harness.resume()` on open. No tools. |
-| Secrets at rest | AES-256-GCM (`node:crypto`), key `CREDENTIALS_KEY` (back it up off-server). |
-| Streaming | SSE `GET /api/chats/:id/stream?since=`: `{entries, live}`, heartbeat 20s (Cloudflare idle timeout). Paged history via `entries?before=`. |
-| Deploy overlap | `agent_lease` row (15s TTL, renewed 5s). Harness opens lazily after acquiring it; SIGTERM closes + releases. `/api/health` never touches the Harness. |
-| Hosting | Coolify context `ovh`, server `ovh-app-1`, Dockerfile build (based on `~/code/spk/Dockerfile`), volume at `/app/data`, port 3000, healthcheck `127.0.0.1:3000/api/health`, memory limit ~1.5 GB, Cloudflare-proxied subdomain. Node = latest LTS. |
+| **pi integration** | **RPC subprocess**, not the SDK. Spawn the user's launcher `~/.pi/agent/bin/pi --mode rpc [--session <file>]` (it execs `install/releases/<current-version>`, so piano follows `pi update` on the next spawn). Own ~150-line JSONL client: split on LF only, never `readline` (rpc.md:52-54), correlate by `id` (rpc.md:37-44), events per json.md. *Why not SDK:* SDK sessions don't load the CLI's built-in codemode / tool_search / MCP extensions (sdk.md:116), so piano would differ from the terminal; extensions are aliased to the host's SDK copy (`dist/core/extensions/loader.js` `getAliases`), so an npm copy drifts from the installed pi on every update; importing from the release dir is untyped internal API; a hung extension or tool would run inside the Nitro process. RPC gives the exact terminal behaviour, a documented protocol, the extension-UI subprotocol (rpc-extension-ui.md) and crash isolation. Cost: one process per *active* session, a few seconds' startup. |
+| **Process lifecycle** | One RPC process per session file at most (`Map<file, Proc>`). Spawned on send / model change / pending UI. Closed (stdin EOF, rpc.md:91-95) 60 s after `agent_settled` with no pending dialog; all closed on Nitro `close`. `cwd` = session cwd (`--session` resumes in the session's cwd, sessions.md:16-21; a missing cwd exits with an error, sessions.md:30 → shown as "folder missing"). Child env = piano env **minus `HERDR_*` and `OSC7577_TOKEN`** so the herdr pi integration (`~/.pi/agent/extensions/herdr-agent-state.ts`, enabled only when `HERDR_ENV=1`) never reports piano's children into a pane. |
+| **New chat** | Spawn without `--session` in the target cwd; `set_model` / `set_thinking_level` if the picker differs from defaults; `prompt`; `get_state` → `sessionFile`, `sessionId`. The file appears only after the first user message (`session-manager.js` `_persist` / `_hasConversation`). Chat id = pi session id. |
+| **Model / thinking** | `get_available_models` (includes claude-code models from the user's pi-claude-code package), cached 10 min from a short-lived `--no-session` process. Thinking levels per model: `['off']` if `!reasoning`, else `off..high` minus levels mapped to `null`, plus `xhigh`/`max` only if `thinkingLevelMap` gives a string (models.md:116-126). Change = RPC `set_model` + `set_thinking_level` → `model_change` / `thinking_level_change` entries; RPC `set_model` never persists to settings.json (rpc-mode.js:385-393, `setModel` persists only with `options.persist`). Defaults for the home picker = settings.json `defaultProvider/defaultModel/defaultThinkingLevel` (read-only). |
+| **Reading sessions** | piano parses JSONL itself (session-format.md is the contract): header, `message`, `model_change`, `thinking_level_change`, `session_info`, `compaction`, `branch_summary`, `custom_message(display)`; unknown types ignored. **Active branch = walk `parentId` from the last entry** (that is what `_buildIndex` picks as leaf). Index cached per file by `(size, mtime)`; appended bytes parsed incrementally; size shrink = full reparse + `reset` to the client (pi `_rewriteFile` on migration / empty-file init). |
+| **Live view** | Persisted entries: tail the file (`fs.watch` + 1 s stat poll while a stream is open). Partial output: RPC `message_update` deltas (`text_delta`, `thinking_delta`, `toolcall_*`), replaced by `message_end` (json.md:70-99). Same mechanism follows a terminal-owned session (finalized entries only, no deltas). |
+| **Concurrency finding** | pi has **no session lock**. `SessionManager` keeps the tree in memory, appends with `appendFileSync`, parents new entries to its *in-memory* leaf, and never re-reads the file (`session-manager.js` `_persist`/`_appendEntry`). Two writers → each process's turns become a separate branch in one file; whichever wrote last becomes the leaf on next load; the other branch is only visible in `/tree`. `_rewriteFile` (migration, fork) truncates and can drop the other writer's lines. A terminal pi never sees piano's appended entries until it reopens the file (`/resume`, `pi --session`). |
+| **Concurrency rule** | **One writer per session file.** (1) piano's RPC process lives only while active (above). (2) Terminal owner = `herdr agent list` entry with `agent: "pi"` and `agent_session.value == file` (reported by the installed herdr pi integration v9). (3) Terminal-owned → piano shows it **read-only and follows it**, status from herdr (`working/blocked/idle/done`), composer replaced by "Open in terminal · `pi` in <workspace>". (4) Before spawning, piano re-checks herdr and refuses with 409 if terminal-owned. (5) Before each prompt piano compares file size with what its process last saw; if another writer appended, it closes and respawns so pi reloads the file. (6) No herdr (server down / pi outside herdr): warn "modified in the last 2 min, may be open elsewhere" and require a confirm tap. (7) Terminal picks up piano's turns on `/resume` (documented in the UI hint). |
+| **herdr model** | **(A) piano runs pi via RPC; herdr mirrors layout.** (B) drives the TUI via `agent prompt` / `agent read` / `send-keys`: no token streaming (screen scraping), dialogs and `/model` via key presses, fragile. (A) keeps full streaming and structured dialogs; switching = "Open in terminal": `herdr tab create --workspace <ws> --cwd <cwd> --label <title> --no-focus` → `.result.root_pane.pane_id` → `herdr pane run <pane> "pi --session <id>"` (only when piano holds no process for it). herdr then reports it as terminal-owned and piano goes read-only automatically. |
+| **herdr CLI from outside herdr** | Verified: with `env -i HOME PATH`, `herdr workspace list` reaches the default session socket `~/.config/herdr/herdr.sock`. Rules: absolute `HERDR_BIN` (default `~/.local/bin/herdr`); **never pass `--session`** (it "uses or creates" a session); before any call, `herdr session list --json` must show `default.running: true`, otherwise herdr is "offline" (sync skipped, UI says so, nothing fails); `execFile` with a 5 s timeout, parse `.result`, server errors = JSON on stderr exit 1, syntax = exit 2 (SKILL.md); always `--no-focus`; **never** `close`, `remove`, `server stop`, `--trust-repository`, `integration install`; never touch workspaces piano didn't create except reading them. |
+| **herdr sync** | Project repo → find workspace with `worktree.repo_root == path && !is_linked_worktree` in `workspace list`, else `workspace create --cwd <path> --label <repo> --no-focus`. New worktree → `worktree create --cwd <repo> --branch <b> --base <ref> --label <b> --no-focus` (herdr owns the path, e.g. `~/.herdr/worktrees/<repo>/<b>`). Worktree list → `worktree list --cwd <repo>`. Nothing about workspaces/worktrees is stored by piano. Agent presence → one server poller of `agent list` every 3 s while any client is connected. |
+| **Exposure** | **(b) `tailscale serve` on the Mac's own node** now: `https://mehdis-macbook-pro.tail32b098.ts.net`, saved to the phone's Home Screen as "piano". (a) Tailscale Services (`--service=svc:piano`) is rejected: the Mac is an untagged personal node, and Services need a tag-owned host plus admin approval (verify in docs); tagging the laptop changes its ownership and key expiry. (c) A second node named `piano` (userspace `tailscaled` or a tsnet binary) gives `https://piano.<tailnet>.ts.net` but adds tooling + a second launchd job → open question 1. |
+| **Exact commands (user actions)** | Once in the admin console: DNS → MagicDNS on (already) + **HTTPS Certificates on**. Then `tailscale serve --bg --https=443 http://127.0.0.1:3000` (persists across restarts), check with `tailscale serve status`. Undo: `tailscale serve --https=443 off`. Client is the Tailscale.app GUI (1.104.7, `/usr/local/bin/tailscale` wraps `/Applications/Tailscale.app/Contents/MacOS/tailscale`); proxying works there (only file/dir serving is restricted in the sandboxed build). |
+| **Access check (defense in depth)** | `server/middleware/access.ts`, pure `checkAccess()`: (1) socket peer must be loopback; (2) `Host` ∈ `PIANO_HOSTS` (blocks DNS rebinding); (3) `Tailscale-User-Login` header (added by serve for user-owned clients) must equal `PIANO_OWNER` (`meeehdi-dev@github`); (4) non-GET needs `Sec-Fetch-Site: same-origin` or an `Origin` in `PIANO_HOSTS`, **because the network identity acts like an ambient cookie** (any site opened on the phone could otherwise POST and run bash on the Mac). Dev (`import.meta.dev`) allows `localhost` without the header. Nitro binds `HOST=127.0.0.1`. No other auth. |
+| **Run mode** | `pnpm build`, then a launchd **user agent** `deploy/dev.piano.server.plist` (in repo): `ProgramArguments` = absolute node (`~/.local/share/mise/installs/node/lts/bin/node`) + `.output/server/index.mjs`; `WorkingDirectory` = repo; env `NODE_ENV=production HOST=127.0.0.1 PORT=3000 PATH=~/.pi/agent/bin:~/.local/bin:/opt/homebrew/bin:<node bin>:/usr/bin:/bin` (pi-claude-code needs `claude` from `/opt/homebrew/bin`) + piano vars; `RunAtLoad`, `KeepAlive`, logs in `~/Library/Logs/piano/`. Install (user action): copy to `~/Library/LaunchAgents/`, `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.piano.server.plist`; update: `pnpm build && launchctl kickstart -k gui/$(id -u)/dev.piano.server`. Runs in the GUI session as the user, so claude-code's login Keychain works like in the terminal. Alternative: `node .output/server/index.mjs` in a herdr pane. |
+| **Data** | pi files = all conversation data. herdr = workspaces/worktrees. piano SQLite `DATA_DIR/piano.sqlite` (default `~/.piano`, 0700) only for what neither stores: projects, repos, seen. Titles = pi session names (`session_info`, shown by `/resume`). |
+| **Chats list** | Sidebar "Chats" = sessions whose header `cwd` == `PIANO_CHATS_CWD` (default **`~/code/chats`**, a dedicated folder so it can hold its own `AGENTS.md` with custom instructions; `pi` started there in the terminal shares the same chats). Boot runs `mkdir -p` on it only (never writes files in it). `AGENTS.md` loads without project trust; `.pi/` or `.agents/skills` there need a saved trust decision (`/trust` once in the terminal). Project page = sessions whose cwd is one of its repos or their worktrees. Not all 1 428 sessions. Lookup dir = `~/.pi/agent/sessions/--<cwd with / → ->--/` (session-format.md:11-14; lossy, so the header `cwd` is checked). |
+| **Status** | `running` = piano process streaming, or herdr `working`. `blocked` = pending extension dialog, or herdr `blocked`. `done` = last assistant entry newer than `seen_at`. Else `idle`. |
+| **Auto title** | After the first settled run, if the session has no name: `pi -p --no-session --no-tools --no-skills --no-context-files --no-prompt-templates --no-mcp --thinking off --model <cheap>` (cwd = tmp dir) with the first user message + first reply (each ≤ 2 000 chars), `cleanTitle`, then RPC `set_session_name`, but only while the session is still unnamed. Cheap model = first available of `claude-code/claude-haiku-*`, `anthropic/claude-haiku-*`, else the session model. A user `/name` always wins. |
+| **Principle** | **piano is a UI wrapper over pi: it mimics pi's behaviour and adds none of its own** (no own approvals, trust, tools, prompts or settings). |
+| **Tools & dialogs** | Sessions get the user's normal tools (read/bash/edit/write + extensions) on the Mac. pi asks no approval per tool call (security.md:3). Extension dialogs (`select/confirm/input/editor`, rpc-extension-ui.md) appear as an in-chat card; answered via `extension_ui_response`; `timeout` honoured by pi; `notify` → toast; other fire-and-forget calls ignored. RPC can't show the project-trust prompt: saved `trust.json` decisions apply, others follow `defaultProjectTrust` ("ask" → project resources skipped, security.md:75-80) → piano shows "project resources not loaded, run `/trust` in the terminal". |
+| **Delete chat** | Only when no process owns it: `/usr/bin/trash <file>` (pi does the same from `/resume`, session-format.md:16-20). |
 
-## Setup wizard (`/setup`)
-One flow for first setup and re-setup. Every step shows **how to get what it asks for before the input**. Server decides step state via `GET /api/setup/state` (no secrets): `{ ownerExists, setupMode, unlocked, freshSession, passkeys, modelAccess: {kind, provider, tokenCreatedAt?} | null, defaultModel | null }`. Owner exists + no session + setup mode off → `/login`.
-
-| # | Step | First setup | Re-setup (signed in, or recovery) | How-to shown first |
-|---|---|---|---|---|
-| 1 | Unlock (security gate) | Setup code → `POST /api/setup/grant` | Skipped when signed in; shown in recovery | "Open **Coolify → piano → Logs**, copy the `piano setup code:` line. Recovering? Use the `SETUP_TOKEN` you set in Coolify → Environment." |
-| 2 | Passkey | "Create passkey" | List (rename/delete, last one locked) + "Add another"; if session not fresh, "Confirm with your passkey" first. Replace = add new, then delete old. | "Saved by your device (Face ID, Touch ID, Windows Hello, password manager). Add one per device, e.g. phone + laptop." |
-| 3 | Connect model | Tabs: **Claude subscription** (default) / API key | Current connection + Keep / Reconnect | Claude: "Needs Pro or Max. Sign in on claude.ai and paste back the code. Works from your phone." API key: per-provider "Get a key" link |
-| 4 | Default model | Picker from `models.getAvailable()` (+ thinking level if supported) | Current + Keep / Change | "New chats start with this model; existing chats keep theirs." |
-| ✓ | Done | → `/` | → `?from=settings` or `/` | |
-
-Claude tab states: `idle → starting → awaiting_code → verifying → connected | error` (`POST /api/model-access/claude/start|finish|cancel`). Plain errors: code expired, no Pro/Max plan, timed out. "Already have a token?" → [install Claude Code](https://code.claude.com/docs/en/setup), run `claude setup-token`, [docs](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token).
-
-API key links: Anthropic https://platform.claude.com/settings/keys · OpenAI https://platform.openai.com/api-keys · OpenRouter https://openrouter.ai/settings/keys. Save = one tiny validation completion.
-
-Routing: no owner → `/setup`; signed in, no `model_access` → `/setup?step=model`. `/login` = one "Sign in with passkey" button (autofill) + "Lost your passkeys? Recovery" link explaining `SETUP_TOKEN`.
-
-## Style rules (from `~/code/spk`)
-Copy spk `app/app.config.ts` as-is (strip `compact:` classes) + colour/font/pointer parts of `app/assets/css/main.css` (drop code-block, `pre[data-language]`, compact rules).
-- **Colours:** primary amber, secondary blue, success green, info blue, warning yellow, error red, neutral zinc. `--ui-primary` amber-700 light / amber-400 dark.
-- **Surfaces alternate instead of borders:** `--ui-bg-base` (sidebar, header, overlays, surfaces in panel) vs `--ui-bg-panel` (main panel, cards). Light: base neutral-50, panel mix neutral-100/200. Dark: one step lighter than Nuxt UI defaults (bg 800, muted/elevated 700, accented 600, base 900, panel ≈ 25% elevated over 900).
-- **No borders/rings anywhere:** fields use `--ui-bg-field` (fallback panel) + `ring-0`; focus = `bg-elevated`, no ring. Cards/modals/slideovers/drawers/toasts `ring-0 divide-y-0` on base. Floating menus: base bg + `shadow-xl shadow-black/10 dark:shadow-black/50 ring-0`. Neutral soft/subtle buttons take field colour.
-- **Extra overrides piano needs** (S0, grep Nuxt UI theme for border/ring/divide): `chatPrompt` (field bg, ring-0, focus elevated), `chatMessage`, `dashboardSidebar`/`dashboardPanel`/`dashboardNavbar` (`border-0`), no separators.
-- **Keyboard focus:** keep a primary `:focus-visible` outline on buttons/links (not shown on touch/mouse), for accessibility.
-- **Fonts:** Geist / Geist Mono via `@theme` (`@nuxt/fonts`, bundled with Nuxt UI). **Pointer cursor** rule from spk.
-
-## Schema
+## Data model (`DATA_DIR/piano.sqlite`, fresh `MIGRATIONS`)
 ```sql
--- better-auth: user, session, account, verification, passkey
-model_access(user_id TEXT PK → user, kind TEXT CHECK(kind IN ('api_key','claude_code')),
-  provider TEXT, model_id TEXT, thinking_level TEXT NULL, secret_enc BLOB NULL, updated_at INT)
-chat(id TEXT PK, user_id TEXT → user, conversation_id TEXT, title TEXT, created_at INT, updated_at INT)
-  INDEX(user_id, updated_at)
-agent_lease(id INTEGER PK CHECK(id=1), holder TEXT, expires_at INT)
--- Phase 2: project, project_repo, chat.project_id NULL, chat.cwd NULL
+project(id TEXT PK, name TEXT NOT NULL, created_at INT, updated_at INT)
+project_repo(project_id TEXT → project ON DELETE CASCADE, path TEXT NOT NULL, position INT, PRIMARY KEY(project_id, path))
+session_seen(session_id TEXT PK, seen_at INT NOT NULL)
 ```
+Repo paths: absolute, must exist and be a git top-level (`git -C <p> rev-parse --show-toplevel` == p). Worktrees, workspaces, sessions, names, models: not stored.
 
-## File layout
-```
-AGENTS.md  Dockerfile  .dockerignore  .env.example  nuxt.config.ts  vitest.config.ts  pnpm-workspace.yaml
-packages/pi-claude-code/            vendored @ d5b5e04 (MIT) + tsc build
-app/layouts/default.vue auth.vue
-app/pages/login.vue setup.vue settings.vue index.vue chat/[id].vue
-app/components/setup/StepUnlock.vue StepPasskey.vue StepConnect.vue ConnectClaude.vue ConnectApiKey.vue StepModel.vue HowTo.vue
-app/app.config.ts  app/assets/css/main.css      (from spk)
-app/middleware/auth.global.ts  app/composables/useChatStream.ts  app/utils/auth-client.ts
-server/services/Config.ts Db.ts Crypto.ts ModelAccess.ts Agent.ts SetupGate.ts ClaudeLogin.ts
-server/utils/runtime.ts auth.ts entries.ts
-server/plugins/boot.ts
-server/api/health.get.ts  auth/[...all].ts  setup/state.get.ts  setup/grant.post.ts
-server/api/model-access/index.get|put|delete.ts  models.get.ts  claude/start|finish|cancel.post.ts
-server/api/chats/index.get|post.ts  [id]/entries.get.ts messages.post.ts abort.post.ts stream.get.ts
-tests/*.test.ts
-```
+## API (all behind `access.ts`)
+| Route | Notes |
+|---|---|
+| `GET /api/health` | no pi/herdr calls |
+| `GET /api/status` | `{ pi: { version }, herdr: 'online'|'offline' }` |
+| `GET /api/models` | `ModelOption[]` + `defaults: ChatModel` |
+| `GET /api/chats?project=<id>` | `ChatSummary[]` (no param = Chats bucket) |
+| `POST /api/chats { text, model?, cwd? }` | `cwd` must be the Chats cwd or a repo/worktree of a project → `{ id }` |
+| `GET /api/chats/:id` | `ChatDetail { id, title, cwd, model, owner: 'piano'|'terminal'|null, terminal?: { workspaceId, paneId }, project? }` |
+| `GET /api/chats/:id/entries?before=` | active-branch page |
+| `GET /api/chats/:id/stream?since=` | SSE `ChatUpdate`; heartbeat 20 s; `reset` on branch change / rewrite |
+| `POST /api/chats/:id/messages { text, requestId }` | 409 if terminal-owned or running |
+| `POST /api/chats/:id/abort` | RPC `abort` |
+| `PATCH /api/chats/:id { provider, modelId, thinkingLevel? }` | 409 if terminal-owned |
+| `POST /api/chats/:id/seen` | upsert `session_seen` |
+| `POST /api/chats/:id/ui { requestId, value? , confirmed?, cancelled? }` | answers a pending dialog |
+| `POST /api/chats/:id/open-in-terminal` | herdr tab + `pi --session`; 409 if piano holds a process |
+| `DELETE /api/chats/:id` | trash file; 409 if owned |
+| `GET/POST /api/projects`, `GET/PATCH/DELETE /api/projects/:id` | DELETE removes piano rows only, never herdr workspaces |
+| `POST /api/projects/:id/worktrees { repo, branch, base }` | herdr `worktree create` |
+| `GET /api/repos/suggest` | `repo_root`s from `herdr workspace list` (no fs crawl) |
+
+Shared types (`shared/types/chat.ts`, `project.ts`): `ChatMessage.id` becomes the pi entry id (string) + `seq` (position on the active branch); parts gain `{ type: 'tool', id, name, args, result?, isError? }` (from assistant `toolCall` blocks + `toolResult` messages) and `{ type: 'note', text }` (compaction / branch summary); `ChatLive` gains `tools` and `dialog?: { requestId, method, title, message?, options?, placeholder?, prefill? }`; `ChatStatus` gains `'blocked'`.
+
+## UI changes
+- Remove login/setup/settings and the auth middleware. Sidebar footer menu: theme toggle + "pi x.y · herdr online/offline".
+- Chat page: tool calls via `UChatTool` (collapsed, name + short arg, result on expand); dialog card above the composer (buttons for select/confirm, field for input/editor, Cancel); notes as muted text; terminal-owned → read-only banner + "Open in terminal" hidden, composer off; `blocked` status.
+- Project page `/project/[id]`: repos with their worktrees (herdr), "New worktree" form (branch, base), new-chat composer with a cwd select (repo or worktree), chats list. Projects card in the sidebar lists projects.
+- Keep markdown + fade, model picker, status dot, polling, SSE.
+
+## Phase 1.2: layout polish (after the pivot core; copy spk exactly)
+| Item | Decision |
+|---|---|
+| Sidebar cards | `section.rounded-lg.bg-(--ui-bg-panel).p-1` per spk `~/code/spk/app/components/AppSidebar.vue:121`; header row + plus button as `:173-186`. |
+| Chats card | Header "Chats" with `+` (replaces the icon button next to the logo). |
+| Projects card | Separate card, real projects, `+` opens "New project". No disabled `+`. |
+| Logo | Centered, as spk `:118`. |
+| Idle status | `i-lucide-message-square` muted (running/blocked/done keep their icons). |
+| Main frame | navbar + panel root on base, body panel `lg:rounded-tl-lg` only: spk `ChannelView.vue:496`, `layouts/default.vue:108,144,206-212`. |
+| Composer (option A, no editor dep) | One line: textarea + picker + send on the right. On newline or wrap it expands to full width with the actions on their own bottom row, and stays expanded until the text is empty. |
 
 ## Slices
-| # | Slice | Depends on | Skills | Verify (no E2E) |
-|---|---|---|---|---|
-| M | **HTML/JS mockups** for design validation (`mockups/`) | – | frontend-design, nuxt-ui, web-design-guidelines | User review |
-| M2 | Mockup pass: `setup.html` becomes the 4-step wizard (first-setup + re-setup states, "Confirm with your passkey", Claude connect states, API key links); remove `onboarding.html`; `settings.html` = summary + links; `styles.css` follows **Style rules** | M | frontend-design, web-design-guidelines | User review |
-| S0 | Scaffold Nuxt 4 + Nuxt UI, pnpm, effect, vitest, AGENTS.md, `/api/health`, spk `app.config.ts` + trimmed `main.css` + extra no-border overrides | M2 approved | nuxt-ui, effect-ts | typecheck, dev boots, curl health; visual check light/dark: no border or ring anywhere |
-| S1 | Effect core: Config, Db, Crypto, runtime + `run()` | S0 | effect-ts | unit: crypto round-trip/tamper, config errors |
-| S2 | Auth + wizard steps 1–2: SetupGate (setup mode, generated code at boot, `SETUP_TOKEN`, grant, rate limit/lockout), registration hooks (grant or fresh session), `GET /api/setup/state`, `/setup` shell + Unlock + Passkey, `/login`, middleware, settings summary + sign out | S1 | better-auth ×2, nuxt-ui | unit: setup-mode truth table (owner × env); code generated only without owner+env; grant fails without/wrong code/after lockout; single-use; registration refused with no grant + stale session. Manual: localhost first setup; re-setup stale session → confirm → add; phone via tunnel |
-| S3 | Agent: lease, Harness, Models, ModelAccess | S1 (∥ S2) | effect-ts | unit w/ pi-ai faux provider: turn, resume, lease handover |
-| S4 | Claude Code **spike in a Linux container (never macOS, Keychain)**: (a) `claude setup-token` under `script -qfc` + temp `CLAUDE_CONFIG_DIR`: prints URL, uses the code-display callback (not localhost), accepts code on stdin, token parseable (`COLUMNS`, ANSI); (b) real turn via pi-claude-code with `CLAUDE_CODE_OAUTH_TOKEN` on the subscription, `fetchModels` or static list; (c) if `script` fails ask for node-pty; if no code-display callback, paste becomes primary. Then vendor + `ClaudeLogin` service | S0 (∥); integrate needs S3 | effect-ts | spike notes; unit: token parser on recorded output (wrapping, ANSI), timeout/cancel kills process (fake child); one real connect + turn in container |
-| S5 | Wizard steps 3–4: Claude tab (Connect + "Already have a token?"), API key tab with "Get a key" links, Keep/Reconnect/Change, validation completion, model picker; settings links to steps | S2, S3, S4 | nuxt-ui | unit: secret never in any response incl. `/api/setup/state`; keep vs replace. Manual: full wizard from phone via tunnel |
-| S6 | Chats API + SSE | S2, S3 | effect-ts | unit: entry mapping; curl -N stream, reconnect `since`, 404 |
-| S7 | Chat UI: sidebar, messages, live partial, Stop, reconnect, mobile | S6 API shape (∥) | nuxt-ui, frontend-design, web-design-guidelines | typecheck; manual desktop + phone |
-| S8 | Dockerfile (pinned claude CLI, vendored pkg, mount guard, PID 1 node), `.env.example`, SIGTERM | S3, S4 | – | docker build/run: health, no-volume exit, lease release, real Claude turn |
+| # | Slice | Files (owned) | Depends | Skills | Verify (unit only, no E2E) |
+|---|---|---|---|---|---|
+| R0 | **Removal + skeleton (orchestrator):** remove deps/files listed above, `pnpm install` (lockfile), `nuxt.config.ts` (drop externals), new `Config.ts` (`DATA_DIR`, `PI_BIN`, `HERDR_BIN`, `PIANO_OWNER`, `PIANO_HOSTS`, `PIANO_CHATS_CWD`), new shared types, `.env.example`, `AGENTS.md` + `README.md` (run mode, tailscale), stub `runtime.ts` (Config + Db), boot plugin without auth, delete obsolete tests | `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `nuxt.config.ts`, `shared/types/*`, `server/services/Config.ts`, `server/utils/runtime.ts`, `server/plugins/boot.ts`, docs, deleted files | – | effect-ts | `pnpm typecheck`, `pnpm test`, `pnpm build`; grep: no `better-auth`/`pi-durable`/`pi-ai` left |
+| A | **Access guard** | `server/middleware/access.ts`, `server/utils/access.ts`, `tests/access.test.ts` | R0 | – | unit truth table: loopback × Host × header × owner × method × Sec-Fetch-Site/Origin; dev localhost |
+| S | **Session files** (parse, active branch, messages/tool parts, info, incremental tail, shrink → reset, dir encoding) | `server/utils/sessionFile.ts`, `server/services/Sessions.ts`, `tests/session-file.test.ts`, `tests/fixtures/sessions/*.jsonl` | R0 | effect-ts | fixtures: two-writer interleaved branches (leaf = last line), compaction, branch_summary, session_info rename, toolCall + toolResult pairing, partial last line ignored, append then shrink |
+| P | **pi RPC** (JSONL client, process pool, idle close, env strip, events → `ChatLive`, dialogs, models + thinking levels, title via `pi -p`) | `server/utils/rpc.ts`, `server/utils/thinking.ts`, `server/services/Pi.ts`, `tests/rpc.test.ts`, `tests/fixtures/fake-pi.mjs` | R0 | effect-ts | fake pi child: U+2028 inside JSON not split, id correlation out of order, `agent_settled` → idle close after timeout, dialog round trip, crash → error status, `HERDR_*`/`OSC7577_TOKEN` absent in child env, `set_model` never followed by a settings write; thinking-level table. Manual (owner): one real turn on claude-code |
+| H | **herdr** (exec + parse, offline detection, workspace ensure, worktree create/list, agent presence, open-in-terminal) | `server/services/Herdr.ts`, `tests/herdr.test.ts`, `tests/fixtures/fake-herdr.mjs` | R0 | effect-ts, herdr (read only) | fake bin records argv: never `--session`/`close`/`remove`/`--trust-repository`, always `--no-focus`; offline when `default.running` false or bin missing; stderr JSON error mapped; agent list → `file → {status, paneId}` |
+| L0 | **Run mode** | `deploy/dev.piano.server.plist`, `README.md` (run section) | R0 | – | `plutil -lint deploy/dev.piano.server.plist`; manual by owner |
+| D | **Db + Projects + wiring** (schema, Projects service, project routes, repos/suggest, `runtime.ts` layers, status route) | `server/services/Db.ts`, `server/services/Projects.ts`, `server/api/projects/**`, `server/api/repos/**`, `server/api/status.get.ts`, `server/utils/runtime.ts`, `tests/projects.test.ts` | A, S, P, H | effect-ts | migrate twice; repo path validation (relative, missing, not toplevel); delete keeps herdr untouched (fake herdr argv); worktree create passes branch/base |
+| C | **Chats API** (ownership rule, list/create/get/entries/stream/messages/abort/patch/seen/ui/open-in-terminal/delete, status, auto title, models route) | `server/services/Chats.ts`, `server/api/chats/**`, `server/api/models.get.ts`, `tests/chats.test.ts` | D | effect-ts | fake pi + fake herdr + fixture files: terminal-owned → 409 on send/patch/delete and read-only detail; foreign append → respawn before prompt; status table; title set once, never over a user name; cwd outside Chats/projects → 400; SSE catch-up + `reset` on shrink |
+| U | **UI** (remove auth pages, chat page tools/dialogs/read-only/notes, string ids, sidebar Projects list, project page, status menu) | `app/**` except `app/app.config.ts`, `app/assets/css/main.css` | R0 types (∥ D, C) | nuxt-ui, frontend-design, web-design-guidelines | typecheck; manual: phone via tailnet, stream, tool card, dialog from a test extension, terminal takeover flips to read-only within ~3 s, `/resume` in terminal shows piano's turns |
+| 1.2 | **Layout polish** (table above) | `app/layouts/default.vue`, `app/pages/**`, `app/components/chat/*`, `app/app.config.ts`, `app/assets/css/main.css` | U | nuxt-ui, frontend-design, web-design-guidelines | typecheck; manual light/dark, mobile, keyboard focus outline, no borders |
 
-Parallel: after S0 → (S1 → S2 ∥ S3), S4 spike, S7 against the API shape. Then S5, S6, then S8.
-
-## Dependencies (approved)
-nuxt 4.7, @nuxt/ui 4.13, better-auth + @better-auth/passkey 1.7.29, effect 4.2.0, @earendil-works/pi-durable + pi-ai + chord pinned 1.8.0, vendored pi-claude-code @ d5b5e04, pinned `@anthropic-ai/claude-code` CLI in the image; dev: typescript, vue-tsc, vitest. Only if spike fails: node-pty (ask again).
+**Order:** R0 → (A ∥ S ∥ P ∥ H ∥ L0) → D → (C ∥ U) → reviewer → 1.2 → reviewer. Only R0 touches `package.json`, lockfile, `nuxt.config.ts`, shared types; only D touches `runtime.ts` after R0. Parallel builders get the file allowlists above and report anything outside instead of editing it. Builders never run mutating `herdr`, `tailscale`, or `launchctl` commands; tests use fake binaries.
 
 ## Risks
-1. pi-durable is experimental: pin versions, read shipped `.d.ts`.
-2. pi-claude-code v0.1 replaces Claude Code's request path; CLI updates can break it. Pin CLI, autoupdater off.
-3. setup-token: reported 401 bugs (2026) and possible scope limits on model discovery → static model list fallback; ~1-year expiry shown in settings.
-4. Killed-without-SIGTERM deploy → ~15s lease wait.
-5. `cf-connecting-ip` spoofable if origin isn't locked to Cloudflare IPs.
-6. Token in process env → Phase 2 tools need a clean env and a sandbox (never mount the Docker socket).
+1. **No locking in pi.** A pi outside herdr (plain Terminal.app, ssh) is invisible to the ownership rule; only the "recently modified" warning protects it. Worst case: an extra branch in the file, recoverable with `/tree`; `_rewriteFile` during a clash can drop lines.
+2. **pi updates:** RPC protocol and session format can change; piano tolerates unknown entry/event types and shows `pi --version` in the menu. Per-model thinking levels are re-derived, not read from pi (check against `get_available_thinking_levels` in P).
+3. **Remote shell:** anyone who controls a tailnet device logged in as the owner can run bash on the Mac. Phone loss → remove the device in the admin console. The CSRF/Host checks are load-bearing; keep their tests.
+4. **Process cost:** each active session is a pi process (+ the `claude` CLI under pi-claude-code); first token after a cold spawn takes seconds. No cap for now; idle close keeps it bounded.
+5. **Mac availability:** LaunchAgents start only after login; a sleeping Mac is unreachable from the phone. Power settings are the owner's call.
+6. **herdr version drift:** JSON field names (`agent_session.value`, `worktree.repo_root`) come from herdr 0.9.5 / pi integration v9; on parse failure herdr counts as offline (piano keeps working, ownership falls back to the warning).
+7. **Large sessions:** active-branch parse needs the whole file; LRU of parsed indexes (e.g. 20 files) bounds memory.
+8. Phase 1 chats in `data/durable.sqlite` are not migrated (left on disk; delete by hand).
 
-## Execution (approved: chain all slices, then review)
-- Order: **S0 → S1 → (S2 ∥ S3 ∥ S4-spike) → S4-integrate → (S5 ∥ S6) → S7 → S8 → reviewer**.
-- S0 installs **all** approved dependencies at once, so later (parallel) slices never touch `package.json` / `pnpm-lock.yaml`.
-- Parallel builders only run on disjoint files; each gets an explicit file allowlist. Shared files (`nuxt.config.ts`, `server/utils/runtime.ts`, `server/plugins/boot.ts`, `app/middleware/auth.global.ts`) are owned by one slice per round; others report needed changes instead of editing them.
-- Builders never commit. The orchestrator commits each slice after its checks pass, one Conventional Commit per slice (`feat(auth): …`), sequentially after a parallel round.
-- S4 spike: anything needing the owner's real Claude sign-in (approve URL, real token, real turn) is deferred to a manual step reported at the end; the build proceeds with the paste-token path + the in-app flow verified up to "URL printed + code prompt".
+## Open questions (recommended answer first)
+1. **"piano" on the phone?** Recommend (b) + a Home Screen shortcut named "piano" now. If a typed name matters: (c) a second node `piano` (adds Homebrew `tailscale` or a tsnet binary + a launchd job, needs approval), or rename the Mac's machine name to `piano` in the admin console (zero tooling, but renames the laptop on the tailnet). Note Safari treats a bare `piano` as a search; it needs `piano/` or `http://piano`, which would need an extra `--http=80` serve + redirect.
+2. ~~Chats bucket cwd~~ **Decided:** `~/code/chats` (own `AGENTS.md`).
+3. **Ownership without herdr:** recommend warning + confirm only. Alternative later: a 20-line user extension writing `<session>.jsonl.lock` with a pid (touches the user's pi config, needs approval).
+4. **Project trust in RPC:** recommend relying on `trust.json` (+ a hint); never pass `--approve`.
+5. **Repos:** deferred ("we'll see later"). Build local paths only for now; cloning is not planned.
+6. **Send while running:** recommend keeping Stop-only (as 1.1); steer/follow-up later.
+7. ~~Tool approval~~ **Decided:** mimic pi (no approvals by default); piano surfaces whatever dialogs pi/extensions raise.
+8. ~~Phase 1 data~~ **Decided:** drop `data/` (no migration); R0 deletes it.
 
-## Phase 1.1 – UI polish
+---
 
-**Goal:** A cleaner chat UI. The model and thinking level are picked in the message input and can change between turns. Replies render as markdown, and streamed text fades in. Each chat in the sidebar shows idle/thinking/done, the same on every tab and device. Chats get a short AI title. "New chat" becomes an icon button. The header shows an icon and the live title.
-
-**Out of scope:** Connection-down UX, renaming chats by hand (only the `title_auto` guard ships), syntax highlighting, a sidebar SSE stream, keyboard shortcuts, changing the global default model from the chat.
-
-### Decisions
-| Topic | Decision |
-|---|---|
-| Input hints | Delete the `UKbd` hint line in `chat/[id].vue`. `index.vue` has none. |
-| Header | `UDashboardNavbar icon="i-lucide-message-square"`. Title = the live `useChats` entry (falls back to `ChatDetail.title`). **Remove the `#right` slot**: no model badge, no connection dot or text. `useChatStream` reconnect logic is unchanged. |
-| New chat button | Icon-only ghost `UButton` (`i-lucide-square-pen`, square, `aria-label="New chat"`) inside `UTooltip text="New chat"`, to the right of the logo in `#header`. A collapsed sidebar shows only the button. No shortcut. |
-| Model + thinking picker | `ChatModelPicker` in the `UChatPrompt` `#footer` slot, left of `UChatPromptSubmit`. A ghost `UButton` (size sm, `i-lucide-chevron-down` trailing) opens a `UDropdownMenu`. Group 1 lists the models from `GET /api/model-access/models` as `type: 'checkbox'` items with `checked` on the current one. Group 2 has one "Thinking" item with `children` = that model's `thinkingLevels`, also as checkboxes; it is hidden when the only level is `off`. The menu gets a separator between groups by default. Trigger label = short name + level, e.g. `Opus 5.5 · Medium`: strip `Default (…)`, `Claude `, ` (Claude Code)`, then capitalise the level. When switching model, keep the level if the new model supports it, otherwise use the access default if supported, otherwise the model's lowest level above `off` (or `off`). Model list is fetched once per session (`useState`) and reloaded on error. |
-| Picker: home page | Starts at the default from `model_access`; the choice goes with `POST /api/chats { text, model }`. |
-| Picker: existing chat | Starts at the chat's model. A change calls `PATCH /api/chats/:id` immediately (optimistic, rolls back with a toast on error) and applies **from the next request**. pi-durable: "a change applies from the next request". |
-| Global default | **Not changed by the picker.** Settings and the wizard stay the only place to set the default. |
-| Per-chat model | `chat.model_provider/model_id/thinking_level` are saved at creation and on every PATCH. Chats created before this change have NULL there: `Chats.get` reads the durable `conversation.agent()` once and stores the result in those columns. |
-| Changing the model (server) | pi-durable `Conversation.configure({ model, thinkingLevel }, ctx)`: one commit to the `pi.agent` document; `null` clears a field. New `Agent.configure(conv, { model, thinkingLevel })`. `Chats.setModel` checks the model is in `Agent.listModels()` and that the level is in its `thinkingLevels` (BadRequest otherwise), then calls `configure`, then updates the columns. Allowed while a run is in progress (no tools, so it only affects later requests). |
-| Markdown | `@nuxtjs/mdc` **0.23.4** (the version spk uses with Nuxt 4 / UI 4.13), added to `modules`. Nuxt UI then registers its prose components automatically, which style the output. `app/composables/useMarkdown.ts` follows spk: one shared `createParseProcessor({ remark: { plugins: { 'remark-mdc': false } }, highlight: false, toc: false })`, LRU cache (500) for finished text. Raw HTML is never rendered: a small remark plugin (from spk `walk`) turns `html` nodes into text (mdc's default `rehype-raw` would otherwise render them), and images become links. `MDCRenderer :body="tree" :data="{}"`. Until the first parse finishes, show the raw text in `whitespace-pre-wrap`, so nothing jumps. **No syntax highlighting** for now (no shiki, smaller bundle). |
-| Code blocks | Nuxt UI `ProsePre` already has a copy button (`copy: true`), so it's free. `app.config.ts` `prose.pre` / `prose.code`: `border-0`, `bg-(--ui-bg-base)`, keep the focus outline (style rule: no borders). |
-| Fade + markdown | **Streaming always renders markdown**, re-parsed at most every **120 ms** (trailing throttle; the last chunk is always parsed). A rehype plugin `streamFade(shown)` wraps hast text that starts at or past source offset `shown` (the text length at the previous render) in `<span class="sf-N">`, splitting a node that is partly new. N alternates between 0 and 1 per render, so the CSS animation restarts even when Vue reuses the element. Text already shown is a plain text node again on the next render and never re-animates. `.streaming .sf-0, .streaming .sf-1 { animation: sf-0/1 .35s ease-out }` (opacity only, so no reflow), off under `prefers-reduced-motion`. Live parses are not cached. *Why:* it shows the final formatting while text streams, so nothing jumps between plain text and markdown at the end. The cost is one parse per 120 ms and one span per render, never one node per character. |
-| Live → saved switch | The live row (`id: 'live'`) is replaced by the saved message, so `ChatText` remounts. A module-level `lastLive` (text → tree) lets the saved message reuse the last live tree if the text matches. Its spans don't animate because `.streaming` is not set, so the first frame is already the parsed markdown. |
-| Chat status | Stored on the server: `running` if `run_started_at > coalesce(run_ended_at,0)`, `done` if `run_ended_at > coalesce(seen_at,0)`, otherwise `idle`. Pure `chatStatus(row)` in `server/utils/entries.ts`. |
-| Detecting a run's end | `Chats.send` sets `run_started_at`, then starts a background task (`Effect.forkDetach`, kept from running twice by an in-memory `Set` per chat): `agent.waitIdle(conv)` → set `run_ended_at`, then auto-title. After a restart, `Chats.list` restarts the task for chats still marked running. |
-| Live sidebar | Poll `GET /api/chats` every 4 s while `document.visibilityState === 'visible'`, plus one refresh when the tab becomes visible again. No new SSE. |
-| Seen | `POST /api/chats/:id/seen` → `seen_at = now`. Sent when a chat opens, when its run ends while the tab is visible, and when the tab becomes visible again on an open chat. |
-| Sidebar status | Fixed-width slot before the title: running = `i-lucide-loader-circle animate-spin motion-reduce:animate-none text-muted`; done = `size-2 rounded-full bg-primary`; idle = empty. Screen-reader text "Thinking" / "New reply". |
-| Auto-title | When a run ends with `title_auto = 1`, `Agent.title(...)` summarises the first user message and first reply (each cut to 2000 characters) with `models.completeSimple`, outside the durable conversation: `maxTokens: 200`, 30 s timeout. `cleanTitle` strips quotes, punctuation and a `Title:` prefix, collapses whitespace, and keeps ≤6 words / ≤60 characters; an empty result counts as a failure. Written with `UPDATE … SET title=?, title_auto=0 WHERE id=? AND title_auto=1`. On failure: one log line, the current title stays, and it retries after the next run. |
-| Title model | Cheapest per provider: `claude-code → claude-haiku-4-5-20251001` (no effort levels, so no `reasoning`), `anthropic → claude-haiku-5-5`, `openai → gpt-5-nano`, `openrouter → anthropic/claude-haiku-4.5`. If `getModel` doesn't have it, use the chat's model. `reasoning` = the lowest of `getSupportedThinkingLevels(model)` (`off` if supported), omitted when the model doesn't reason. |
-| Dependencies | `@nuxtjs/mdc@0.23.4` (approved). Nothing else. |
-
-### Schema (append to `MIGRATIONS`; the duplicate-column catch makes them safe to re-run)
-```sql
-ALTER TABLE chat ADD COLUMN title_auto INTEGER NOT NULL DEFAULT 1
-ALTER TABLE chat ADD COLUMN run_started_at INTEGER
-ALTER TABLE chat ADD COLUMN run_ended_at INTEGER
-ALTER TABLE chat ADD COLUMN seen_at INTEGER
-ALTER TABLE chat ADD COLUMN model_provider TEXT
-ALTER TABLE chat ADD COLUMN model_id TEXT
-ALTER TABLE chat ADD COLUMN thinking_level TEXT
-```
-
-### API and shared types (`shared/types/chat.ts`)
-- `ChatModel = { provider: string; modelId: string; thinkingLevel?: string }`
-- `ModelOption = { provider; modelId; name; reasoning; thinkingLevels: string[] }` (the shape `GET /api/model-access/models` already returns).
-- `ChatSummary` gains `status: 'idle' | 'running' | 'done'`.
-- `ChatDetail.model: ChatModel | null` (now this chat's own model, not the global default).
-- `POST /api/chats { text?, model?: ChatModel }`: the model is optional, validated, and defaults to `model_access`.
-- New `PATCH /api/chats/:id { provider, modelId, thinkingLevel? }` → `ChatModel`. 400 for an unknown model or unsupported level, 404 for another user's chat.
-- New `POST /api/chats/:id/seen` → `{ ok }` (404 for another user's chat).
-
-### Slices
-| # | Slice | Files (owned) | Depends on | Skills | Verify (no E2E) |
-|---|---|---|---|---|---|
-| P0 | **Setup (orchestrator, before the parallel round):** `pnpm add @nuxtjs/mdc@0.23.4`, add it to `nuxt.config.ts` `modules`, `prose.pre/code` overrides in `app/app.config.ts`, type changes in `shared/types/chat.ts` (types only) | `package.json`, `pnpm-lock.yaml`, `nuxt.config.ts`, `app/app.config.ts`, `shared/types/chat.ts` | – | nuxt-ui | `pnpm typecheck`, `pnpm build`, dev boots; a test page shows a `ProsePre` with no border |
-| P1 | **Server:** migrations, `chatStatus`/`cleanTitle`, background task, `Agent.configure` + `Agent.title`, `Chats.setModel/seen`, model in `create`/`get`, `PATCH` + `seen` routes, `index.post` takes `model` | `server/services/Db.ts`, `Chats.ts`, `Agent.ts`, `server/utils/entries.ts`, `server/api/chats/index.post.ts`, `[id].patch.ts` (new), `[id]/seen.post.ts` (new), `tests/chats.test.ts`, `tests/entries.test.ts`, `tests/agent.test.ts` | P0 | effect-ts | typecheck + `pnpm test`. Unit tests: `migrate` twice; `chatStatus` table; `cleanTitle` cases; fake provider: send → running → idle → done → seen → idle; AI title applied once and never overwrites `title_auto=0`; failed title call keeps the fallback; `setModel` changes the model the *next* turn uses (fake provider sees the new id) and rejects unknown models/levels; `create` with and without `model`; NULL columns are backfilled from `conversation.agent()`; 404 for another user on PATCH/seen |
-| P2 | **Markdown + fade:** `useMarkdown` (processor, cache, raw-HTML/image plugin, `streamFade`, `lastLive`), `ChatText` (`text`, `streaming`; throttled parse; raw text until parsed), keyframes + reduced-motion | `app/composables/useMarkdown.ts` (new), `app/components/chat/Text.vue`, `app/assets/css/main.css`, `tests/markdown.test.ts` (new) | P0 | nuxt-ui, frontend-design, web-design-guidelines | typecheck; unit: `streamFade(shown)` wraps only text past `shown` (splits a partly-new node, alternates the class); raw `<script>`/`<img onerror>` comes out as text; finished parses are served from the cache. Manual: long streamed reply with lists and code, nothing jumps mid-stream or at the end, already-shown text never re-animates, copy button works, reduced motion = no animation, light and dark mode |
-| P3 | **Model picker:** `ChatModelPicker` (v-model `ChatModel`, menu items, short label, level fallback) + `useModels` | `app/components/chat/ModelPicker.vue` (new), `app/composables/useModels.ts` (new) | P0 (types) | nuxt-ui, frontend-design, web-design-guidelines | typecheck; keyboard: open, move through models, open the Thinking submenu, Esc; checked marks right; level hidden for non-reasoning models |
-| P4 | **Wiring:** remove hints and the header `#right` slot, header icon + live title, picker in both prompts (home → `create(text, model)`, chat → PATCH with rollback), icon-only New chat button, sidebar `StatusDot` + 4 s visible-only polling, seen calls, `:streaming` on the live row | `app/layouts/default.vue`, `app/pages/chat/[id].vue`, `app/pages/index.vue`, `app/composables/useChats.ts`, `app/components/chat/StatusDot.vue` (new) | P1, P2, P3 | nuxt-ui, frontend-design, web-design-guidelines | typecheck + `pnpm test`. Manual, two tabs: thinking shows in B within ~4 s; done shows; opening the chat in A clears it in B; the AI title appears in sidebar and header; pick Sonnet · Low in a chat → next reply uses it (check `conversation.agent()` or the server log), reload keeps it; home picker starts a chat on the chosen model; the global default is unchanged; no borders anywhere; mobile footer fits |
-
-**Order:** P0 → (P1 ∥ P2 ∥ P3) → P4 → reviewer. Only P0 touches `package.json`, the lockfile, `nuxt.config.ts`, `app.config.ts` and `shared/types/chat.ts`. Parallel builders get an explicit file allowlist (above) and report anything they need changed outside it instead of editing it.
-
-### Risks
-1. The background task lives only in memory. A restart during a run leaves the chat marked running until `Chats.list` restarts the task. If the harness can't open (lease), each poll retries it and logs an error.
-2. On a Claude subscription, each title call starts the `claude` CLI (a few seconds, a little plan usage).
-3. The cheap title models may not be available to a given key/plan. The call then fails quietly and the first-message title stays.
-4. The fade relies on hast `position` offsets matching the text; entities and escapes can shift the split by a few characters (cosmetic only). Whether `MDCRenderer` reuses span elements doesn't matter, because the class alternates.
-5. The live → saved switch only skips the raw-text frame when the saved text equals the last live text. Otherwise there is one frame of raw text.
-6. Disabling mdc's `rehype-raw` path relies on our remark plugin turning HTML into text before rehype runs. P2's unit test must cover this.
-7. pi-durable is experimental: check `configure()`'s next-request behaviour against the pinned 1.8.0 in P1's test.
-8. A model the user picked in a chat can disappear later (provider changed or reconnected). The next turn then fails with the run error, and the picker shows the stored id until the user picks another model.
-
-### Next
-- Connection-down UX (a "Reconnecting…" state in the chat once it lasts more than a few seconds).
-- Manual rename (sets `title_auto = 0`).
-- Syntax highlighting (shiki) if wanted.
-- A sidebar SSE stream if polling ever costs too much.
+## History (superseded)
+- **Phase 1** built: passkey-only better-auth with a setup-code gate and 4-step wizard; in-app Claude subscription login (`claude auth login` under a PTY) + vendored pi-claude-code; API-key access encrypted with `CREDENTIALS_KEY`; pi-durable Harness with an SQLite lease; chats API with SSE; Dockerfile for Coolify.
+- **Phase 1.1** built: composer model + thinking picker, markdown with streaming fade (`@nuxtjs/mdc`), sidebar idle/running/done status with polling, AI titles, icon New-chat button, live header title.
+- **Removed by the pivot:** auth, wizard, Claude login, own credentials and model access, pi-durable/lease, vendored pi-claude-code, Docker/Coolify. **Kept:** the 1.1 UI pieces, style rules, Effect runtime shape, SSE client.
