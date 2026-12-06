@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { Cause, Effect, Stream } from 'effect'
 import type { ChatDetail, ChatEntriesPage, ChatModel, ChatSummary, ChatUpdate } from '../../shared/types/chat'
-import { chatStatus, cleanTitle, deriveTitle, DEFAULT_TITLE, makeUpdater, toMessages, validateMessage } from '../utils/entries'
+import { chatStatus, deriveTitle, DEFAULT_TITLE, makeUpdater, toMessages, validateMessage } from '../utils/entries'
 import { Agent } from './Agent'
 import { Db } from './Db'
 import { BadRequest, NotFound } from './Errors'
@@ -26,24 +26,34 @@ const row = (userId: string, id: string) =>
 /** Chats whose run-end task is live in this process. */
 const tracking = new Set<string>()
 
-/** Background: wait for the run to end → run_ended_at → auto-title. Never fails; at most one task per chat. */
-const track = (r: Pick<Row, 'id' | 'conversation_id'>) => {
+/**
+ * Background: wait for the run to end → run_ended_at → auto-title. Never fails; at most one task per chat.
+ * The end is written only for the run that was awaited (`run_started_at` unchanged). The slot is released
+ * before the (slow) title step, and a send that landed meanwhile is tracked again.
+ */
+const track = (r: Pick<Row, 'id' | 'conversation_id' | 'run_started_at'>): Effect.Effect<void, never, Agent | Db> => {
   if (tracking.has(r.id)) return Effect.void
   tracking.add(r.id)
+  let released = false
+  const release = () => { released = true; tracking.delete(r.id) }
   return Effect.gen(function*() {
     const agent = yield* Agent
     const db = yield* Db
+    const started = r.run_started_at // the run this task awaits, captured by the caller before the wait
     yield* agent.waitIdle(r.conversation_id)
-    yield* db.run('UPDATE chat SET run_ended_at = ? WHERE id = ?', Date.now(), r.id)
+    yield* db.run('UPDATE chat SET run_ended_at = ? WHERE id = ? AND run_started_at IS ?', Date.now(), r.id, started)
+    release()
     const cur = yield* db.get<Row>('SELECT * FROM chat WHERE id = ?', r.id)
-    if (!cur?.title_auto) return
+    if (!cur) return
+    if (cur.run_started_at !== started) return yield* track({ ...r, run_started_at: cur.run_started_at })
+    if (!cur.title_auto) return
     const a = yield* agent.agentOf(r.conversation_id)
     if (!a.model) return
-    const title = cleanTitle(yield* agent.title(r.conversation_id, a.model))
-    if (title) yield* db.run('UPDATE chat SET title = ?, title_auto = 0 WHERE id = ? AND title_auto = 1', title, r.id)
+    const title = yield* agent.title(r.conversation_id, a.model)
+    yield* db.run('UPDATE chat SET title = ?, title_auto = 0 WHERE id = ? AND title_auto = 1', title, r.id)
   }).pipe(
     Effect.catchCause((c) => Effect.sync(() => console.error(`[piano] chat ${r.id} background task failed: ${Cause.pretty(c).slice(0, 300)}`))),
-    Effect.ensuring(Effect.sync(() => tracking.delete(r.id))),
+    Effect.ensuring(Effect.sync(() => { if (!released) release() })),
     Effect.forkDetach,
     Effect.asVoid,
   )
@@ -68,11 +78,10 @@ const send = (userId: string, id: string, text: string, requestId: string) =>
     yield* (yield* Agent).submit(r.conversation_id, text, requestId)
     const now = Date.now()
     yield* (yield* Db).run(
-      `UPDATE chat SET updated_at = ?, title = CASE WHEN title = ? THEN ? ELSE title END WHERE id = ?`,
-      now, DEFAULT_TITLE, deriveTitle(text), id,
+      `UPDATE chat SET updated_at = ?, run_started_at = ?, title = CASE WHEN title = ? THEN ? ELSE title END WHERE id = ?`,
+      now, now, DEFAULT_TITLE, deriveTitle(text), id,
     )
-    yield* (yield* Db).run('UPDATE chat SET run_started_at = ? WHERE id = ?', now, id)
-    yield* track(r)
+    yield* track({ ...r, run_started_at: now })
   })
 
 export const Chats = {

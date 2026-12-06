@@ -45,4 +45,8 @@ describe('parseMarkdown', () => {
     expect(await parseMarkdown(body)).toBe(a)
     expect(JSON.stringify(a)).not.toMatch(/"(script|img)"/)
   })
+  it('turns reference-style images into links too', async () => {
+    const tree = await parseMarkdown('![x][r]\n\n[r]: https://evil/t.png')
+    expect(JSON.stringify(tree)).not.toMatch(/"img"/)
+  })
 })

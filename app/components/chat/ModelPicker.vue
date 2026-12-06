@@ -21,7 +21,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
   const groups: DropdownMenuItem[][] = [models.value.map(m => ({
     label: shortName(m.name),
     type: 'checkbox' as const,
-    checked: !!current.value && sameModel(model.value!, m),
+    checked: current.value === m,
     onUpdateChecked: () => pick(m),
     onSelect: (e: Event) => e.preventDefault(),
   }))]

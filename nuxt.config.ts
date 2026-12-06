@@ -1,6 +1,8 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   modules: ['@nuxt/ui', '@nuxtjs/mdc'],
+  // No /api/_mdc/highlight route (unauthenticated) and no shiki bundle: highlighting is out of scope.
+  mdc: { highlight: false },
   css: ['~/assets/css/main.css'],
   devtools: { enabled: false },
   typescript: { strict: true },

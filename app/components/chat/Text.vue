@@ -16,13 +16,15 @@ async function parse() {
   const id = ++seq
   const text = props.text
   let next: MDCRoot
-  if (props.streaming) {
-    fade ^= 1
-    const at = shown
-    shown = text.length
-    lastRun = Date.now()
-    next = await parseLiveMarkdown(text, at, fade)
-  } else next = await parseMarkdown(text)
+  try {
+    if (props.streaming) {
+      fade ^= 1
+      const at = shown
+      shown = text.length
+      lastRun = Date.now()
+      next = await parseLiveMarkdown(text, at, fade)
+    } else next = await parseMarkdown(text)
+  } catch { return } // keep the last tree (raw text if none)
   if (id === seq) tree.value = next
 }
 

@@ -1,11 +1,22 @@
 import type { ChatModel, ChatSummary } from '#shared/types/chat'
 
+let inflight = false
+const seenAt = new Map<string, number>() // chat id -> last markSeen time (client clock)
+
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
 export const useChats = () => {
   const chats = useState<ChatSummary[]>('chats', () => [])
   const loaded = useState('chats-loaded', () => false)
   const refresh = async () => {
-    try { chats.value = await $fetch<ChatSummary[]>('/api/chats'); loaded.value = true } catch { /* keep the stale list */ }
+    if (inflight) return // skip a tick while one is in flight
+    inflight = true
+    const startedAt = Date.now()
+    try {
+      const list = await $fetch<ChatSummary[]>('/api/chats')
+      // A markSeen after this request started wins over its 'done' (the response may predate the write).
+      chats.value = list.map(c => c.status === 'done' && (seenAt.get(c.id) ?? 0) >= startedAt ? { ...c, status: 'idle' } : c)
+      loaded.value = true
+    } catch { /* keep the stale list */ } finally { inflight = false }
   }
   const create = async (text?: string, model?: ChatModel | null) => {
     const { id } = await $fetch<{ id: string }>('/api/chats', { method: 'POST', body: { text, ...(model ? { model } : {}) } })
@@ -18,6 +29,7 @@ export const useChats = () => {
   }
   /** Marks a chat's reply as seen on the server; the list updates optimistically. */
   const markSeen = async (id: string) => {
+    seenAt.set(id, Date.now())
     chats.value = chats.value.map(c => c.id === id && c.status === 'done' ? { ...c, status: 'idle' } : c)
     await $fetch(`/api/chats/${id}/seen`, { method: 'POST' }).catch(() => {})
   }

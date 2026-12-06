@@ -18,6 +18,7 @@ export function remarkPlain() {
         return ['root', 'blockquote', 'listItem'].includes(parent.type) ? { type: 'paragraph', children: [t] } : t
       }
       if (c.type === 'image') return { type: 'link', url: c.url, children: [{ type: 'text', value: String(c.alt || c.url) }] }
+      if (c.type === 'imageReference') return { type: 'linkReference', identifier: c.identifier, label: c.label, referenceType: c.referenceType, children: [{ type: 'text', value: String(c.alt || c.label || c.identifier) }] }
       return c
     })
     parent.children.forEach(walk)
@@ -96,10 +97,4 @@ export async function parseLiveMarkdown(text: string, shown: number, fade: numbe
   const tree = await run(text, { shown, fade })
   lastLive = { text, tree }
   return tree
-}
-
-/** Test hook. */
-export const _resetMarkdown = () => {
-  cache.clear()
-  lastLive = undefined
 }

@@ -121,6 +121,42 @@ describe('Chats run tracking + title', () => {
     await rt.dispose()
   })
 
+  it('a send during a slow title call is still tracked to done', async () => {
+    const faux = fauxProvider()
+    const slow = async () => { await new Promise((r) => setTimeout(r, 600)); return fauxAssistantMessage('Slow title') }
+    faux.setResponses([fauxAssistantMessage('One'), slow, fauxAssistantMessage('Two'), fauxAssistantMessage('Later title')])
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const { id } = yield* Chats.create('u1', 'Hello world')
+      yield* poll(status(id), (s) => s === 'done')
+      yield* Effect.sleep('150 millis') // the slow title call is now in flight
+      yield* Chats.send('u1', id, 'again', RID)
+      expect(yield* status(id)).toBe('running')
+      expect(yield* poll(status(id), (s) => s === 'done')).toBe('done')
+      expect(yield* poll(titleOf(id), (t) => t !== 'Hello world')).toMatch(/title$/) // first title wins (title_auto guard)
+    }))
+    await rt.dispose()
+  })
+
+  it('a stale waiter does not mark a newer run ended', async () => {
+    const faux = fauxProvider()
+    faux.setResponses([async () => { await new Promise((r) => setTimeout(r, 300)); return fauxAssistantMessage('One') }, fauxAssistantMessage('T')])
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const { id } = yield* Chats.create('u1', 'Hello world')
+      const db = yield* Db
+      // a newer run "starts" while the first waiter is still waiting
+      const newer = Date.now() + 60_000
+      yield* db.run('UPDATE chat SET run_started_at = ? WHERE id = ?', newer, id)
+      yield* Effect.sleep('600 millis')
+      // the stale waiter's end (written at "now", before the newer start) must not count for the newer run
+      expect(yield* status(id)).toBe('running')
+    }))
+    await rt.dispose()
+  })
+
   it('list restarts tracking for a chat still marked running', async () => {
     const faux = fauxProvider()
     faux.setResponses([fauxAssistantMessage('One'), fauxAssistantMessage('T')])

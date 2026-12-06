@@ -9,7 +9,8 @@ const toast = useToast()
 const { data: chat, error: loadError, status: loadStatus } = await useAsyncData(() => `chat-${id.value}`, () => $fetch<ChatDetail>(`/api/chats/${id.value}`), { watch: [id] })
 const notFound = computed(() => (loadError.value as { statusCode?: number } | undefined)?.statusCode === 404)
 const found = computed(() => !!chat.value)
-useHead(() => ({ title: title.value !== 'Chat' && found.value ? `${title.value} · piano` : 'piano' }))
+const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
+useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
 const { messages, live, loadingOlder, loadOlder } = useChatStream(id, found)
 
@@ -43,7 +44,6 @@ const chatStatus = computed(() => !running.value ? 'ready' : live.value.text || 
 // Title and order change after a turn: refresh the sidebar and the header once a run ends.
 watch(() => live.value.status, async (s, prev) => {
   if (prev === 'running' && s !== 'running') {
-    seen()
     void refresh()
     const d = await $fetch<ChatDetail>(`/api/chats/${id.value}`).catch(() => undefined)
     if (d) chat.value = d
@@ -86,8 +86,6 @@ onMounted(() => {
   onBeforeUnmount(() => io.disconnect())
 })
 
-const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
-
 // --- model picker: seeded from the chat, PATCH on change, rolled back on error
 const modelState = ref<ChatModel | null>(null)
 watch(() => chat.value?.model ?? null, (m) => { modelState.value = m }, { immediate: true })
@@ -100,19 +98,21 @@ const model = computed({
     try {
       modelState.value = await $fetch<ChatModel>(`/api/chats/${id.value}`, { method: 'PATCH', body: next })
     } catch (e) {
-      modelState.value = prev
+      if (modelState.value === next) modelState.value = prev
       toast.add({ title: apiError(e, 'Could not change the model.').message, color: 'error' })
     }
   },
 })
 
-// --- mark the reply as seen: on open, when a run ends in a visible tab, when the tab becomes visible
+// --- mark the reply as seen: on open, when the open chat turns 'done' in a visible tab, when the tab becomes visible
 const seen = () => { if (found.value && document.visibilityState === 'visible') void markSeen(id.value) }
 onMounted(() => {
   document.addEventListener('visibilitychange', seen)
   onBeforeUnmount(() => document.removeEventListener('visibilitychange', seen))
 })
 watch([id, found], seen, { immediate: import.meta.client })
+// A reply finishing while the tab is visible (seen in the polled list) counts as read.
+watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s === 'done') seen() })
 </script>
 
 <template>
