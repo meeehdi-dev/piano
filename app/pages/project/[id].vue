@@ -147,14 +147,7 @@ const menu = computed(() => [[
             <USelectMenu v-model="cwd" :items="cwdItems" value-key="value" :search-input="false" class="w-full" aria-label="Folder for the chat">
               <template #item-description="{ item }"><span class="truncate">{{ item.description }}</span></template>
             </USelectMenu>
-            <UChatPrompt v-model="text" placeholder="Message piano…" enterkeyhint="send" :disabled="busy" @submit="start">
-              <template #footer>
-                <div class="ms-auto flex min-w-0 items-center gap-1">
-                  <ChatModelPicker v-model="model" />
-                  <UChatPromptSubmit :status="busy ? 'submitted' : 'ready'" :disabled="!text.trim()" />
-                </div>
-              </template>
-            </UChatPrompt>
+            <ChatComposer v-model="text" v-model:model="model" :status="busy ? 'submitted' : 'ready'" :disabled="busy" @submit="start" />
           </template>
           <p v-else class="text-sm text-muted">Add a repo to start a chat here.</p>
         </section>

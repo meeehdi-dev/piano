@@ -201,21 +201,16 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
     </template>
 
     <template v-if="found" #footer>
+      <div class="bg-(--ui-bg-panel)">
       <UContainer class="w-full space-y-2 pb-[env(safe-area-inset-bottom)]">
         <ChatDialogCard v-if="live.dialog && !readOnly" :dialog="live.dialog" :busy="answering" @answer="answer" />
         <div v-if="readOnly" class="flex items-center gap-2 rounded-lg bg-(--ui-bg-panel) p-3 text-sm text-muted" role="status">
           <UIcon name="i-lucide-square-terminal" class="size-4 shrink-0" aria-hidden="true" />
           <span>Open in terminal · <code>pi</code> in {{ (terminal ?? chat?.terminal)?.workspaceId ?? 'herdr' }}. Following live, read-only.</span>
         </div>
-        <UChatPrompt v-else v-model="input" placeholder="Message piano…" enterkeyhint="send" :maxrows="8" @submit="send">
-          <template #footer>
-            <div class="ms-auto flex min-w-0 items-center gap-1">
-              <ChatModelPicker v-model="model" />
-              <UChatPromptSubmit :status="chatStatus" :disabled="!input.trim() && chatStatus === 'ready'" @stop="stop" />
-            </div>
-          </template>
-        </UChatPrompt>
+        <ChatComposer v-else v-model="input" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
       </UContainer>
+      </div>
     </template>
   </UDashboardPanel>
 </template>

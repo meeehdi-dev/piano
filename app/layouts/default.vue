@@ -72,54 +72,71 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
 
 <template>
   <UDashboardGroup>
-    <UDashboardSidebar collapsible class="bg-(--ui-bg-base)">
+    <UDashboardSidebar collapsible class="bg-(--ui-bg-base)" :ui="{ body: 'gap-2 px-2', header: 'justify-center', content: 'bg-(--ui-bg-base)' }">
       <template #header="{ collapsed }">
-        <div class="flex w-full items-center" :class="collapsed ? 'justify-center' : 'justify-between'">
-          <NuxtLink v-if="!collapsed" to="/" class="flex items-center gap-2 font-semibold"><UIcon name="i-lucide-piano" class="size-5 text-primary" />piano</NuxtLink>
-          <UTooltip text="New chat">
-            <UButton to="/" icon="i-lucide-square-pen" color="neutral" variant="ghost" square aria-label="New chat" />
-          </UTooltip>
-        </div>
+        <NuxtLink to="/" class="flex w-full items-center justify-center gap-2 text-lg font-semibold" aria-label="piano">
+          <UIcon name="i-lucide-piano" class="size-5 text-primary" aria-hidden="true" /><span v-if="!collapsed">piano</span>
+        </NuxtLink>
       </template>
       <template #default="{ collapsed }">
-        <nav v-if="!collapsed" aria-label="Chats" class="mt-4 space-y-4">
-          <p v-if="!groups.length" class="px-2 text-sm text-muted">No chats yet</p>
-          <section v-for="g in groups" :key="g.label">
-            <h2 class="px-2 pb-1 text-xs font-medium text-muted">{{ g.label }}</h2>
-            <ul>
-              <li v-for="c in g.items" :key="c.id" class="group relative">
-                <NuxtLink
-                  :to="`/chat/${c.id}`"
-                  class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-(--ui-bg-panel)"
-                  active-class="bg-(--ui-bg-panel) font-medium text-highlighted"
-                ><ChatStatusDot :status="c.status" /><span class="truncate">{{ c.title || 'New chat' }}</span></NuxtLink>
-                <UDropdownMenu :items="rowMenu(c)" :content="{ align: 'end' }">
-                  <UButton
-                    icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${c.title || 'New chat'}`"
-                    class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
-                  />
-                </UDropdownMenu>
-              </li>
-            </ul>
+        <template v-if="!collapsed">
+          <section aria-labelledby="chats-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
+            <div class="flex h-8 items-center justify-between ps-2">
+              <h2 id="chats-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted"><UIcon name="i-lucide-message-square" class="size-4" aria-hidden="true" />Chats</h2>
+              <UTooltip text="New chat">
+                <UButton to="/" icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New chat" />
+              </UTooltip>
+            </div>
+            <nav aria-label="Chats" class="space-y-2 py-1">
+              <p v-if="!groups.length" class="px-2 text-sm text-muted">No chats yet</p>
+              <div v-for="g in groups" :key="g.label">
+                <h3 class="px-2 pb-1 text-xs font-medium text-muted">{{ g.label }}</h3>
+                <ul>
+                  <li v-for="c in g.items" :key="c.id" class="group relative">
+                    <NuxtLink
+                      :to="`/chat/${c.id}`"
+                      class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-elevated"
+                      active-class="bg-primary/10 font-medium text-highlighted"
+                    ><ChatStatusDot :status="c.status" /><span class="truncate">{{ c.title || 'New chat' }}</span></NuxtLink>
+                    <UDropdownMenu :items="rowMenu(c)" :content="{ align: 'end' }">
+                      <UButton
+                        icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${c.title || 'New chat'}`"
+                        class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                      />
+                    </UDropdownMenu>
+                  </li>
+                </ul>
+              </div>
+            </nav>
           </section>
-        </nav>
-        <nav v-if="!collapsed" aria-label="Projects" class="mt-6">
-          <div class="flex items-center justify-between ps-2">
-            <h2 class="pb-1 text-xs font-medium text-muted">Projects</h2>
-            <UButton icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" aria-label="New project" @click="newProjectOpen = true" />
-          </div>
-          <p v-if="!projects.length" class="px-2 text-sm text-muted">No projects yet</p>
-          <ul>
-            <li v-for="p in projects" :key="p.id">
-              <NuxtLink
-                :to="`/project/${p.id}`"
-                class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-toned hover:bg-(--ui-bg-panel)"
-                active-class="bg-(--ui-bg-panel) font-medium text-highlighted"
-              ><UIcon name="i-lucide-folder" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
-            </li>
-          </ul>
-        </nav>
-        <div v-else class="mt-6 flex justify-center"><UIcon name="i-lucide-folder" class="size-4 text-muted" aria-hidden="true" /></div>
+          <section aria-labelledby="projects-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
+            <div class="flex h-8 items-center justify-between ps-2">
+              <h2 id="projects-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted"><UIcon name="i-lucide-folder" class="size-4" aria-hidden="true" />Projects</h2>
+              <UTooltip text="New project">
+                <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New project" @click="newProjectOpen = true" />
+              </UTooltip>
+            </div>
+            <nav aria-label="Projects" class="py-1">
+              <p v-if="!projects.length" class="px-2 text-sm text-muted">No projects yet</p>
+              <ul>
+                <li v-for="p in projects" :key="p.id">
+                  <NuxtLink
+                    :to="`/project/${p.id}`"
+                    class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-toned hover:bg-elevated"
+                    active-class="bg-primary/10 font-medium text-highlighted"
+                  ><UIcon name="i-lucide-folder" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
+                </li>
+              </ul>
+            </nav>
+          </section>
+        </template>
+        <div v-else class="flex flex-col items-center gap-2">
+          <UTooltip text="New chat" :content="{ side: 'right' }">
+            <UButton to="/" icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New chat" />
+          </UTooltip>
+          <UIcon name="i-lucide-folder" class="size-4 text-muted" aria-hidden="true" />
+          <span class="sr-only">Projects</span>
+        </div>
       </template>
       <template #footer="{ collapsed }">
         <UDropdownMenu :items="menu" :content="{ side: 'top', align: 'start' }">

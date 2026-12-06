@@ -105,8 +105,8 @@ export default defineAppConfig({
       },
     },
     dashboardSidebar: { variants: { side: { left: { root: 'border-e-0' } } } },
-    dashboardPanel: { slots: { root: 'lg:not-last:border-e-0' } },
-    dashboardNavbar: { slots: { root: 'border-b-0' } },
+    dashboardPanel: { slots: { root: 'bg-(--ui-bg-base) lg:not-last:border-e-0', body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg' } },
+    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base)' } },
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
     // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.

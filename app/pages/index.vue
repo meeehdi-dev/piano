@@ -40,15 +40,7 @@ const start = async (t = text.value) => {
           <p class="text-sm text-muted">{{ greeting }}</p>
           <h1 class="text-2xl font-semibold">What are we working on?</h1>
         </div>
-        <UChatPrompt v-model="text" class="w-full text-left" placeholder="Message piano…" :disabled="busy" :error="error ? new Error(error) : undefined" @submit="start()">
-          <template #footer>
-            <div class="ms-auto flex min-w-0 items-center gap-1">
-              <ChatModelPicker v-model="model" />
-              <UChatPromptSubmit :status="busy ? 'submitted' : 'ready'" :disabled="!text.trim()" />
-            </div>
-          </template>
-        </UChatPrompt>
-        <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
+        <ChatComposer v-model="text" v-model:model="model" class="text-left" :status="busy ? 'submitted' : 'ready'" :disabled="busy" :error="error" @submit="start()" />
         <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Suggestions">
           <UButton v-for="s in suggestions" :key="s" :label="s" color="neutral" variant="soft" size="sm" :disabled="busy" @click="start(s)" />
         </div>
