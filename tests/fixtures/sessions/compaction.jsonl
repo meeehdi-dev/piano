@@ -1,0 +1,8 @@
+{"type":"session","version":3,"id":"11111111-aaaa-4aaa-8aaa-000000000003","timestamp":"2026-01-01T10:00:00.000Z","cwd":"/work/demo"}
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-01-01T10:00:01.000Z","message":{"role":"user","content":"old question","timestamp":1}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-01-01T10:00:02.000Z","message":{"role":"assistant","content":[{"type":"text","text":"old answer"}],"provider":"anthropic","model":"m1","stopReason":"stop","timestamp":1}}
+{"type":"compaction","id":"k1","parentId":"a1","timestamp":"2026-01-01T10:00:03.000Z","summary":"Earlier: greeting.","firstKeptEntryId":"u1","tokensBefore":100}
+{"type":"branch_summary","id":"b1","parentId":"k1","timestamp":"2026-01-01T10:00:04.000Z","fromId":"a1","summary":"Explored approach A."}
+{"type":"custom_message","id":"cm1","parentId":"b1","timestamp":"2026-01-01T10:00:05.000Z","customType":"x","content":"Shown by extension","display":true}
+{"type":"custom_message","id":"cm2","parentId":"cm1","timestamp":"2026-01-01T10:00:06.000Z","customType":"x","content":"Hidden","display":false}
+{"type":"message","id":"u2","parentId":"cm2","timestamp":"2026-01-01T10:00:07.000Z","message":{"role":"user","content":"next","timestamp":1}}

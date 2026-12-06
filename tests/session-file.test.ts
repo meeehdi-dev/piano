@@ -1,0 +1,135 @@
+import { Effect } from 'effect'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { Sessions } from '../server/services/Sessions'
+import { diffViews, pageOf, parseSession, refreshIndex, sessionDirName, viewOf } from '../server/utils/sessionFile'
+
+const fx = (n: string) => join(__dirname, 'fixtures/sessions', `${n}.jsonl`)
+const load = (n: string) => viewOf(parseSession(readFileSync(fx(n), 'utf8')))
+const tmp = () => mkdtempSync(join(tmpdir(), 'piano-sess-'))
+
+describe('parse + messages', () => {
+  it('maps text/reasoning/tool pairing, ignores unknown + custom entries, reads info', () => {
+    const v = load('basic')
+    expect(v.messages.map((m) => [m.seq, m.id, m.role])).toEqual([[1, 'u1', 'user'], [2, 'a1', 'assistant'], [3, 'a2', 'assistant']])
+    expect(v.messages[1]!.parts).toEqual([
+      { type: 'reasoning', text: 'plan' },
+      { type: 'text', text: 'Let me look.' },
+      { type: 'tool', id: 'call_1', name: 'bash', args: { command: 'ls' }, result: 'a.txt', isError: false },
+    ])
+    expect(v.info).toMatchObject({
+      id: '11111111-aaaa-4aaa-8aaa-000000000001', cwd: '/work/demo', name: 'Demo chat', title: 'Demo chat',
+      model: { provider: 'anthropic', modelId: 'model-a', thinkingLevel: 'medium' },
+      createdAt: Date.parse('2026-01-01T10:00:00.000Z'), updatedAt: Date.parse('2026-01-01T10:00:05.000Z'),
+      lastAssistantAt: Date.parse('2026-01-01T10:00:04.000Z'),
+    })
+  })
+
+  it('two writers: the last line is the leaf, the other branch is hidden', () => {
+    const v = load('two-writers')
+    expect(v.path.map((e) => e.id)).toEqual(['u1', 'a1', 'u3', 'a4'])
+    expect(v.messages.map((m) => m.id)).toEqual(['u1', 'a1', 'u3', 'a4'])
+    expect(v.info!.title).toBe('start')
+  })
+
+  it('compaction / branch_summary / displayed custom_message become notes; hidden custom_message dropped', () => {
+    const v = load('compaction')
+    expect(v.messages.map((m) => m.parts[0])).toEqual([
+      { type: 'text', text: 'old question' }, { type: 'text', text: 'old answer' },
+      { type: 'note', text: 'Earlier: greeting.' }, { type: 'note', text: 'Explored approach A.' },
+      { type: 'note', text: 'Shown by extension' }, { type: 'text', text: 'next' },
+    ])
+  })
+
+  it('ignores a partial last line and picks it up once complete', () => {
+    const base = readFileSync(fx('basic'), 'utf8')
+    const partial = base + '{"type":"message","id":"u9","parentId":"s1","timest'
+    const i = parseSession(partial)
+    expect(i.entries.at(-1)!.id).toBe('s1')
+    expect(i.offset).toBe(Buffer.byteLength(base))
+    expect(viewOf(i).messages).toHaveLength(3)
+  })
+
+  it('assistant provider error carries `error`', () => {
+    const line = '{"type":"message","id":"e1","parentId":null,"timestamp":"2026-01-01T10:00:00.000Z","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"boom"}}\n'
+    expect(viewOf(parseSession(line)).messages[0]).toMatchObject({ id: 'e1', error: 'boom', parts: [] })
+  })
+})
+
+describe('incremental refresh', () => {
+  it('appends are parsed incrementally; shrink resets', async () => {
+    const f = join(tmp(), 's.jsonl')
+    copyFileSync(fx('basic'), f)
+    const r1 = await refreshIndex(f)
+    expect(viewOf(r1.index).messages).toHaveLength(3)
+    expect((await refreshIndex(f, r1.index)).changed).toBe(false)
+
+    appendFileSync(f, '{"type":"message","id":"u2","parentId":"s1","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"more"}}\n{"type":"mess')
+    const r2 = await refreshIndex(f, r1.index)
+    expect(r2.changed).toBe(true)
+    const v2 = viewOf(r2.index)
+    expect(v2.messages.map((m) => m.id)).toEqual(['u1', 'a1', 'a2', 'u2'])
+    expect(r2.index.entries.slice(0, r1.index.entries.length)).toEqual(r1.index.entries)
+    expect(diffViews(viewOf(r1.index), v2)).toMatchObject({ reset: false })
+    expect(diffViews(viewOf(r1.index), v2).changed.map((m) => m.id)).toEqual(['u2'])
+
+    writeFileSync(f, readFileSync(fx('two-writers'), 'utf8').split('\n').slice(0, 3).join('\n') + '\n')
+    const r3 = await refreshIndex(f, r2.index)
+    expect(r3.shrunk).toBe(true)
+    expect(viewOf(r3.index).messages.map((m) => m.id)).toEqual(['u1', 'a1'])
+    expect(diffViews(v2, viewOf(r3.index), true).reset).toBe(true)
+  })
+
+  it('a later tool result updates the earlier assistant message; a new leaf branch resets', async () => {
+    const lines = readFileSync(fx('basic'), 'utf8').split('\n')
+    const before = viewOf(parseSession(lines.slice(0, 7).join('\n') + '\n')) // up to the toolCall
+    const after = load('basic')
+    expect(before.messages[1]!.parts[2]).not.toHaveProperty('result')
+    expect(diffViews(before, after).changed.map((m) => m.id)).toEqual(['a1', 'a2'])
+
+    const two = readFileSync(fx('two-writers'), 'utf8').split('\n')
+    const terminalLeaf = viewOf(parseSession(two.slice(0, 4).join('\n') + '\n' + two[5] + '\n')) // ... u2, a3
+    expect(diffViews(terminalLeaf, load('two-writers'))).toMatchObject({ reset: true })
+  })
+})
+
+describe('paging', () => {
+  it('pages by seq', () => {
+    const m = load('compaction').messages
+    const p1 = pageOf(m, undefined, 2)
+    expect(p1.messages.map((x) => x.seq)).toEqual([5, 6])
+    expect(p1).toMatchObject({ hasMore: true, before: 5 })
+    expect(pageOf(m, 5, 10)).toMatchObject({ hasMore: false, before: 1 })
+  })
+})
+
+describe('Sessions service', () => {
+  it('encodes dirs like pi, lists by header cwd, finds by id', async () => {
+    expect(sessionDirName('/Users/me/code/x')).toBe('--Users-me-code-x--')
+    const root = tmp()
+    const dir = join(root, sessionDirName('/work/demo'))
+    mkdirSync(dir)
+    copyFileSync(fx('basic'), join(dir, '2026-01-01T10-00-00-000Z_11111111-aaaa-4aaa-8aaa-000000000001.jsonl'))
+    // same lossy dir, different real cwd (`/work-demo`): excluded
+    writeFileSync(join(dir, 'x_other.jsonl'), readFileSync(fx('basic'), 'utf8').replace('"/work/demo"', '"/work-demo"'))
+    writeFileSync(join(dir, 'garbage.jsonl'), 'not json\n')
+
+    const out = await Effect.runPromise(Effect.gen(function*() {
+      const s = yield* Sessions
+      const list = yield* s.list('/work/demo')
+      const file = yield* s.find('/work/demo', '11111111-aaaa-4aaa-8aaa-000000000001')
+      const none = yield* s.list('/nowhere')
+      const missing = yield* s.find('/work/demo', 'nope').pipe(Effect.flip)
+      const followed = yield* s.follow(file)
+      return { list, file, none, missing, followed }
+    }).pipe(Effect.provide(Sessions.layerWith(root))))
+
+    expect(out.list.map((i) => i.title)).toEqual(['Demo chat'])
+    expect(out.list[0]!.file).toBe(out.file)
+    expect(out.none).toEqual([])
+    expect(out.missing._tag).toBe('NotFound')
+    expect(out.followed.changed).toHaveLength(3)
+  })
+})

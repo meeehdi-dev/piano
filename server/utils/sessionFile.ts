@@ -1,0 +1,231 @@
+import { open, readdir, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { ChatMessage, ChatModel, ChatPart } from '../../shared/types/chat'
+
+// Reads pi session files (docs/session-format.md). Read-only: piano never writes these.
+
+type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+type ToolPart = Extract<ChatPart, { type: 'tool' }>
+
+export interface SessionEntry extends Json { type: string; id: string; parentId: string | null; timestamp: string }
+export interface SessionHeader { id: string; cwd: string; timestamp: string }
+
+/** Parsed file state. Treat as immutable; `refreshIndex` returns a new one. */
+export interface SessionIndex {
+  /** From stat. */
+  size: number
+  mtimeMs: number
+  /** Bytes consumed = up to and including the last LF. A partial last line stays unconsumed. */
+  offset: number
+  header?: SessionHeader
+  /** Non-header entries in file order (last = pi's leaf). */
+  entries: SessionEntry[]
+}
+
+export interface SessionInfo {
+  id: string
+  file: string
+  cwd: string
+  /** Latest `session_info` name, if any. */
+  name?: string
+  /** Name, else the first user text (≤ 80 chars), else 'New chat'. */
+  title: string
+  model: ChatModel | null
+  /** Epoch ms. */
+  createdAt: number
+  /** Timestamp of the last entry in the file. */
+  updatedAt: number
+  /** Timestamp of the last assistant message on the active branch. */
+  lastAssistantAt?: number
+}
+
+export interface SessionView {
+  /** Active branch, root → leaf. */
+  path: SessionEntry[]
+  /** `seq` is 1-based on the active branch. */
+  messages: ChatMessage[]
+  info: Omit<SessionInfo, 'file'> | null
+}
+
+export const defaultSessionsRoot = () =>
+  join(process.env.PI_CODING_AGENT_DIR?.replace(/^~(?=$|\/)/, homedir()) || join(homedir(), '.pi', 'agent'), 'sessions')
+
+/** Same encoding as pi (`getDefaultSessionDirPath`): lossy, so callers must check the header cwd. */
+export const sessionDirName = (cwd: string) => `--${resolve(cwd).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`
+
+export const emptyIndex = (): SessionIndex => ({ size: 0, mtimeMs: 0, offset: 0, entries: [] })
+
+/** Appends the complete lines of `buf` (bytes starting at `index.offset`). Bad lines are skipped, like pi. */
+export const appendChunk = (index: SessionIndex, buf: Buffer): SessionIndex => {
+  const last = buf.lastIndexOf(0x0a)
+  if (last < 0) return index
+  let header = index.header
+  const entries = index.entries.slice()
+  for (const line of buf.subarray(0, last + 1).toString('utf8').split('\n')) {
+    if (!line.trim()) continue
+    let o: Json
+    try { o = JSON.parse(line) } catch { continue }
+    if (!o || typeof o !== 'object' || typeof o.type !== 'string') continue
+    if (o.type === 'session') {
+      if (!header && entries.length === 0 && typeof o.id === 'string' && typeof o.cwd === 'string') {
+        header = { id: o.id, cwd: o.cwd, timestamp: String(o.timestamp ?? '') }
+      }
+    } else if (typeof o.id === 'string') entries.push(o as SessionEntry)
+  }
+  return { ...index, header, entries, offset: index.offset + last + 1 }
+}
+
+export const parseSession = (text: string): SessionIndex => {
+  const buf = Buffer.from(text)
+  return { ...appendChunk(emptyIndex(), buf), size: buf.length }
+}
+
+export interface Refreshed { index: SessionIndex; changed: boolean; shrunk: boolean }
+
+/** Cheap by (size, mtime). Growth → parse appended bytes only; shrink or same-size rewrite → full reparse. */
+export const refreshIndex = async (file: string, prev?: SessionIndex): Promise<Refreshed> => {
+  const st = await stat(file)
+  if (prev && st.size === prev.size && st.mtimeMs === prev.mtimeMs) return { index: prev, changed: false, shrunk: false }
+  const grew = !!prev && st.size > prev.size
+  const base = grew ? prev! : emptyIndex()
+  const fh = await open(file, 'r')
+  try {
+    const buf = Buffer.alloc(st.size - base.offset)
+    const { bytesRead } = await fh.read(buf, 0, buf.length, base.offset)
+    const index = { ...appendChunk(base, buf.subarray(0, bytesRead)), size: st.size, mtimeMs: st.mtimeMs }
+    return { index, changed: true, shrunk: !!prev && st.size < prev.size }
+  } finally { await fh.close() }
+}
+
+const text = (content: unknown): string =>
+  typeof content === 'string'
+    ? content
+    : Array.isArray(content) ? content.filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')).join('') : ''
+
+const ts = (s: unknown) => { const n = Date.parse(String(s)); return Number.isNaN(n) ? 0 : n }
+
+/** Active branch: walk `parentId` from the last entry (pi's `_buildIndex` leaf). */
+export const activePath = (entries: SessionEntry[]): SessionEntry[] => {
+  const byId = new Map(entries.map((e) => [e.id, e]))
+  const path: SessionEntry[] = []
+  const seen = new Set<string>()
+  for (let e = entries.at(-1); e && !seen.has(e.id); e = e.parentId ? byId.get(e.parentId) : undefined) {
+    seen.add(e.id)
+    path.push(e)
+  }
+  return path.reverse()
+}
+
+const note = (e: SessionEntry, t: string): ChatMessage =>
+  ({ id: e.id, seq: 0, role: 'assistant', parts: [{ type: 'note', text: t }], createdAt: ts(e.timestamp) })
+
+export const toMessages = (path: SessionEntry[]): ChatMessage[] => {
+  const out: ChatMessage[] = []
+  const tools = new Map<string, ToolPart>()
+  for (const e of path) {
+    if (e.type === 'compaction' || e.type === 'branch_summary') {
+      if (typeof e.summary === 'string' && e.summary) out.push(note(e, e.summary))
+    } else if (e.type === 'custom_message') {
+      const t = text(e.content)
+      if (e.display === true && t) out.push(note(e, t))
+    } else if (e.type === 'message' && e.message) {
+      const m = e.message as Json
+      if (m.role === 'user') {
+        const t = text(m.content)
+        if (t) out.push({ id: e.id, seq: 0, role: 'user', parts: [{ type: 'text', text: t }], createdAt: ts(e.timestamp) })
+      } else if (m.role === 'assistant') {
+        const parts: ChatPart[] = []
+        for (const b of Array.isArray(m.content) ? m.content : []) {
+          if (b?.type === 'text' && b.text) parts.push({ type: 'text', text: b.text })
+          else if (b?.type === 'thinking' && b.thinking) parts.push({ type: 'reasoning', text: b.thinking })
+          else if (b?.type === 'toolCall') {
+            const p: ToolPart = { type: 'tool', id: String(b.id), name: String(b.name), args: b.arguments }
+            tools.set(p.id, p)
+            parts.push(p)
+          }
+        }
+        const error = m.stopReason === 'error' ? String(m.errorMessage || 'Error') : undefined
+        if (parts.length || error) {
+          out.push({ id: e.id, seq: 0, role: 'assistant', parts, createdAt: ts(e.timestamp), ...(error ? { error } : {}) })
+        }
+      } else if (m.role === 'toolResult') {
+        const p = tools.get(String(m.toolCallId))
+        if (p) { p.result = text(m.content); p.isError = m.isError === true }
+      }
+    }
+  }
+  return out.map((m, i) => ({ ...m, seq: i + 1 }))
+}
+
+const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage[]): SessionView['info'] => {
+  const h = index.header
+  if (!h) return null
+  let name: string | undefined
+  for (let i = index.entries.length - 1; i >= 0; i--) {
+    if (index.entries[i]!.type === 'session_info') { name = String(index.entries[i]!.name ?? '').trim() || undefined; break }
+  }
+  let model: ChatModel | null = null
+  let thinking: string | undefined
+  let lastAssistantAt: number | undefined
+  let fallback: ChatModel | null = null
+  for (const e of path) {
+    if (e.type === 'model_change') model = { provider: String(e.provider), modelId: String(e.modelId) }
+    else if (e.type === 'thinking_level_change') thinking = String(e.thinkingLevel)
+    else if (e.type === 'message' && e.message?.role === 'assistant') {
+      lastAssistantAt = ts(e.timestamp)
+      if (e.message.provider && e.message.model) fallback = { provider: String(e.message.provider), modelId: String(e.message.model) }
+    }
+  }
+  model ??= fallback
+  const first = messages.find((m) => m.role === 'user')?.parts[0]
+  const firstText = first?.type === 'text' ? first.text.replace(/\s+/g, ' ').trim().slice(0, 80) : ''
+  return {
+    id: h.id,
+    cwd: h.cwd,
+    ...(name ? { name } : {}),
+    title: name || firstText || 'New chat',
+    model: model && thinking ? { ...model, thinkingLevel: thinking } : model,
+    createdAt: ts(h.timestamp),
+    updatedAt: ts(index.entries.at(-1)?.timestamp ?? h.timestamp),
+    ...(lastAssistantAt ? { lastAssistantAt } : {}),
+  }
+}
+
+const views = new WeakMap<SessionIndex, SessionView>()
+
+export const viewOf = (index: SessionIndex): SessionView => {
+  let v = views.get(index)
+  if (!v) {
+    const path = activePath(index.entries)
+    const messages = toMessages(path)
+    v = { path, messages, info: infoOf(index, path, messages) }
+    views.set(index, v)
+  }
+  return v
+}
+
+/**
+ * What a follower must be told after `prev` → `next`. `reset` when the active branch is no longer an extension
+ * of the old one (other writer's branch became the leaf) or the file shrank. Otherwise `changed` = new messages
+ * plus older ones that differ (a tool result arrives after its assistant message). Full-JSON compare is O(n) per
+ * file change; fine for one followed file.
+ */
+export const diffViews = (prev: SessionView | undefined, next: SessionView, shrunk = false) => {
+  const reset = !prev || shrunk || prev.path.some((e, i) => next.path[i]?.id !== e.id)
+  if (reset) return { reset: !!prev, changed: next.messages }
+  const old = new Map(prev.messages.map((m) => [m.id, JSON.stringify(m)]))
+  return { reset: false, changed: next.messages.filter((m) => old.get(m.id) !== JSON.stringify(m)) }
+}
+
+export const pageOf = (messages: ChatMessage[], before?: number, limit = 50) => {
+  const older = before === undefined ? messages : messages.filter((m) => m.seq < before)
+  const slice = older.slice(-limit)
+  return { messages: slice, hasMore: older.length > slice.length, ...(slice.length ? { before: slice[0]!.seq } : {}) }
+}
+
+/** `*.jsonl` files in a session dir; a missing dir is empty. */
+export const listFiles = async (dir: string): Promise<string[]> => {
+  try { return (await readdir(dir)).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f)) }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []; throw e }
+}
