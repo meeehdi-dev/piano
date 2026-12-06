@@ -96,7 +96,8 @@ const model = computed({
     const prev = modelState.value
     modelState.value = next
     try {
-      modelState.value = await $fetch<ChatModel>(`/api/chats/${id.value}`, { method: 'PATCH', body: next })
+      const saved = await $fetch<ChatModel>(`/api/chats/${id.value}`, { method: 'PATCH', body: next })
+      if (modelState.value === next) modelState.value = saved // a newer pick wins
     } catch (e) {
       if (modelState.value === next) modelState.value = prev
       toast.add({ title: apiError(e, 'Could not change the model.').message, color: 'error' })

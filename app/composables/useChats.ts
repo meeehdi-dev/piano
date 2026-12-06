@@ -1,6 +1,7 @@
 import type { ChatModel, ChatSummary } from '#shared/types/chat'
 
 let inflight = false
+let queued = false
 const seenAt = new Map<string, number>() // chat id -> last markSeen time (client clock)
 
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
@@ -8,7 +9,7 @@ export const useChats = () => {
   const chats = useState<ChatSummary[]>('chats', () => [])
   const loaded = useState('chats-loaded', () => false)
   const refresh = async () => {
-    if (inflight) return // skip a tick while one is in flight
+    if (inflight) { queued = true; return } // one in flight: run once more after it
     inflight = true
     const startedAt = Date.now()
     try {
@@ -16,7 +17,10 @@ export const useChats = () => {
       // A markSeen after this request started wins over its 'done' (the response may predate the write).
       chats.value = list.map(c => c.status === 'done' && (seenAt.get(c.id) ?? 0) >= startedAt ? { ...c, status: 'idle' } : c)
       loaded.value = true
-    } catch { /* keep the stale list */ } finally { inflight = false }
+    } catch { /* keep the stale list */ } finally {
+      inflight = false
+      if (queued) { queued = false; void refresh() }
+    }
   }
   const create = async (text?: string, model?: ChatModel | null) => {
     const { id } = await $fetch<{ id: string }>('/api/chats', { method: 'POST', body: { text, ...(model ? { model } : {}) } })
