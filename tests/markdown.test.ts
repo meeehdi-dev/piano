@@ -45,6 +45,11 @@ describe('parseMarkdown', () => {
     expect(await parseMarkdown(body)).toBe(a)
     expect(JSON.stringify(a)).not.toMatch(/"(script|img)"/)
   })
+  it('opens every link in a new tab', async () => {
+    const s = JSON.stringify(await parseMarkdown('see [a](https://a.dev) and https://b.dev'))
+    expect(s.match(/"target":"_blank"/g)?.length).toBe(2)
+    expect(s).toMatch(/"rel":"noopener noreferrer"/)
+  })
   it('turns reference-style images into links too', async () => {
     const tree = await parseMarkdown('![x][r]\n\n[r]: https://evil/t.png')
     expect(JSON.stringify(tree)).not.toMatch(/"img"/)

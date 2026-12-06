@@ -26,6 +26,15 @@ export function remarkPlain() {
   return (tree: Node) => walk(tree)
 }
 
+/** rehype plugin: every link opens in a new tab. */
+export function rehypeNewTab() {
+  const walk = (n: Node) => {
+    if (n.type === 'element' && n.tagName === 'a') n.properties = { ...(n.properties as object), target: '_blank', rel: 'noopener noreferrer' }
+    n.children?.forEach(walk)
+  }
+  return (tree: Node) => walk(tree)
+}
+
 /** rehype plugin: wraps text at or past source offset `file.data.shown` in `<span class="sf-N">`, N = `file.data.fade` (0|1). */
 export function rehypeStreamFade() {
   return (tree: Node, file: { data?: { shown?: number; fade?: number } }) => {
@@ -63,7 +72,7 @@ const run = async (value: string, data?: object) => {
     m =>
       m.createParseProcessor({
         remark: { plugins: { 'remark-mdc': false, plain: { instance: remarkPlain } } },
-        rehype: { plugins: { streamFade: { instance: rehypeStreamFade } } },
+        rehype: { plugins: { newTab: { instance: rehypeNewTab }, streamFade: { instance: rehypeStreamFade } } },
         highlight: false,
         toc: false,
       }) as unknown as Promise<Processor>,
