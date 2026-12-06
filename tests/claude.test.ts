@@ -49,17 +49,18 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 class FakeChild extends EventEmitter {
   stdout = new PassThrough(); stderr = new PassThrough(); stdin = new PassThrough(); pid = undefined
   written = ''
+  writes: string[] = []
   killed = false
-  constructor() { super(); this.stdin.on('data', (b) => { this.written += b.toString() }) }
+  constructor() { super(); this.stdin.on('data', (b) => { this.written += b.toString(); this.writes.push(b.toString()) }) }
   kill() { this.killed = true; this.emit('exit', null) }
 }
 
-const setup = (opts: { timeoutMs?: number; platform?: NodeJS.Platform; env?: Record<string, string> } = {}) => {
+const setup = (opts: { timeoutMs?: number; finishTimeoutMs?: number; platform?: NodeJS.Platform; env?: Record<string, string> } = {}) => {
   const child = new FakeChild()
   const calls: Array<{ cmd: string; args: ReadonlyArray<string>; env: Record<string, string> }> = []
   const spawn: SpawnFn = (cmd, args, o) => { calls.push({ cmd, args, env: o.env }); return child as never }
   const cfg = Layer.effect(AppConfig, loadConfigFrom({ DATA_DIR: dir, BETTER_AUTH_SECRET: 'a'.repeat(32), BETTER_AUTH_URL: 'http://localhost:3000', CREDENTIALS_KEY: Buffer.alloc(32).toString('base64') }))
-  const rt = ManagedRuntime.make(ClaudeLogin.make({ spawn, platform: opts.platform ?? 'linux', timeoutMs: opts.timeoutMs, env: { PATH: '/bin', ANTHROPIC_API_KEY: 'sk-x', ...opts.env } }).pipe(Layer.provideMerge(cfg)))
+  const rt = ManagedRuntime.make(ClaudeLogin.make({ spawn, platform: opts.platform ?? 'linux', timeoutMs: opts.timeoutMs, finishTimeoutMs: opts.finishTimeoutMs, submitDelayMs: 20, env: { PATH: '/bin', ANTHROPIC_API_KEY: 'sk-x', ...opts.env } }).pipe(Layer.provideMerge(cfg)))
   const login = <A, E>(f: (l: typeof ClaudeLogin.Service) => Effect.Effect<A, E>) => rt.runPromise(ClaudeLogin.use(f))
   const flip = <A, E>(f: (l: typeof ClaudeLogin.Service) => Effect.Effect<A, E>) => rt.runPromise(ClaudeLogin.use((l) => Effect.flip(f(l))))
   return { child, calls, rt, login, flip }
@@ -77,8 +78,10 @@ describe('ClaudeLogin', () => {
     expect(t.calls[0]!.env.COLUMNS).toBe('500')
     expect(tmpEntries()).toHaveLength(1)
     const f = t.login((l) => l.finish('abc#def'))
-    await new Promise((r) => setTimeout(r, 10))
-    expect(t.child.written).toBe('abc#def\r')
+    await new Promise((r) => setTimeout(r, 5))
+    expect(t.child.writes).toEqual(['abc#def'])
+    await new Promise((r) => setTimeout(r, 40))
+    expect(t.child.writes).toEqual(['abc#def', '\r'])
     t.child.stdout.write(`token:\r\n${TOKEN}\r\n\r\n`)
     expect(Redacted.value(await f)).toBe(TOKEN)
     expect(t.child.killed).toBe(true)
@@ -108,6 +111,17 @@ describe('ClaudeLogin', () => {
     await new Promise((r) => setTimeout(r, 10))
     t.child.stdout.write(rejected)
     expect((await f).reason).toBe('code_rejected')
+    expect(t.child.killed).toBe(true)
+    expect(tmpEntries()).toHaveLength(0)
+    await t.rt.dispose()
+  })
+
+  it('a stuck submit times out quickly with a typed error and tears down', async () => {
+    const t = setup({ finishTimeoutMs: 60 })
+    const p = t.login((l) => l.start())
+    t.child.stdout.write(withUrl)
+    await p
+    expect((await t.flip((l) => l.finish('a#b'))).reason).toBe('timeout')
     expect(t.child.killed).toBe(true)
     expect(tmpEntries()).toHaveLength(0)
     await t.rt.dispose()

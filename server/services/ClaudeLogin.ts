@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { AppConfig } from './Config'
 
 export const LOGIN_TIMEOUT_MS = 10 * 60 * 1000
+export const FINISH_TIMEOUT_MS = 60 * 1000
 
 export class ClaudeLoginError extends Schema.TaggedError<ClaudeLoginError>()('ClaudeLoginError', {
   reason: Schema.Literals(['busy', 'no_pending', 'unsupported', 'spawn_failed', 'timeout', 'code_rejected', 'no_plan', 'exited']),
@@ -91,6 +92,9 @@ export interface ClaudeLoginOptions {
   readonly spawn?: SpawnFn
   readonly platform?: NodeJS.Platform
   readonly timeoutMs?: number
+  readonly finishTimeoutMs?: number
+  /** Pause between the pasted code and Enter. */
+  readonly submitDelayMs?: number
   readonly env?: Record<string, string | undefined>
 }
 
@@ -114,6 +118,8 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
         const platform = options.platform ?? process.platform
         const doSpawn: SpawnFn = options.spawn ?? ((c, a, o) => spawn(c, [...a], o))
         const timeoutMs = options.timeoutMs ?? LOGIN_TIMEOUT_MS
+        const finishTimeoutMs = options.finishTimeoutMs ?? FINISH_TIMEOUT_MS
+        const submitDelayMs = options.submitDelayMs ?? 300
         const baseEnv = options.env ?? process.env
         let pending: Pending | undefined
 
@@ -134,7 +140,7 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
         }
 
         /** Resolves with the first non-undefined `check(output)`, or an error on exit/timeout. */
-        const waitFor = <A>(p: Pending, check: (out: string) => A | undefined, onExit: LoginFailure | 'exited'): Promise<A> =>
+        const waitFor = <A>(p: Pending, check: (out: string) => A | undefined, onExit: LoginFailure | 'exited', limitMs?: number): Promise<A> =>
           new Promise((resolve, reject) => {
             const poll = () => {
               const hit = check(p.out)
@@ -144,7 +150,8 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
               if (p.timedOut) return done(() => reject(err('timeout')))
               if (p.exited || pending !== p) return done(() => reject(err(onExit)))
             }
-            const done = (f: () => void) => { p.waiter = undefined; f() }
+            const limit = limitMs === undefined ? undefined : setTimeout(() => { p.timedOut = true; poll() }, limitMs)
+            const done = (f: () => void) => { clearTimeout(limit); p.waiter = undefined; f() }
             p.waiter = poll
             poll()
           })
@@ -194,9 +201,12 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
               return yield* err('code_rejected')
             }
             p.out = ''
-            p.child.stdin?.write(code.trim() + '\r')
+            p.child.stdin?.write(code.trim())
+            // shortcut: fixed delay; Ink treats one big chunk as a paste and swallows the trailing CR, so Enter goes separately. Upgrade if the CLI changes.
+            yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, submitDelayMs)))
+            p.child.stdin?.write('\r')
             const token = yield* Effect.tryPromise({
-              try: () => waitFor(p, parseToken, 'exited'),
+              try: () => waitFor(p, parseToken, 'exited', finishTimeoutMs),
               catch: (e) => (e instanceof ClaudeLoginError ? e : err('exited')),
             }).pipe(Effect.ensuring(Effect.promise(() => teardown(p))))
             return Redacted.make(token)
