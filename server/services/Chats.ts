@@ -23,6 +23,7 @@ interface Loc { file: string; cwd: string }
 /** A chat piano just created whose file pi has not written yet. */
 interface Pending extends Loc { text: string; model: ChatModel | null; createdAt: number }
 
+const PENDING_TTL_MS = 3 * 60_000
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 /** `blocked` = dialog or herdr blocked; `running` = piano streaming or herdr working; `done` = reply newer than seen. */
@@ -92,9 +93,15 @@ export const makeChats = (d: MakeChatsDeps) => {
     return [...new Set(out)]
   }).pipe(Effect.orElseSucceed(() => [chatsCwd]))
 
+  /** A pending chat whose file never appeared (prompt failed or was handled elsewhere) must not linger. */
+  const expirePending = () => {
+    for (const [id, p] of pending) if (Date.now() - p.createdAt > PENDING_TTL_MS && !existsSync(p.file)) { pending.delete(id); located.delete(id) }
+  }
+
   const locate = (id: string): Effect.Effect<Loc, NotFound> =>
     Effect.gen(function*() {
       if (!SAFE_ID.test(id)) return yield* new NotFound({ message: 'Chat not found' })
+      expirePending()
       const hit = located.get(id)
       if (hit && existsSync(hit.file)) return hit
       located.delete(id)
@@ -170,6 +177,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const cwds = projectId
         ? yield* projects.get(projectId).pipe(Effect.map((p) => p.repos.flatMap((r) => [r.path, ...r.worktrees.map((w) => w.path)])))
         : [chatsCwd]
+      expirePending()
       const [agents, seen] = yield* Effect.all([agentMap, seenMap], { concurrency: 2 })
       const infos = (yield* Effect.forEach([...new Set(cwds)], (c) => sessions.list(c), { concurrency: 4 })).flat()
       const out: ChatSummary[] = infos.map((i) => ({
@@ -235,12 +243,15 @@ export const makeChats = (d: MakeChatsDeps) => {
     if (tracked.has(loc.file)) return
     tracked.add(loc.file)
     let ran = pi.live(loc.file).status === 'running'
-    pi.subscribe(loc.file, (e: PiEvent) => {
+    const off = pi.subscribe(loc.file, (e: PiEvent) => {
       if (e.type !== 'live') return
+      // Process gone (idle close, crash, release): drop the subscription; the next send tracks again.
+      const gone = !pi.has(loc.file)
+      if (gone) { off(); tracked.delete(loc.file) }
       if (e.live.status === 'running') { ran = true; return }
       if (!ran) return
       ran = false
-      Effect.runFork(remember(loc.file).pipe(Effect.andThen(e.live.status === 'idle' ? maybeTitle(loc) : Effect.void), Effect.ignore))
+      Effect.runFork(remember(loc.file).pipe(Effect.andThen(e.live.status === 'idle' && !gone ? maybeTitle(loc) : Effect.void), Effect.ignore))
     })
   }
 
@@ -263,7 +274,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         || (model.thinkingLevel !== undefined && model.thinkingLevel !== def.thinkingLevel))
       const r = yield* piEffect(() => pi.start({ cwd, text, ...(differs ? { model } : {}) }))
       const loc = { file: r.sessionFile, cwd }
-      pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
+      if (r.disposition !== 'handled') pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
       located.set(r.sessionId, loc)
       // Seen at creation, so the first reply shows as `done` until the chat is viewed.
       yield* db.run(UPSERT_SEEN, r.sessionId, Date.now())
@@ -306,8 +317,7 @@ export const makeChats = (d: MakeChatsDeps) => {
   const abort = (id: string) =>
     Effect.gen(function*() {
       const loc = yield* locate(id)
-      if ((yield* herdr.agentsBySessionFile()).has(loc.file)) return yield* new Conflict({ message: 'This chat is open in a terminal' })
-      return yield* piEffect(() => pi.abort(loc.file))
+      return yield* piEffect(() => pi.abort(loc.file)) // only our own process can be aborted; no herdr needed
     })
 
   const patch = (id: string, body: unknown) =>
@@ -350,7 +360,12 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function*() {
       const loc = yield* locate(id)
       if ((yield* herdr.agentsBySessionFile()).has(loc.file)) return yield* new Conflict({ message: 'This chat is already open in a terminal' })
-      if (pi.has(loc.file)) return yield* new Conflict({ message: 'piano is running this chat; wait until it is idle' })
+      if (pi.has(loc.file)) {
+        const live = pi.live(loc.file)
+        if (live.status === 'running' || live.dialog) return yield* new Conflict({ message: 'piano is running this chat; wait until it is idle' })
+        yield* Effect.promise(() => pi.release(loc.file)) // idle: hand the file over
+        if (pi.has(loc.file)) return yield* new Conflict({ message: 'piano is running this chat; wait until it is idle' })
+      }
       const view = yield* readView(id, loc)
       const cwd = view.info?.cwd ?? loc.cwd
       let workspaceId: string

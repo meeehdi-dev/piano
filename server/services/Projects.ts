@@ -1,9 +1,8 @@
 import { Context, Effect, Layer } from 'effect'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { existsSync, realpathSync, statSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 import type { Project, ProjectRepo, Worktree } from '../../shared/types/project'
 import { Db, type DbError } from './Db'
 import { BadRequest, NotFound } from './Errors'
@@ -154,16 +153,12 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, herdr: Contex
         return yield* herdr.createWorktree(repo, branch, base, branch)
       }),
 
-    /** Git repos one level under ~/code, read-only (herdr has no list method yet). */
-    suggest: (root = join(homedir(), 'code')) =>
-      Effect.sync(() => {
-        try {
-          return readdirSync(root, { withFileTypes: true })
-            .filter((d) => d.isDirectory() && !d.name.startsWith('.') && existsSync(join(root, d.name, '.git')))
-            .map((d) => ({ path: realpathSync(join(root, d.name)), name: d.name }))
-            .sort((a, b) => a.name.localeCompare(b.name))
-        } catch { return [] }
-      }),
+    /** Primary checkouts herdr already knows (`workspace list` repo_root, unique, non-linked). Offline → []. */
+    suggest: () =>
+      herdr.repoRoots().pipe(
+        Effect.map((roots) => roots.map((path) => ({ path, name: basename(path) })).sort((a, b) => a.name.localeCompare(b.name))),
+        Effect.orElseSucceed(() => [] as Array<{ path: string; name: string }>),
+      ),
   }
 }
 

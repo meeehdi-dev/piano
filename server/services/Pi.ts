@@ -34,7 +34,7 @@ export interface PiState {
 export interface MakePiOptions {
   piBin: string
   agentDir: string
-  /** Base env for children (HERDR_* and OSC7577_TOKEN are removed). */
+  /** Base env for children (see childEnv). */
   env?: NodeJS.ProcessEnv
   idleMs?: number
   modelsTtlMs?: number
@@ -46,9 +46,12 @@ export interface MakePiOptions {
 
 const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle' })
 
+/** piano's own runtime/herdr context must not leak into pi (herdr integration, Nitro/Nuxt config). */
+const DROP_ENV = /^(HERDR_|NITRO_|NUXT_)|^(OSC7577_TOKEN|NODE_ENV|PORT|HOST)$/
+
 export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {}
-  for (const [k, v] of Object.entries(base)) if (!k.startsWith('HERDR_') && k !== 'OSC7577_TOKEN') env[k] = v
+  for (const [k, v] of Object.entries(base)) if (!DROP_ENV.test(k)) env[k] = v
   return env
 }
 
@@ -235,16 +238,18 @@ export const makePi = (o: MakePiOptions) => {
   const prompt = async (p: Proc, message: string): Promise<Disposition> => {
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
-    if (!running) { delete p.live.error }
+    // Mark running before the (slow) first response, so a second quick send is steered, not rejected.
+    if (!running) { delete p.live.error; p.live.status = 'running'; pushLive(p) }
     try {
       const d = await p.client.request<{ disposition: Disposition }>({
         type: 'prompt', message, ...(running ? { streamingBehavior: 'steer' } : {}),
       })
       const disposition = d?.disposition ?? (running ? 'queued' : 'started')
-      if (disposition === 'started') { p.live.status = 'running'; delete p.live.error; pushLive(p) }
-      else touch(p)
+      if (!running && disposition !== 'started') { p.live.status = 'idle'; pushLive(p) } // handled without a run
+      if (disposition !== 'started') touch(p)
       return disposition
     } catch (e) {
+      if (!running && p.live.status === 'running' && p.client.alive) { p.live.status = 'idle'; pushLive(p) }
       touch(p)
       throw new PiError({ message: e instanceof Error ? e.message : 'prompt failed' })
     }
@@ -352,9 +357,13 @@ export const makePi = (o: MakePiOptions) => {
         return { provider: s.defaultProvider, modelId: s.defaultModel, ...(s.defaultThinkingLevel ? { thinkingLevel: s.defaultThinkingLevel } : {}) }
       } catch { return null }
     },
-    /** Title via `pi -p` (cheap model), then `set_session_name` only while still unnamed. Returns the name set. */
+    /** Title via `pi -p` (cheap model), then `set_session_name` only while still unnamed. Uses the live process only; never spawns. */
     async autoTitle(a: { file: string; cwd: string; user: string; reply: string; current?: ChatModel | null }): Promise<string | undefined> {
-      if ((await api.state(a.file, a.cwd)).sessionName) return undefined
+      const named = async () => {
+        const p = procs.get(a.file)
+        return p ? !!(await p.client.request<PiState>({ type: 'get_state' })).sessionName : true // gone: give up
+      }
+      if (await named()) return undefined
       const model = pickCheapModel(await api.models(), a.current)
       const prompt = `Write a title of at most 6 words for this conversation. Reply with the title only.\n\nUser:\n${a.user.slice(0, 2000)}\n\nAssistant:\n${a.reply.slice(0, 2000)}`
       const out = await oneShot(['-p', '--no-session', '--no-tools', '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-mcp',
@@ -362,8 +371,8 @@ export const makePi = (o: MakePiOptions) => {
       const title = cleanTitle(out)
       if (!title) return undefined
       // A `/name` typed meanwhile wins.
-      if ((await api.state(a.file, a.cwd)).sessionName) return undefined
-      await api.setName(a.file, a.cwd, title)
+      if (await named()) return undefined
+      await procs.get(a.file)!.client.request({ type: 'set_session_name', name: title })
       return title
     },
   }

@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from 'effect'
+import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { NotFound } from './Errors'
 import {
@@ -40,17 +41,25 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
       const load = (file: string) =>
         Effect.tryPromise({ try: () => refreshIndex(file, cache.get(file)), catch: () => new NotFound({ message: 'Session not found' }) })
           .pipe(Effect.tap((r) => Effect.sync(() => remember(file, r.index))))
+      /** Unbounded: one small info per session file, reparsed only when (size, mtime) changed. */
+      const infos = new Map<string, { size: number; mtimeMs: number; info: Omit<SessionInfo, 'file'> | null }>()
+      const infoOf = async (file: string) => {
+        const st = await stat(file)
+        const hit = infos.get(file)
+        if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.info
+        const r = await refreshIndex(file) // full parse, not kept in the LRU
+        const info = viewOf(r.index).info
+        infos.set(file, { size: r.index.size, mtimeMs: r.index.mtimeMs, info })
+        return info
+      }
       const dirFor = (cwd: string) => join(root, sessionDirName(cwd))
 
       const list: SessionsShape['list'] = (cwd) =>
         Effect.promise(() => listFiles(dirFor(cwd))).pipe(
           Effect.catch(() => Effect.succeed([] as string[])),
           Effect.flatMap((files) => Effect.forEach(files, (file) =>
-            load(file).pipe(
-              Effect.map((r): SessionInfo[] => {
-                const info = viewOf(r.index).info
-                return info && info.cwd === cwd ? [{ ...info, file }] : []
-              }),
+            Effect.tryPromise(() => infoOf(file)).pipe(
+              Effect.map((info): SessionInfo[] => (info && info.cwd === cwd ? [{ ...info, file }] : [])),
               Effect.catch(() => Effect.succeed([] as SessionInfo[])),
             ), { concurrency: 8 })),
           Effect.map((all) => all.flat().sort((a, b) => b.updatedAt - a.updatedAt)),

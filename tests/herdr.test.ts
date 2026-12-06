@@ -47,11 +47,14 @@ const clean = (calls: Array<{ args: string[] }>) => {
 }
 
 describe('offline detection', () => {
-  it('default.running=false → offline, and nothing else is called', async () => {
-    const { h, calls } = setup({ 'session list': { out: { sessions: [{ default: true, running: false }] } } })
+  it('default.running=false → status offline', async () => {
+    const { h } = setup({ 'session list': { out: { sessions: [{ default: true, running: false }] } } })
     expect(await go(h.status())).toBe('offline')
+  })
+  it('no pre-flight: a call is just the call; connection failure → offline', async () => {
+    const { h, calls } = setup({ 'workspace list': { err: 'failed to connect to herdr socket', code: 1 } })
     expect((await fail(h.ensureWorkspace('/r/repo', 'repo')))._tag).toBe('HerdrOffline')
-    expect(calls().every((c) => c.args[0] === 'session')).toBe(true)
+    expect(calls().map((c) => c.args[0])).toEqual(['workspace'])
   })
   it('missing binary → offline', async () => {
     const h = makeHerdr('/nonexistent/herdr')
@@ -68,10 +71,14 @@ describe('offline detection', () => {
 })
 
 describe('workspaces and worktrees', () => {
+  it('repoRoots: unique, non-linked only', async () => {
+    const { h } = setup({ 'workspace list': ok(workspaces) })
+    expect(await go(h.repoRoots())).toEqual(['/r/repo'])
+  })
   it('ensureWorkspace reuses the primary checkout workspace', async () => {
     const { h, calls } = setup({ 'workspace list': ok(workspaces) })
     expect(await go(h.ensureWorkspace('/r/repo', 'repo'))).toBe('w3Y')
-    expect(calls().map((c) => c.args[1])).toEqual(['list', 'list'])
+    expect(calls().map((c) => c.args[1])).toEqual(['list'])
   })
   it('ensureWorkspace creates with --no-focus when absent (linked worktree does not count)', async () => {
     const { h, calls } = setup({

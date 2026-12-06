@@ -83,18 +83,36 @@ export const parseSession = (text: string): SessionIndex => {
 
 export interface Refreshed { index: SessionIndex; changed: boolean; shrunk: boolean }
 
+const sameHead = async (fh: Awaited<ReturnType<typeof open>>, prev: SessionIndex) => {
+  const n = Math.min(prev.offset, 4096)
+  const b = Buffer.alloc(n)
+  const { bytesRead } = await fh.read(b, 0, n, 0)
+  const nl = b.subarray(0, bytesRead).indexOf(0x0a)
+  const last = Buffer.alloc(1)
+  await fh.read(last, 0, 1, prev.offset - 1)
+  if (last[0] !== 0x0a) return false
+  if (!prev.header) return true
+  if (nl < 0) return false
+  try {
+    const h = JSON.parse(b.subarray(0, nl).toString('utf8'))
+    return h?.type === 'session' && h.id === prev.header.id && h.cwd === prev.header.cwd && String(h.timestamp ?? '') === prev.header.timestamp
+  } catch { return false }
+}
+
 /** Cheap by (size, mtime). Growth → parse appended bytes only; shrink or same-size rewrite → full reparse. */
 export const refreshIndex = async (file: string, prev?: SessionIndex): Promise<Refreshed> => {
   const st = await stat(file)
   if (prev && st.size === prev.size && st.mtimeMs === prev.mtimeMs) return { index: prev, changed: false, shrunk: false }
-  const grew = !!prev && st.size > prev.size
-  const base = grew ? prev! : emptyIndex()
   const fh = await open(file, 'r')
   try {
+    let grew = !!prev && st.size > prev.size
+    // Growth may be a rewrite: the first line must be the stored header and the byte before `offset` a LF.
+    if (grew && prev!.offset > 0 && !(await sameHead(fh, prev!))) grew = false
+    const base = grew ? prev! : emptyIndex()
     const buf = Buffer.alloc(st.size - base.offset)
     const { bytesRead } = await fh.read(buf, 0, buf.length, base.offset)
     const index = { ...appendChunk(base, buf.subarray(0, bytesRead)), size: st.size, mtimeMs: st.mtimeMs }
-    return { index, changed: true, shrunk: !!prev && st.size < prev.size }
+    return { index, changed: true, shrunk: !!prev && (st.size < prev.size || (st.size > prev.size && !grew)) }
   } finally { await fh.close() }
 }
 

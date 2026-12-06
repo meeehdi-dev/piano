@@ -12,17 +12,12 @@ const found = computed(() => !!chat.value)
 const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
-const { messages, live, owner: streamOwner, queued, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
+const { messages, live, owner: streamOwner, terminal, queued, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
 const { guard } = useTrust()
 
-// Owner: the stream's value wins, else the detail (re-polled so a terminal takeover shows up).
+// Owner: the stream's value wins (every frame carries it), else the detail.
 const owner = computed(() => streamOwner.value !== undefined ? streamOwner.value : chat.value?.owner ?? null)
 const readOnly = computed(() => owner.value === 'terminal')
-usePoll(async () => {
-  if (!found.value) return
-  const d = await $fetch<ChatDetail>(`/api/chats/${id.value}`).catch(() => undefined)
-  if (d && d.id === id.value) chat.value = { ...d, model: chat.value?.model ?? d.model }
-}, 5000)
 
 // --- optimistic user messages; dropped when the real entry (newer seq, same text) arrives
 interface Pending { requestId: string; text: string; baseSeq: number; queued: boolean }
@@ -84,10 +79,8 @@ const send = async () => {
 // Like pi's Esc: queued texts come back into the composer.
 const stop = async () => {
   try {
-    const r = await $fetch<unknown>(`/api/chats/${id.value}/abort`, { method: 'POST' })
-    const o = r as { cleared?: unknown; queued?: unknown; texts?: unknown } | null
-    const list = [r, o?.cleared, o?.queued, o?.texts].find(Array.isArray) as unknown[] | undefined
-    const texts = (list ?? []).filter((t): t is string => typeof t === 'string' && !!t)
+    const r = await $fetch<{ cleared: string[] }>(`/api/chats/${id.value}/abort`, { method: 'POST' })
+    const texts = r.cleared.filter(Boolean)
     pending.value = pending.value.filter(p => !p.queued)
     if (texts.length) input.value = [...texts, input.value].filter(Boolean).join('\n\n')
   } catch (e) { toast.add({ title: apiError(e, 'Could not stop the run.').message, color: 'error' }) }
@@ -212,7 +205,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <ChatDialogCard v-if="live.dialog && !readOnly" :dialog="live.dialog" :busy="answering" @answer="answer" />
         <div v-if="readOnly" class="flex items-center gap-2 rounded-lg bg-(--ui-bg-panel) p-3 text-sm text-muted" role="status">
           <UIcon name="i-lucide-square-terminal" class="size-4 shrink-0" aria-hidden="true" />
-          <span>Open in terminal · <code>pi</code> in {{ chat?.terminal?.workspaceId ?? 'herdr' }}. Following live, read-only.</span>
+          <span>Open in terminal · <code>pi</code> in {{ (terminal ?? chat?.terminal)?.workspaceId ?? 'herdr' }}. Following live, read-only.</span>
         </div>
         <UChatPrompt v-else v-model="input" placeholder="Message piano…" enterkeyhint="send" :maxrows="8" @submit="send">
           <template #footer>

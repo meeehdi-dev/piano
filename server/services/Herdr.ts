@@ -50,6 +50,9 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
   return env
 }
 
+/** Error codes that mean the herdr server itself is unreachable. */
+const OFFLINE_CODE = /socket|connect|not_running|server_unavailable|no_server/i
+
 const run = (bin: string, args: ReadonlyArray<string>): Promise<{ result?: any }> =>
   new Promise((ok, fail) => {
     execFile(bin, [...args], { timeout: TIMEOUT_MS, env: cleanEnv(), maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -58,7 +61,10 @@ const run = (bin: string, args: ReadonlyArray<string>): Promise<{ result?: any }
         if (typeof e.code === 'number') {
           let parsed: any
           try { parsed = JSON.parse(stderr || stdout) } catch { /* not JSON */ }
-          const code = e.code === 2 ? 'syntax' : (parsed?.error?.code ?? `exit_${e.code}`)
+          // No JSON error body (e.g. plain "failed to connect"): the server is not answering.
+          if (e.code !== 2 && !parsed?.error?.code) return fail(new HerdrOffline({ message: stderr.trim() || `herdr exited ${e.code}` }))
+          const code = e.code === 2 ? 'syntax' : parsed.error.code
+          if (OFFLINE_CODE.test(code)) return fail(new HerdrOffline({ message: parsed?.error?.message ?? code }))
           return fail(new HerdrError({ code, message: parsed?.error?.message ?? (stderr.trim() || `herdr exited ${e.code}`) }))
         }
         return fail(new HerdrOffline({ message: e.killed ? 'herdr timed out' : `herdr not runnable (${e.code ?? 'error'})` }))
@@ -68,7 +74,7 @@ const run = (bin: string, args: ReadonlyArray<string>): Promise<{ result?: any }
   })
 
 export const makeHerdr = (bin: string) => {
-  /** Offline unless the DEFAULT session is running. Never starts or creates a session. */
+  /** For `status()` only. Never starts or creates a session. */
   const online = async (): Promise<boolean> => {
     try {
       const r: any = await run(bin, ['session', 'list', '--json'])
@@ -80,7 +86,7 @@ export const makeHerdr = (bin: string) => {
   }
 
   const call = async (args: ReadonlyArray<string>): Promise<any> => {
-    if (!(await online())) throw new HerdrOffline({ message: 'herdr is offline' })
+    // No pre-flight: a missing binary / socket surfaces as HerdrOffline from `run`.
     const r = await run(bin, args)
     if (r.result === undefined) throw new HerdrOffline({ message: 'unexpected herdr response' })
     return r.result
@@ -136,6 +142,13 @@ export const makeHerdr = (bin: string) => {
         if (hit) return hit.workspace_id
         const r = await call(['workspace', 'create', '--cwd', root, '--label', label, '--no-focus'])
         return r.workspace.workspace_id as string
+      }),
+
+    /** Unique repo roots of non-linked workspaces. */
+    repoRoots: () =>
+      fx(async (): Promise<string[]> => {
+        const list = ((await call(['workspace', 'list'])).workspaces ?? []) as WorkspaceRow[]
+        return [...new Set(list.flatMap((w) => (w.worktree && !w.worktree.is_linked_worktree ? [w.worktree.repo_root] : [])))]
       }),
 
     /** Linked worktrees only (the primary checkout is the repo itself). */

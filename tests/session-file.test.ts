@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -80,6 +80,32 @@ describe('incremental refresh', () => {
     expect(r3.shrunk).toBe(true)
     expect(viewOf(r3.index).messages.map((m) => m.id)).toEqual(['u1', 'a1'])
     expect(diffViews(v2, viewOf(r3.index), true).reset).toBe(true)
+  })
+
+  it('growth that is really a rewrite resets', async () => {
+    const f = join(tmp(), 's.jsonl')
+    copyFileSync(fx('basic'), f)
+    const r1 = await refreshIndex(f)
+    const old = readFileSync(f, 'utf8')
+    const rewritten = old.replace(/"cwd":"[^"]*"/, '"cwd":"/other"') + '{"type":"message","id":"zz","parentId":"a2","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"x"}}\n'
+    writeFileSync(f, rewritten)
+    const r2 = await refreshIndex(f, r1.index)
+    expect(r2.shrunk).toBe(true)
+    expect(r2.index.header?.cwd).toBe('/other')
+  })
+
+  it('list() reparses only changed files', async () => {
+    const root = tmp()
+    const cwd = '/x/y'
+    const d = join(root, sessionDirName(cwd)); mkdirSync(d, { recursive: true })
+    const f = join(d, 'a_s1.jsonl')
+    const hdr = JSON.stringify({ type: 'session', id: 's1', cwd, timestamp: '2026-01-01T10:00:00.000Z' }) + '\n'
+    writeFileSync(f, hdr)
+    const s = Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(root))))
+    expect(await Effect.runPromise(s.list(cwd))).toHaveLength(1)
+    // Unchanged (size, mtime): served from the cache even though the file is no longer readable.
+    chmodSync(f, 0o000)
+    try { expect(await Effect.runPromise(s.list(cwd))).toHaveLength(1) } finally { chmodSync(f, 0o644) }
   })
 
   it('a later tool result updates the earlier assistant message; a new leaf branch resets', async () => {

@@ -6,10 +6,9 @@ export const useModels = () => {
   const defaultModel = useState<ChatModel | null>('default-model', () => null)
   const loaded = useState('models-loaded', () => false) // internal: skip refetch once loaded
   const load = async () => {
-    const headers = useRequestHeaders(['cookie'])
     if (loaded.value) return
     try {
-      const r = await $fetch<ModelsResponse>('/api/models', { headers })
+      const r = await $fetch<ModelsResponse>('/api/models')
       models.value = r.models
       defaultModel.value = r.defaults
       loaded.value = true

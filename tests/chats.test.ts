@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFile
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatUpdate } from '../shared/types/chat'
 import { computeStatus, makeChats } from '../server/services/Chats'
 import { makeDb, migrate } from '../server/services/Db'
@@ -85,7 +85,7 @@ describe('computeStatus', () => {
 })
 
 describe('Chats: ownership', () => {
-  it('terminal-owned → read-only detail and 409 on send/patch/delete/abort/open', async () => {
+  it('terminal-owned → read-only detail and 409 on send/patch/delete/open; abort never asks herdr and is a no-op', async () => {
     const r = rig()
     const file = r.chatFile(ID, BASIC)
     r.setHerdr({ 'agent list': agentList(file, 'working') })
@@ -94,16 +94,17 @@ describe('Chats: ownership', () => {
     expect((await Effect.runPromise(r.chats.list()))[0]!.status).toBe('running') // herdr working
     r.setHerdr({ 'agent list': agentList(file, 'blocked') })
     expect((await Effect.runPromise(r.chats.list()))[0]!.status).toBe('blocked')
-    for (const e of [r.chats.send(ID, body('x')), r.chats.patch(ID, { provider: 'claude-code', modelId: 'claude-opus-5-5' }), r.chats.remove(ID), r.chats.abort(ID), r.chats.openInTerminal(ID)]) {
+    for (const e of [r.chats.send(ID, body('x')), r.chats.patch(ID, { provider: 'claude-code', modelId: 'claude-opus-5-5' }), r.chats.remove(ID), r.chats.openInTerminal(ID)]) {
       expect((await fail(e))._tag).toBe('Conflict')
     }
+    expect(await Effect.runPromise(r.chats.abort(ID))).toEqual({ cleared: [] })
     expect(existsSync(file)).toBe(true)
     expect(r.piLogs().filter((l) => l.kind === 'cmd' && l.type !== 'get_available_models' && l.type !== 'get_state')).toEqual([]) // never prompted or changed
     expect(r.piLogs().filter((l) => l.kind === 'start' && l.argv.includes('--session'))).toEqual([]) // never resumed the session
   })
 
   it('herdr offline → send refused, nothing spawned', async () => {
-    const r = rig({ herdr: { 'session list': { out: DOWN } } })
+    const r = rig({ herdr: { 'agent list': { err: 'failed to connect to herdr socket', code: 1 } } })
     r.chatFile(ID, BASIC)
     expect((await fail(r.chats.send(ID, body('x'))))._tag).toBe('HerdrOffline')
     expect((await Effect.runPromise(r.chats.get(ID))).owner).toBeNull()
@@ -280,14 +281,44 @@ describe('Chats: delete + open in terminal', () => {
     } })
     r.chatFile(ID, BASIC)
     await Effect.runPromise(r.chats.send(ID, body('hold')))
-    expect((await fail(r.chats.openInTerminal(ID)))._tag).toBe('Conflict')
+    expect((await fail(r.chats.openInTerminal(ID)))._tag).toBe('Conflict') // running
+    await sleep(150) // fake pi arms its hold 60 ms after the prompt
     await r.chats.abort(ID).pipe(Effect.runPromise)
-    await r.pi.release(readdirFile(r)); await until(() => !r.pi.has(readdirFile(r)))
+    await until(() => r.pi.live(readdirFile(r)).status === 'idle')
     expect(await Effect.runPromise(r.chats.openInTerminal(ID))).toMatchObject({ workspaceId: 'w9', paneId: 'w9:p1' })
     const calls = r.hCalls()
     expect(calls).toContainEqual(['pane', 'run', 'w9:p1', `pi --session ${ID}`])
     expect(calls.find((c) => c[0] === 'tab')).toContain('--no-focus')
     for (const c of calls) for (const f of ['--session', 'close', 'remove']) expect(c).not.toContain(f)
+    await until(() => !r.pi.has(readdirFile(r))) // idle process was released first
+  })
+
+  it('pending placeholder: not added when handled; expires after 3 min without a file', async () => {
+    const r = rig({ spyPi: (pi) => ({ ...pi, start: async (a: any) => ({ ...(await pi.start(a)), disposition: 'handled' }) }) as PiApi })
+    const { id } = await Effect.runPromise(r.chats.create({ text: 'cmd' }))
+    expect((await fail(r.chats.get(id)))._tag).toBe('NotFound')
+    await r.close()
+    const r2 = rig()
+    const made = await Effect.runPromise(r2.chats.create({ text: 'hello' }))
+    expect(await Effect.runPromise(r2.chats.list())).toHaveLength(1)
+    const now = Date.now()
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 4 * 60_000)
+    try { expect(await Effect.runPromise(r2.chats.list())).toHaveLength(0); expect((await fail(r2.chats.get(made.id)))._tag).toBe('NotFound') } finally { spy.mockRestore() }
+    await r2.close()
+  })
+
+  it('track: no subscription left once the process is gone', async () => {
+    let subs = 0
+    const r = rig({ spyPi: (pi) => ({ ...pi, subscribe: (f: string, cb: any) => { subs++; const off = pi.subscribe(f, cb); return () => { subs--; off() } } }) as PiApi })
+    const file = r.chatFile(ID, BASIC)
+    await Effect.runPromise(r.chats.send(ID, body('hold')))
+    expect(subs).toBe(1)
+    await r.chats.abort(ID).pipe(Effect.runPromise)
+    await r.pi.release(file); await until(() => !r.pi.has(file))
+    await until(() => subs === 0)
+    await Effect.runPromise(r.chats.send(ID, body('hold')))
+    expect(subs).toBe(1)
+    await r.close()
   })
 })
 

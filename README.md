@@ -26,7 +26,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.piano.server.plist
 - Update/restart: `pnpm build && launchctl kickstart -k gui/$(id -u)/dev.piano.server`
 - Uninstall: `launchctl bootout gui/$(id -u)/dev.piano.server && rm ~/Library/LaunchAgents/dev.piano.server.plist`
 - Logs: `tail -f ~/Library/Logs/piano/piano.{out,err}.log`
-- Run `sed` from the repo root. The agent's `PATH` is `~/.local/bin:~/.pi/agent/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`; if `node` lives elsewhere (mise), its directory comes from the absolute `__NODE__` path only for the program itself, so add its bin dir to `PATH` in the installed plist if pi needs it.
+- Run `sed` from the repo root. The agent's `PATH` is `~/.local/bin:~/.pi/agent/bin:~/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` (the mise shims give pi's children `node` and friends; the absolute `__NODE__` path is only for the program itself).
 
 ## Access: Tailscale only
 

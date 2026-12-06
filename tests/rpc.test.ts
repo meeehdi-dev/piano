@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -17,7 +17,7 @@ const rig = (extra: Record<string, unknown> = {}, flag?: '--approve' | '--no-app
   const cwd = join(dir, 'cwd'); mkdirSync(cwd)
   const pi = makePi({
     piBin: FAKE, agentDir: dir, idleMs: 150,
-    env: { ...process.env, FAKE_PI_LOG: logFile, FAKE_PI_DIR: dir, HERDR_ENV: '1', HERDR_PANE_ID: 'x', OSC7577_TOKEN: 'secret' },
+    env: { ...process.env, FAKE_PI_LOG: logFile, FAKE_PI_DIR: dir, HERDR_ENV: '1', HERDR_PANE_ID: 'x', OSC7577_TOKEN: 'secret', NODE_ENV: 'production', PORT: '3000', HOST: '127.0.0.1', NITRO_PORT: '1', NUXT_FOO: 'x' },
     trust: { check: async (c) => ({ required: false, cwd: c }), approveFlag: () => flag },
     ...extra,
   })
@@ -72,7 +72,7 @@ describe('Pi pool', () => {
     const start = log().find((l) => l.kind === 'start')
     expect(start.argv).toEqual(['--mode', 'rpc'])
     expect(start.cwd).toBe(cwd)
-    expect(start.env.some((k: string) => k.startsWith('HERDR_') || k === 'OSC7577_TOKEN')).toBe(false)
+    expect(start.env.some((k: string) => /^(HERDR_|NITRO_|NUXT_)/.test(k) || ['OSC7577_TOKEN', 'NODE_ENV', 'PORT', 'HOST'].includes(k))).toBe(false)
     expect(start.env).toContain('PATH')
     const seen: any[] = []
     pi.subscribe(r.sessionFile, (e) => e.type === 'live' && seen.push(e.live))
@@ -128,6 +128,24 @@ describe('Pi pool', () => {
     const types = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
     expect(types.indexOf('clear_queue')).toBeLessThan(types.indexOf('abort'))
     await pi.closeAll()
+  })
+
+  it('a second quick send is steered while the first prompt is still awaiting its response', async () => {
+    const { pi, cwd, log } = rig()
+    const file = '/tmp/q/s.jsonl'
+    await pi.send(file, cwd, 'hold') // spawn first
+    await sleep(150) // fake pi arms its hold 60 ms after the prompt
+    await pi.abort(file); await until(() => pi.live(file).status === 'idle')
+    const [a, b] = await Promise.all([pi.send(file, cwd, 'hold'), pi.send(file, cwd, 'again')])
+    expect([a.disposition, b.disposition]).toEqual(['started', 'queued'])
+    expect(log().filter((l) => l.type === 'prompt').at(-1).streamingBehavior).toBe('steer')
+    await pi.closeAll()
+  })
+
+  it('autoTitle never spawns', async () => {
+    const { pi, cwd, dir } = rig()
+    expect(await pi.autoTitle({ file: '/tmp/n/s.jsonl', cwd, user: 'a', reply: 'b' })).toBeUndefined()
+    expect(existsSync(join(dir, 'log.jsonl'))).toBe(false) // fake pi logs on start
   })
 
   it('crash → error status', async () => {

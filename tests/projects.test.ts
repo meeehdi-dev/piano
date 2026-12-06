@@ -81,6 +81,18 @@ describe('herdr mirroring', () => {
     expect(s.calls()).toContainEqual(['workspace', 'create', '--cwd', r, '--label', 'repo', '--no-focus'])
   })
 
+  it('suggest: unique non-linked repo roots from herdr; offline → []', async () => {
+    const s = setup({ 'workspace list': { out: { result: { workspaces: [
+      { workspace_id: 'a', label: 'x', worktree: { repo_root: '/r/one', is_linked_worktree: false, checkout_path: '/r/one' } },
+      { workspace_id: 'b', label: 'x', worktree: { repo_root: '/r/one', is_linked_worktree: false, checkout_path: '/r/one' } },
+      { workspace_id: 'c', label: 'x', worktree: { repo_root: '/r/two', is_linked_worktree: true, checkout_path: '/w/two' } },
+      { workspace_id: 'd', label: 'plain' },
+    ] } } } })
+    expect(await go(s.p.suggest())).toEqual([{ path: '/r/one', name: 'one' }])
+    const off = setup({ 'workspace list': { err: 'failed to connect to herdr socket', code: 1 } })
+    expect(await go(off.p.suggest())).toEqual([])
+  })
+
   it('herdr offline: repo still saved, reported offline', async () => {
     const s = setup({ 'session list': { out: DOWN } })
     const proj = await go(s.p.create('x')); const r = s.repo()
