@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { loadConfigFrom } from '../server/services/Config'
 import { CryptoError, makeCrypto } from '../server/services/Crypto'
 import { migrate, openDb } from '../server/services/Db'
+import { toHttpError } from '../server/utils/runtime'
 
 const run = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const fail = async <A, E>(e: Effect.Effect<A, E>) => {
@@ -60,9 +61,13 @@ describe('config', () => {
     expect(String(cfg.authSecret)).not.toContain('aaaa')
     expect(Option.isNone(cfg.setupToken)).toBe(true)
     const hex = randomBytes(32).toString('hex')
-    const cfg2 = await run(loadConfigFrom({ ...ok, CREDENTIALS_KEY: hex, SETUP_TOKEN: 't' }))
+    const cfg2 = await run(loadConfigFrom({ ...ok, CREDENTIALS_KEY: hex, SETUP_TOKEN: 't'.repeat(16) }))
     expect(Redacted.value(cfg2.credentialsKey).toString('hex')).toBe(hex)
     expect(Option.isSome(cfg2.setupToken)).toBe(true)
+  })
+  it('rejects a SETUP_TOKEN shorter than 16 chars', async () => {
+    const e = await run(loadConfigFrom({ ...ok, SETUP_TOKEN: 't'.repeat(15) }).pipe(Effect.flip))
+    expect(e.message).toContain('SETUP_TOKEN must be at least 16 characters')
   })
   it('missing / invalid → ConfigInvalid naming variables, not values', async () => {
     const e = await run(loadConfigFrom({}).pipe(Effect.flip))
@@ -93,5 +98,19 @@ describe('db', () => {
     expect(db.prepare('PRAGMA foreign_keys').get()).toMatchObject({ foreign_keys: 1 })
     expect(statSync(data).mode & 0o777).toBe(0o700)
     db.close()
+  })
+})
+
+describe('toHttpError', () => {
+  // Nitro auto-imports createError; stub it for plain vitest.
+  ;(globalThis as any).createError = (o: object) => Object.assign(new Error('stub'), o)
+  const cause = async (e: Effect.Effect<never, unknown>) => { const x = await Effect.runPromiseExit(e); return Exit.isFailure(x) ? x.cause : (undefined as never) }
+  it('passes a thrown h3 error (a defect) through with statusCode + data.code', async () => {
+    class H3Error extends Error { static __h3_error__ = true; statusCode = 422; data = { code: 'busy' } }
+    expect(toHttpError(await cause(Effect.sync(() => { throw new H3Error('x') })))).toMatchObject({ statusCode: 422, data: { code: 'busy' } })
+  })
+  it('typed NotFound → 404, unknown defect → 500', async () => {
+    expect(toHttpError(await cause(Effect.fail({ _tag: 'NotFound', message: 'x' })))).toMatchObject({ statusCode: 404 })
+    expect(toHttpError(await cause(Effect.die('x')))).toMatchObject({ statusCode: 500 })
   })
 })

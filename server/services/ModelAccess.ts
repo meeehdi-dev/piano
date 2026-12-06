@@ -92,7 +92,7 @@ export class ModelAccess extends Context.Service<ModelAccess, ModelAccessShape>(
              ON CONFLICT(user_id) DO UPDATE SET kind = excluded.kind, provider = excluded.provider,
                model_id = excluded.model_id, thinking_level = excluded.thinking_level,
                secret_enc = excluded.secret_enc, updated_at = excluded.updated_at`,
-            i.userId, i.kind, i.provider ?? null, i.modelId ?? null, i.thinkingLevel ?? null, enc, Date.now(),
+            i.userId, i.kind, i.provider ?? null, i.modelId ?? null, i.thinkingLevel ?? null, enc, keep ? prev!.updated_at : Date.now(),
           )
         })
 

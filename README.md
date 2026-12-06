@@ -13,4 +13,4 @@ Private single-owner agent orchestrator. Plan and decisions: `PLAN.md`.
 - First boot without an owner prints `piano setup code: …` in the container logs; use it on the setup page.
 - Recovery: set `SETUP_TOKEN`, redeploy, use it as the setup code, then remove it.
 - Back up `CREDENTIALS_KEY` off-server: losing it makes stored tokens unreadable.
-- Stop sends SIGTERM; Nitro runs the close hook (harness close, lease release). Keep the stop timeout ≥ 30s.
+- Stop sends SIGTERM; Nitro runs the close hook (harness close, lease release). Nitro waits up to 5s for connections to drain, then up to 5s for close hooks (the image sets `NITRO_SHUTDOWN_TIMEOUT=5000`); keep Coolify/Docker's stop timeout ≥ 15s.

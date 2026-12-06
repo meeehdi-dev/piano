@@ -83,6 +83,8 @@ export interface AgentOptions {
   readonly lease?: Partial<LeaseOptions>
   /** Replaces the default anthropic/openai/openrouter providers (tests inject the faux provider). */
   readonly providers?: () => ReadonlyArray<Provider>
+  /** Tests: replaces the durable storage opener (default: node sqlite in dataDir). */
+  readonly openStorage?: (path: string) => Promise<Awaited<ReturnType<typeof openNodeSqliteStorage>>>
 }
 
 const defaultProviders = (): ReadonlyArray<Provider> => [anthropicProvider(), openaiProvider(), openrouterProvider()]
@@ -142,13 +144,13 @@ export class Agent extends Context.Service<Agent, AgentShape>()('piano/services/
         const gate = Semaphore.makeUnsafe(1)
         let opened: Harness | undefined
 
-        const open = Effect.gen(function*() {
+        const openIn = Effect.gen(function*() {
           yield* acquireLease(db, leaseOpts).pipe(Effect.mapError((e) => (e._tag === 'DbError' ? toAgentError(e) : e)))
           const models = yield* buildModels(access.credentialStore, claudeToken)
           const harness = yield* Effect.acquireRelease(
             Effect.tryPromise({
               try: async () => {
-                const storage = await openNodeSqliteStorage(join(dataDir, 'durable.sqlite'))
+                const storage = await (options.openStorage ?? openNodeSqliteStorage)(join(dataDir, 'durable.sqlite'))
                 return Harness.open(storage, { models, registry: createRegistry() }, BACKGROUND_CONTEXT)
               },
               catch: toAgentError,
@@ -157,7 +159,15 @@ export class Agent extends Context.Service<Agent, AgentShape>()('piano/services/
           )
           harness.resume()
           return harness
-        }).pipe(Scope.provide(harnessScope))
+        })
+        // Each attempt gets a child scope: on failure it closes, releasing the lease and its renew fiber.
+        const open = Effect.gen(function*() {
+          const attempt = yield* Scope.fork(harnessScope)
+          return yield* openIn.pipe(
+            Scope.provide(attempt),
+            Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
+          )
+        })
 
         const harness: Effect.Effect<Harness, AgentError | LeaseTimeout> = Effect.suspend(() =>
           opened ? Effect.succeed(opened) : gate.withPermit(

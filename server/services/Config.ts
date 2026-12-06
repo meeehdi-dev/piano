@@ -53,6 +53,8 @@ export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.g
   const urlRaw = need('BETTER_AUTH_URL', url)
   const authUrl = urlRaw && URL.canParse(urlRaw) ? new URL(urlRaw).origin : undefined
   if (urlRaw && !authUrl) problems.push('BETTER_AUTH_URL is not a valid URL')
+  const tokenRaw = Option.getOrUndefined(token)?.trim()
+  if (tokenRaw && tokenRaw.length < 16) problems.push('SETUP_TOKEN must be at least 16 characters')
   const keyRaw = need('CREDENTIALS_KEY', key)
   const credentialsKey = keyRaw ? parseKey(keyRaw) : undefined
   if (keyRaw && !credentialsKey) problems.push('CREDENTIALS_KEY must be 32 bytes as base64 or hex')

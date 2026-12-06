@@ -25,7 +25,7 @@ COPY --from=build /deploy ./.output/server/node_modules/@piano/pi-claude-code
 RUN mkdir -p /app/data /home/node && chown -R node:node /app /home/node
 USER node
 ENV NODE_ENV=production PORT=3000 HOST=0.0.0.0 DATA_DIR=/app/data HOME=/home/node \
-    CLAUDE_CONFIG_DIR=/app/data/claude DISABLE_AUTOUPDATER=1
+    CLAUDE_CONFIG_DIR=/app/data/claude DISABLE_AUTOUPDATER=1 NITRO_SHUTDOWN_TIMEOUT=5000
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD curl -fsS http://127.0.0.1:3000/api/health
 CMD ["sh", "-c", "mountpoint -q /app/data || { echo 'DATA_DIR /app/data is not a mounted volume' >&2; exit 1; }; exec node .output/server/index.mjs"]

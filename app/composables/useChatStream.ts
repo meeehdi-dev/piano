@@ -41,7 +41,6 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
       connection.value = 'reconnecting'
       timer = setTimeout(open, Math.min(1000 * 2 ** attempt++, 10000))
     }
-    source.onerror = retry
     source.addEventListener('error', retry) // also covers the server's `event: error`
   }
 

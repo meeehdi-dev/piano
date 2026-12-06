@@ -11,7 +11,7 @@ import { ModelAccess } from '../services/ModelAccess'
 /**
  * THE one place to add layers. Build bottom-up; each tier is provided by the one below:
  *   Core     = infrastructure (Config → Db, Crypto)
- *   Services = things that need Core (S3: ModelAccess.layer, Agent.layer; S2: SetupGate.layer …)
+ *   Services = things that need Core (ModelAccess.layer, Agent.layer …)
  * To add a service: put its layer in `Services`' mergeAll. If it depends on another
  * service in the same tier, move it to a new tier above (`Layer.provideMerge(prev)`).
  */
@@ -33,10 +33,13 @@ export const disposeRuntime = async () => {
   await rt?.dispose()
 }
 
-const STATUS: Record<string, number> = { NotFound: 404, BadRequest: 400, Unauthorized: 401 }
+const STATUS: Record<string, number> = { NotFound: 404, BadRequest: 400 }
 
-/** Typed errors → HTTP. Only NotFound/BadRequest/Unauthorized messages reach the client. */
+/** Typed errors → HTTP. Only NotFound/BadRequest messages reach the client. */
 export const toHttpError = (cause: Cause.Cause<unknown>, where = '') => {
+  // Routes may throw h3 errors inside Effect.sync (a defect): pass them through untouched.
+  const thrown = Cause.squash(cause) as { constructor?: { __h3_error__?: boolean } } | undefined
+  if (thrown?.constructor?.__h3_error__ === true) return thrown
   const err = Option.getOrUndefined(Cause.findErrorOption(cause)) as { _tag?: string; message?: string } | undefined
   const statusCode = (err?._tag && STATUS[err._tag]) || 500
   if (statusCode === 500) console.error(`[piano] ${where} ${Cause.pretty(cause)}`)

@@ -41,7 +41,8 @@ export const Chats = {
 
   create: (userId: string, text?: string) =>
     Effect.gen(function*() {
-      if (text !== undefined && validateMessage(text, randomUUID())) return yield* new BadRequest({ message: validateMessage(text, randomUUID())! })
+      const bad = text === undefined ? undefined : validateMessage(text, randomUUID())
+      if (bad) return yield* new BadRequest({ message: bad })
       const access = yield* (yield* ModelAccess).get()
       if (!access?.provider || !access.modelId) return yield* new BadRequest({ message: 'Connect a model first (Settings → model)' })
       const conversationId = yield* (yield* Agent).createChat({

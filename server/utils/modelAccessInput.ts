@@ -52,5 +52,4 @@ export const publicAccess = (a: { kind: string; provider: string | null; modelId
   modelId: a.modelId,
   thinkingLevel: a.thinkingLevel,
   updatedAt: a.updatedAt,
-  connectedAt: a.updatedAt,
 })

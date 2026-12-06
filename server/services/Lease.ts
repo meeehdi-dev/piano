@@ -43,9 +43,9 @@ export const acquireLease = (db: DbShape, o: LeaseOptions): Effect.Effect<void, 
       acquire,
       () => db.run('DELETE FROM agent_lease WHERE holder = ?', holder).pipe(Effect.ignore),
     )
-    const renew = db.run('UPDATE agent_lease SET expires_at = ? WHERE holder = ?', Date.now() + o.ttlMs, holder).pipe(
+    const renew = Effect.suspend(() => db.run('UPDATE agent_lease SET expires_at = ? WHERE holder = ?', Date.now() + o.ttlMs, holder)).pipe(
       Effect.tap((r) => (r.changes === 0 ? Effect.sync(() => o.onLost?.()) : Effect.void)),
       Effect.ignore,
     )
-    yield* Effect.forkScoped(Effect.forever(Effect.sleep(o.renewMs).pipe(Effect.andThen(Effect.suspend(() => renew)))))
+    yield* Effect.forkScoped(Effect.forever(Effect.sleep(o.renewMs).pipe(Effect.andThen(renew))))
   })

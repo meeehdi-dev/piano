@@ -11,6 +11,9 @@ export default defineEventHandler(async (event) => {
   await run(Chats.get(user.id, id), event) // 404 before the stream starts
 
   const res = event.node.res
+  // Attach before forking; a close before `onClose` is wired is caught by the `req.destroyed` check below.
+  let onClose = () => {}
+  event.node.req.on('close', () => onClose())
   res.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -32,7 +35,8 @@ export default defineEventHandler(async (event) => {
   const fiber = getRuntime().runFork(frames)
   await new Promise<void>((resolve) => {
     const done = () => { void Effect.runPromise(Fiber.interrupt(fiber)); if (!res.writableEnded) res.end(); resolve() }
-    event.node.req.on('close', done)
+    onClose = done
+    if (event.node.req.destroyed) done()
     void Effect.runPromise(Fiber.await(fiber)).then(done)
   })
 })

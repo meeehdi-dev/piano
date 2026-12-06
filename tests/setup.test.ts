@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { canRegisterPasskey, generateSetupCode, isSetupMode, LOCKOUT_FAILURES, makeSetupGate, RATE_MAX, RATE_WINDOW_MS } from '../server/services/SetupGate'
+import { buildSetupState } from '../server/utils/setupState'
 
 const mk = (o: { owner?: boolean; token?: string; t?: { v: number } } = {}) => {
   const t = o.t ?? { v: 1_000_000 }
@@ -94,5 +95,20 @@ describe('registration guard', () => {
   it('allowed with a grant or a fresh session', () => {
     expect(canRegisterPasskey({ grantValid: true, freshAgeSec: fresh, now })).toBe(true)
     expect(canRegisterPasskey({ grantValid: false, sessionCreatedAt: new Date(now - 1000), freshAgeSec: fresh, now })).toBe(true)
+  })
+})
+
+describe('buildSetupState', () => {
+  const base = { ownerExists: true, setupMode: false, unlocked: false, signedIn: false, freshSession: false }
+  const access = { userId: 'u', kind: 'claude_code', provider: 'claude-code', modelId: 'm', thinkingLevel: null, hasSecret: true, updatedAt: 5, secret: 'sk-LEAK' } as never
+  it('hides passkeys, model access and default model without a session', () => {
+    const s = buildSetupState(base, { passkeys: 3, access })
+    expect(s).toMatchObject({ passkeys: 0, modelAccess: null, defaultModel: null })
+    expect(JSON.stringify(s)).not.toContain('LEAK')
+  })
+  it('with a session: metadata only, no secret', () => {
+    const s = buildSetupState({ ...base, signedIn: true }, { passkeys: 2, access })
+    expect(s).toMatchObject({ passkeys: 2, modelAccess: { kind: 'claude_code', tokenCreatedAt: 5 }, defaultModel: { modelId: 'm' } })
+    expect(JSON.stringify(s)).not.toMatch(/LEAK|secret/i)
   })
 })

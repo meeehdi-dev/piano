@@ -54,6 +54,7 @@ export const wrapClaudeProvider = (
           signal.throwIfAborted()
           const t = await token()
           if (!t) return undefined
+          // Phase 2 risk (PLAN risk 6): the vendored request path still spreads the full process.env into the CLI child.
           // base {}: process.env is merged (and ANTHROPIC_API_KEY stripped) by the vendored request path.
           return { auth: { apiKey: 'external-process' }, env: claudeEnv(t, {}, configDir), source: 'Claude subscription token' }
         },

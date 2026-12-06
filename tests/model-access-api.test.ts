@@ -25,7 +25,7 @@ describe('parsePut', () => {
 describe('publicAccess', () => {
   it('never carries a secret', () => {
     const out = publicAccess({ kind: 'api_key', provider: 'openai', modelId: 'm', thinkingLevel: null, updatedAt: 5, secret: 'sk-leak', secretEnc: 'x' } as never)
-    expect(Object.keys(out).sort()).toEqual(['connectedAt', 'kind', 'modelId', 'provider', 'thinkingLevel', 'updatedAt'])
+    expect(Object.keys(out).sort()).toEqual(['kind', 'modelId', 'provider', 'thinkingLevel', 'updatedAt'])
     expect(JSON.stringify(out)).not.toContain('leak')
   })
 })

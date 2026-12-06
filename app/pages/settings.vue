@@ -1,9 +1,11 @@
 <script setup lang="ts">
 const { data: s } = await useAsyncData('settings-state', fetchSetupState)
 const ago = (t?: number) => (t ? new Date(t).toLocaleDateString() : '')
+// `claude setup-token` tokens last about a year.
+const expires = (t?: number) => (t ? new Date(new Date(t).setFullYear(new Date(t).getFullYear() + 1)).toLocaleDateString() : '')
 const rows = computed(() => !s.value ? [] : [
   { icon: 'i-lucide-key-round', title: 'Passkeys', text: `${s.value.passkeys} passkey${s.value.passkeys === 1 ? '' : 's'}`, to: '/setup?step=passkey', action: 'Manage' },
-  { icon: 'i-lucide-lock', title: 'Model access', text: s.value.modelAccess ? `${s.value.modelAccess.kind === 'claude_code' ? 'Claude subscription' : `API key (${s.value.modelAccess.provider})`}${s.value.modelAccess.tokenCreatedAt ? ` · connected ${ago(s.value.modelAccess.tokenCreatedAt)}` : ''}` : 'Not connected', to: '/setup?step=model', action: 'Manage' },
+  { icon: 'i-lucide-lock', title: 'Model access', text: s.value.modelAccess ? `${s.value.modelAccess.kind === 'claude_code' ? 'Claude subscription' : `API key (${s.value.modelAccess.provider})`}${s.value.modelAccess.tokenCreatedAt ? ` · connected ${ago(s.value.modelAccess.tokenCreatedAt)} · expires ~${expires(s.value.modelAccess.tokenCreatedAt)}` : ''}` : 'Not connected', to: '/setup?step=model', action: 'Manage' },
   { icon: 'i-lucide-sparkles', title: 'Default model', text: s.value.defaultModel ? `${s.value.defaultModel.modelId}${s.value.defaultModel.thinkingLevel ? ` · thinking ${s.value.defaultModel.thinkingLevel}` : ''}` : 'Not chosen', to: '/setup?step=default', action: 'Change' },
 ])
 async function signOut() {

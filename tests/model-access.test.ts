@@ -33,9 +33,11 @@ describe('model access', () => {
       expect(Redacted.value((yield* m.getSecret())!)).toBe('sk-very-secret')
       expect(yield* Effect.promise(() => m.credentialStore.read('openai'))).toEqual({ type: 'api_key', key: 'sk-very-secret' })
       expect(yield* Effect.promise(() => m.credentialStore.read('anthropic'))).toBeUndefined()
+      yield* Effect.sleep('5 millis')
       // update model only: secret kept
       yield* m.set({ userId: 'u1', kind: 'api_key', provider: 'openai', modelId: 'gpt-2' })
       expect(Redacted.value((yield* m.getSecret())!)).toBe('sk-very-secret')
+      expect((yield* m.get())!.updatedAt).toBe(info!.updatedAt) // kept secret keeps its age
       // switching kind without a secret for api_key is refused
       expect((yield* m.set({ userId: 'u1', kind: 'api_key', provider: 'anthropic' }).pipe(Effect.flip))._tag).toBe('ModelAccessInvalid')
       yield* m.set({ userId: 'u1', kind: 'claude_code', secret: 'sk-ant-oat01-x' })

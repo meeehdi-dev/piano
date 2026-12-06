@@ -17,13 +17,13 @@ const key = randomBytes(32).toString('base64')
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'piano-agent-')) })
 afterEach(() => rmSync(dir, { recursive: true, force: true }))
 
-const makeRuntime = (faux: ReturnType<typeof fauxProvider>, lease = { waitMs: 10_000, pollMs: 50, renewMs: 100, ttlMs: 1000 }) => {
+const makeRuntime = (faux: ReturnType<typeof fauxProvider>, lease = { waitMs: 10_000, pollMs: 50, renewMs: 100, ttlMs: 1000 }, openStorage?: () => Promise<never>) => {
   const config = Layer.effect(AppConfig, loadConfigFrom({
     DATA_DIR: dir, BETTER_AUTH_SECRET: 'a'.repeat(32), BETTER_AUTH_URL: 'http://localhost:3000', CREDENTIALS_KEY: key,
   }))
   const base = Layer.mergeAll(Db.layer, Crypto.layer).pipe(Layer.provideMerge(config))
   const services = Layer.mergeAll(ModelAccess.layer, Layer.succeed(ClaudeProvider, ClaudeProvider.of({ available: false, register: () => Effect.void }))).pipe(Layer.provideMerge(base))
-  return ManagedRuntime.make(Agent.make({ lease, providers: () => [faux.provider] }).pipe(Layer.provideMerge(services)))
+  return ManagedRuntime.make(Agent.make({ lease, providers: () => [faux.provider], openStorage }).pipe(Layer.provideMerge(services)))
 }
 
 describe('agent', () => {
@@ -80,6 +80,25 @@ describe('agent', () => {
       const claude = yield* a.validate({ kind: 'claude_code', secret: 'tok', modelId: 'x' }).pipe(Effect.flip)
       expect(claude.reason).toBe('unavailable')
     }))
+    await rt.dispose()
+  })
+
+  it('renewals move expires_at forward', async () => {
+    const rt = makeRuntime(fauxProvider())
+    const read = () => rt.runPromise(Db.use((db) => db.get<{ expires_at: number }>('SELECT expires_at FROM agent_lease WHERE id = 1')))
+    await rt.runPromise(Agent.use((a) => a.entries('1', { limit: 1 }).pipe(Effect.ignore)))
+    const a = (await read())!.expires_at
+    await new Promise((r) => setTimeout(r, 350))
+    expect((await read())!.expires_at).toBeGreaterThan(a)
+    await rt.dispose()
+  })
+
+  it('a failed harness open releases the lease', async () => {
+    const rt = makeRuntime(fauxProvider(), undefined, () => Promise.reject(new Error('boom')))
+    const e = await rt.runPromise(Agent.use((a) => a.entries('1', { limit: 1 })).pipe(Effect.flip))
+    expect(e._tag).toBe('AgentError')
+    const row = await rt.runPromise(Db.use((db) => db.get('SELECT * FROM agent_lease WHERE id = 1')))
+    expect(row).toBeUndefined()
     await rt.dispose()
   })
 })

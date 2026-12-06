@@ -142,18 +142,21 @@ describe('ClaudeLogin', () => {
     await t.rt.dispose()
   })
 
-  it('refuses on darwin unless explicitly allowed; uses the darwin script syntax when allowed', async () => {
+  it('is unsupported off linux', async () => {
     const a = setup({ platform: 'darwin' })
     expect((await a.flip((l) => l.start())).reason).toBe('unsupported')
     expect(a.calls).toHaveLength(0)
     await a.rt.dispose()
-    const b = setup({ platform: 'darwin', env: { PIANO_ALLOW_DARWIN_CLAUDE_LOGIN: '1' } })
-    const p = b.login((l) => l.start())
-    b.child.stdout.write(withUrl)
+  })
+
+  it('spawns with an env allowlist: no app secrets', async () => {
+    const t = setup({ env: { BETTER_AUTH_SECRET: 's', CREDENTIALS_KEY: 'k', SETUP_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'o', HOME: '/h', LANG: 'C' } })
+    const p = t.login((l) => l.start())
+    t.child.stdout.write(withUrl)
     await p
-    expect(b.calls[0]!.args).toEqual(['-q', '/dev/null', 'claude', 'setup-token'])
-    await b.rt.dispose()
-    expect(b.child.killed).toBe(true) // dispose kills the pending process
+    expect(Object.keys(t.calls[0]!.env).sort()).toEqual(['CLAUDE_CONFIG_DIR', 'COLUMNS', 'DISABLE_AUTOUPDATER', 'HOME', 'LANG', 'LINES', 'PATH', 'TERM'])
+    await t.rt.dispose()
+    expect(t.child.killed).toBe(true) // dispose kills the pending process
   })
 })
 

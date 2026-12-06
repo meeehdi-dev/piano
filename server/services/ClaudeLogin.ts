@@ -68,6 +68,15 @@ export const parseFailure = (raw: string): LoginFailure | undefined => {
 /** `code#state` as shown by the callback page. */
 export const validCode = (s: unknown): s is string => typeof s === 'string' && /^[A-Za-z0-9_-]{1,512}#[A-Za-z0-9_-]{1,512}$/.test(s.trim())
 
+const LOGIN_ENV_KEYS = ['PATH', 'HOME', 'LANG', 'LC_ALL'] as const
+
+/** Allowlist: the child must never see BETTER_AUTH_SECRET, CREDENTIALS_KEY, SETUP_TOKEN or any API key. */
+export const loginEnv = (base: Record<string, string | undefined>, configDir: string): Record<string, string> => {
+  const env: Record<string, string> = {}
+  for (const k of LOGIN_ENV_KEYS) if (base[k] !== undefined) env[k] = base[k]!
+  return { ...env, TERM: base.TERM ?? 'xterm-256color', CLAUDE_CONFIG_DIR: configDir, COLUMNS: '500', LINES: '50', DISABLE_AUTOUPDATER: '1' }
+}
+
 export type SpawnFn = (cmd: string, args: ReadonlyArray<string>, opts: { env: Record<string, string>; detached: boolean; stdio: ['pipe', 'pipe', 'pipe'] }) => ChildProcess
 
 export interface ClaudeLoginShape {
@@ -143,18 +152,12 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
         const start: ClaudeLoginShape['start'] = () =>
           Effect.gen(function*() {
             if (pending) return yield* err('busy')
-            if (platform === 'win32' || (platform === 'darwin' && baseEnv.PIANO_ALLOW_DARWIN_CLAUDE_LOGIN !== '1')) {
-              return yield* err('unsupported')
-            }
+            if (platform !== 'linux') return yield* err('unsupported')
             const tmp = join(dataDir, 'tmp')
             mkdirSync(tmp, { recursive: true, mode: 0o700 })
             const dir = mkdtempSync(join(tmp, 'claude-login-'))
-            const env: Record<string, string> = {}
-            for (const [k, v] of Object.entries(baseEnv)) {
-              if (v !== undefined && k !== 'ANTHROPIC_API_KEY' && k !== 'CLAUDE_CODE_OAUTH_TOKEN') env[k] = v
-            }
-            Object.assign(env, { CLAUDE_CONFIG_DIR: dir, COLUMNS: '500', LINES: '50', DISABLE_AUTOUPDATER: '1' })
-            const args = platform === 'darwin' ? ['-q', '/dev/null', 'claude', 'setup-token'] : ['-qfc', 'claude setup-token', '/dev/null']
+            const env = loginEnv(baseEnv, dir)
+            const args = ['-qfc', 'claude setup-token', '/dev/null']
             let child: ChildProcess
             try {
               child = doSpawn('script', args, { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
