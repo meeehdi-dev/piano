@@ -202,7 +202,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
     <template v-if="found" #footer>
       <div class="bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
-      <UContainer class="w-full space-y-2 pb-[env(safe-area-inset-bottom)]">
+      <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <ChatDialogCard v-if="live.dialog && !readOnly" :dialog="live.dialog" :busy="answering" @answer="answer" />
         <div v-if="readOnly" class="flex items-center gap-2 rounded-lg bg-(--ui-bg-base) p-3 text-sm text-muted" role="status">
           <UIcon name="i-lucide-square-terminal" class="size-4 shrink-0" aria-hidden="true" />

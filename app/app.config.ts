@@ -102,6 +102,7 @@ export default defineAppConfig({
           outline: { content: 'bg-(--ui-bg-panel) ring-0' },
           subtle: { content: 'bg-(--ui-bg-panel) ring-0' },
         },
+        compact: { false: { container: 'pb-0' } },
       },
     },
     dashboardSidebar: { variants: { side: { left: { root: 'border-e-0' } } } },
@@ -111,6 +112,7 @@ export default defineAppConfig({
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
     // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.
     prose: {
+      p: { base: 'my-0 not-first:mt-4' }, // no outer margin; keep spacing between paragraphs
       pre: { slots: { base: 'border-0 bg-(--ui-bg-base)', header: 'border-0 bg-(--ui-bg-base)' } },
       th: { base: 'border-0 first:border-s-0 bg-(--ui-bg-base)' },
       td: { base: 'border-0 first:border-s-0 bg-(--ui-bg-panel)' },
