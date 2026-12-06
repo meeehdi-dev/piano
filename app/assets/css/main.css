@@ -54,3 +54,23 @@
     outline-offset: 2px;
   }
 }
+
+/* Streamed text fades in; the class alternates per render so the animation restarts. Opacity only: no reflow. */
+@keyframes sf-0 {
+  from { opacity: 0; }
+}
+@keyframes sf-1 {
+  from { opacity: 0; }
+}
+.streaming .sf-0 {
+  animation: sf-0 0.35s ease-out;
+}
+.streaming .sf-1 {
+  animation: sf-1 0.35s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .streaming .sf-0,
+  .streaming .sf-1 {
+    animation: none;
+  }
+}
