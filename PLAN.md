@@ -9,7 +9,7 @@ Private, single-owner, self-hosted remote agent orchestrator. Nuxt 4 + Nuxt UI f
 - Docker image ready for Coolify (no actual deploy yet).
 
 ## Out of scope (Phase 1)
-Agent tools (bash/read/write), projects/repos/worktrees, in-chat model switching, multi-user, Coolify project/DNS creation, volume backups.
+Agent tools (bash/read/write), projects/repos/worktrees, multi-user, Coolify project/DNS creation, volume backups. (In-chat model switching moved into Phase 1.1.)
 
 ## Decisions
 | Topic | Decision |
@@ -118,3 +118,81 @@ nuxt 4.7, @nuxt/ui 4.13, better-auth + @better-auth/passkey 1.7.29, effect 4.2.0
 - Parallel builders only run on disjoint files; each gets an explicit file allowlist. Shared files (`nuxt.config.ts`, `server/utils/runtime.ts`, `server/plugins/boot.ts`, `app/middleware/auth.global.ts`) are owned by one slice per round; others report needed changes instead of editing them.
 - Builders never commit. The orchestrator commits each slice after its checks pass, one Conventional Commit per slice (`feat(auth): …`), sequentially after a parallel round.
 - S4 spike: anything needing the owner's real Claude sign-in (approve URL, real token, real turn) is deferred to a manual step reported at the end; the build proceeds with the paste-token path + the in-app flow verified up to "URL printed + code prompt".
+
+## Phase 1.1 – UI polish
+
+**Goal:** A cleaner chat UI. The model and thinking level are picked in the message input and can change between turns. Replies render as markdown, and streamed text fades in. Each chat in the sidebar shows idle/thinking/done, the same on every tab and device. Chats get a short AI title. "New chat" becomes an icon button. The header shows an icon and the live title.
+
+**Out of scope:** Connection-down UX, renaming chats by hand (only the `title_auto` guard ships), syntax highlighting, a sidebar SSE stream, keyboard shortcuts, changing the global default model from the chat.
+
+### Decisions
+| Topic | Decision |
+|---|---|
+| Input hints | Delete the `UKbd` hint line in `chat/[id].vue`. `index.vue` has none. |
+| Header | `UDashboardNavbar icon="i-lucide-message-square"`. Title = the live `useChats` entry (falls back to `ChatDetail.title`). **Remove the `#right` slot**: no model badge, no connection dot or text. `useChatStream` reconnect logic is unchanged. |
+| New chat button | Icon-only ghost `UButton` (`i-lucide-square-pen`, square, `aria-label="New chat"`) inside `UTooltip text="New chat"`, to the right of the logo in `#header`. A collapsed sidebar shows only the button. No shortcut. |
+| Model + thinking picker | `ChatModelPicker` in the `UChatPrompt` `#footer` slot, left of `UChatPromptSubmit`. A ghost `UButton` (size sm, `i-lucide-chevron-down` trailing) opens a `UDropdownMenu`. Group 1 lists the models from `GET /api/model-access/models` as `type: 'checkbox'` items with `checked` on the current one. Group 2 has one "Thinking" item with `children` = that model's `thinkingLevels`, also as checkboxes; it is hidden when the only level is `off`. The menu gets a separator between groups by default. Trigger label = short name + level, e.g. `Opus 5.5 · Medium`: strip `Default (…)`, `Claude `, ` (Claude Code)`, then capitalise the level. When switching model, keep the level if the new model supports it, otherwise use the access default if supported, otherwise the model's lowest level above `off` (or `off`). Model list is fetched once per session (`useState`) and reloaded on error. |
+| Picker: home page | Starts at the default from `model_access`; the choice goes with `POST /api/chats { text, model }`. |
+| Picker: existing chat | Starts at the chat's model. A change calls `PATCH /api/chats/:id` immediately (optimistic, rolls back with a toast on error) and applies **from the next request**. pi-durable: "a change applies from the next request". |
+| Global default | **Not changed by the picker.** Settings and the wizard stay the only place to set the default. |
+| Per-chat model | `chat.model_provider/model_id/thinking_level` are saved at creation and on every PATCH. Chats created before this change have NULL there: `Chats.get` reads the durable `conversation.agent()` once and stores the result in those columns. |
+| Changing the model (server) | pi-durable `Conversation.configure({ model, thinkingLevel }, ctx)`: one commit to the `pi.agent` document; `null` clears a field. New `Agent.configure(conv, { model, thinkingLevel })`. `Chats.setModel` checks the model is in `Agent.listModels()` and that the level is in its `thinkingLevels` (BadRequest otherwise), then calls `configure`, then updates the columns. Allowed while a run is in progress (no tools, so it only affects later requests). |
+| Markdown | `@nuxtjs/mdc` **0.23.4** (the version spk uses with Nuxt 4 / UI 4.13), added to `modules`. Nuxt UI then registers its prose components automatically, which style the output. `app/composables/useMarkdown.ts` follows spk: one shared `createParseProcessor({ remark: { plugins: { 'remark-mdc': false } }, highlight: false, toc: false })`, LRU cache (500) for finished text. Raw HTML is never rendered: a small remark plugin (from spk `walk`) turns `html` nodes into text (mdc's default `rehype-raw` would otherwise render them), and images become links. `MDCRenderer :body="tree" :data="{}"`. Until the first parse finishes, show the raw text in `whitespace-pre-wrap`, so nothing jumps. **No syntax highlighting** for now (no shiki, smaller bundle). |
+| Code blocks | Nuxt UI `ProsePre` already has a copy button (`copy: true`), so it's free. `app.config.ts` `prose.pre` / `prose.code`: `border-0`, `bg-(--ui-bg-base)`, keep the focus outline (style rule: no borders). |
+| Fade + markdown | **Streaming always renders markdown**, re-parsed at most every **120 ms** (trailing throttle; the last chunk is always parsed). A rehype plugin `streamFade(shown)` wraps hast text that starts at or past source offset `shown` (the text length at the previous render) in `<span class="sf-N">`, splitting a node that is partly new. N alternates between 0 and 1 per render, so the CSS animation restarts even when Vue reuses the element. Text already shown is a plain text node again on the next render and never re-animates. `.streaming .sf-0, .streaming .sf-1 { animation: sf-0/1 .35s ease-out }` (opacity only, so no reflow), off under `prefers-reduced-motion`. Live parses are not cached. *Why:* it shows the final formatting while text streams, so nothing jumps between plain text and markdown at the end. The cost is one parse per 120 ms and one span per render, never one node per character. |
+| Live → saved switch | The live row (`id: 'live'`) is replaced by the saved message, so `ChatText` remounts. A module-level `lastLive` (text → tree) lets the saved message reuse the last live tree if the text matches. Its spans don't animate because `.streaming` is not set, so the first frame is already the parsed markdown. |
+| Chat status | Stored on the server: `running` if `run_started_at > coalesce(run_ended_at,0)`, `done` if `run_ended_at > coalesce(seen_at,0)`, otherwise `idle`. Pure `chatStatus(row)` in `server/utils/entries.ts`. |
+| Detecting a run's end | `Chats.send` sets `run_started_at`, then starts a background task (`Effect.forkDetach`, kept from running twice by an in-memory `Set` per chat): `agent.waitIdle(conv)` → set `run_ended_at`, then auto-title. After a restart, `Chats.list` restarts the task for chats still marked running. |
+| Live sidebar | Poll `GET /api/chats` every 4 s while `document.visibilityState === 'visible'`, plus one refresh when the tab becomes visible again. No new SSE. |
+| Seen | `POST /api/chats/:id/seen` → `seen_at = now`. Sent when a chat opens, when its run ends while the tab is visible, and when the tab becomes visible again on an open chat. |
+| Sidebar status | Fixed-width slot before the title: running = `i-lucide-loader-circle animate-spin motion-reduce:animate-none text-muted`; done = `size-2 rounded-full bg-primary`; idle = empty. Screen-reader text "Thinking" / "New reply". |
+| Auto-title | When a run ends with `title_auto = 1`, `Agent.title(...)` summarises the first user message and first reply (each cut to 2000 characters) with `models.completeSimple`, outside the durable conversation: `maxTokens: 200`, 30 s timeout. `cleanTitle` strips quotes, punctuation and a `Title:` prefix, collapses whitespace, and keeps ≤6 words / ≤60 characters; an empty result counts as a failure. Written with `UPDATE … SET title=?, title_auto=0 WHERE id=? AND title_auto=1`. On failure: one log line, the current title stays, and it retries after the next run. |
+| Title model | Cheapest per provider: `claude-code → claude-haiku-4-5-20251001` (no effort levels, so no `reasoning`), `anthropic → claude-haiku-5-5`, `openai → gpt-5-nano`, `openrouter → anthropic/claude-haiku-4.5`. If `getModel` doesn't have it, use the chat's model. `reasoning` = the lowest of `getSupportedThinkingLevels(model)` (`off` if supported), omitted when the model doesn't reason. |
+| Dependencies | `@nuxtjs/mdc@0.23.4` (approved). Nothing else. |
+
+### Schema (append to `MIGRATIONS`; the duplicate-column catch makes them safe to re-run)
+```sql
+ALTER TABLE chat ADD COLUMN title_auto INTEGER NOT NULL DEFAULT 1
+ALTER TABLE chat ADD COLUMN run_started_at INTEGER
+ALTER TABLE chat ADD COLUMN run_ended_at INTEGER
+ALTER TABLE chat ADD COLUMN seen_at INTEGER
+ALTER TABLE chat ADD COLUMN model_provider TEXT
+ALTER TABLE chat ADD COLUMN model_id TEXT
+ALTER TABLE chat ADD COLUMN thinking_level TEXT
+```
+
+### API and shared types (`shared/types/chat.ts`)
+- `ChatModel = { provider: string; modelId: string; thinkingLevel?: string }`
+- `ModelOption = { provider; modelId; name; reasoning; thinkingLevels: string[] }` (the shape `GET /api/model-access/models` already returns).
+- `ChatSummary` gains `status: 'idle' | 'running' | 'done'`.
+- `ChatDetail.model: ChatModel | null` (now this chat's own model, not the global default).
+- `POST /api/chats { text?, model?: ChatModel }`: the model is optional, validated, and defaults to `model_access`.
+- New `PATCH /api/chats/:id { provider, modelId, thinkingLevel? }` → `ChatModel`. 400 for an unknown model or unsupported level, 404 for another user's chat.
+- New `POST /api/chats/:id/seen` → `{ ok }` (404 for another user's chat).
+
+### Slices
+| # | Slice | Files (owned) | Depends on | Skills | Verify (no E2E) |
+|---|---|---|---|---|---|
+| P0 | **Setup (orchestrator, before the parallel round):** `pnpm add @nuxtjs/mdc@0.23.4`, add it to `nuxt.config.ts` `modules`, `prose.pre/code` overrides in `app/app.config.ts`, type changes in `shared/types/chat.ts` (types only) | `package.json`, `pnpm-lock.yaml`, `nuxt.config.ts`, `app/app.config.ts`, `shared/types/chat.ts` | – | nuxt-ui | `pnpm typecheck`, `pnpm build`, dev boots; a test page shows a `ProsePre` with no border |
+| P1 | **Server:** migrations, `chatStatus`/`cleanTitle`, background task, `Agent.configure` + `Agent.title`, `Chats.setModel/seen`, model in `create`/`get`, `PATCH` + `seen` routes, `index.post` takes `model` | `server/services/Db.ts`, `Chats.ts`, `Agent.ts`, `server/utils/entries.ts`, `server/api/chats/index.post.ts`, `[id].patch.ts` (new), `[id]/seen.post.ts` (new), `tests/chats.test.ts`, `tests/entries.test.ts`, `tests/agent.test.ts` | P0 | effect-ts | typecheck + `pnpm test`. Unit tests: `migrate` twice; `chatStatus` table; `cleanTitle` cases; fake provider: send → running → idle → done → seen → idle; AI title applied once and never overwrites `title_auto=0`; failed title call keeps the fallback; `setModel` changes the model the *next* turn uses (fake provider sees the new id) and rejects unknown models/levels; `create` with and without `model`; NULL columns are backfilled from `conversation.agent()`; 404 for another user on PATCH/seen |
+| P2 | **Markdown + fade:** `useMarkdown` (processor, cache, raw-HTML/image plugin, `streamFade`, `lastLive`), `ChatText` (`text`, `streaming`; throttled parse; raw text until parsed), keyframes + reduced-motion | `app/composables/useMarkdown.ts` (new), `app/components/chat/Text.vue`, `app/assets/css/main.css`, `tests/markdown.test.ts` (new) | P0 | nuxt-ui, frontend-design, web-design-guidelines | typecheck; unit: `streamFade(shown)` wraps only text past `shown` (splits a partly-new node, alternates the class); raw `<script>`/`<img onerror>` comes out as text; finished parses are served from the cache. Manual: long streamed reply with lists and code, nothing jumps mid-stream or at the end, already-shown text never re-animates, copy button works, reduced motion = no animation, light and dark mode |
+| P3 | **Model picker:** `ChatModelPicker` (v-model `ChatModel`, menu items, short label, level fallback) + `useModels` | `app/components/chat/ModelPicker.vue` (new), `app/composables/useModels.ts` (new) | P0 (types) | nuxt-ui, frontend-design, web-design-guidelines | typecheck; keyboard: open, move through models, open the Thinking submenu, Esc; checked marks right; level hidden for non-reasoning models |
+| P4 | **Wiring:** remove hints and the header `#right` slot, header icon + live title, picker in both prompts (home → `create(text, model)`, chat → PATCH with rollback), icon-only New chat button, sidebar `StatusDot` + 4 s visible-only polling, seen calls, `:streaming` on the live row | `app/layouts/default.vue`, `app/pages/chat/[id].vue`, `app/pages/index.vue`, `app/composables/useChats.ts`, `app/components/chat/StatusDot.vue` (new) | P1, P2, P3 | nuxt-ui, frontend-design, web-design-guidelines | typecheck + `pnpm test`. Manual, two tabs: thinking shows in B within ~4 s; done shows; opening the chat in A clears it in B; the AI title appears in sidebar and header; pick Sonnet · Low in a chat → next reply uses it (check `conversation.agent()` or the server log), reload keeps it; home picker starts a chat on the chosen model; the global default is unchanged; no borders anywhere; mobile footer fits |
+
+**Order:** P0 → (P1 ∥ P2 ∥ P3) → P4 → reviewer. Only P0 touches `package.json`, the lockfile, `nuxt.config.ts`, `app.config.ts` and `shared/types/chat.ts`. Parallel builders get an explicit file allowlist (above) and report anything they need changed outside it instead of editing it.
+
+### Risks
+1. The background task lives only in memory. A restart during a run leaves the chat marked running until `Chats.list` restarts the task. If the harness can't open (lease), each poll retries it and logs an error.
+2. On a Claude subscription, each title call starts the `claude` CLI (a few seconds, a little plan usage).
+3. The cheap title models may not be available to a given key/plan. The call then fails quietly and the first-message title stays.
+4. The fade relies on hast `position` offsets matching the text; entities and escapes can shift the split by a few characters (cosmetic only). Whether `MDCRenderer` reuses span elements doesn't matter, because the class alternates.
+5. The live → saved switch only skips the raw-text frame when the saved text equals the last live text. Otherwise there is one frame of raw text.
+6. Disabling mdc's `rehype-raw` path relies on our remark plugin turning HTML into text before rehype runs. P2's unit test must cover this.
+7. pi-durable is experimental: check `configure()`'s next-request behaviour against the pinned 1.8.0 in P1's test.
+8. A model the user picked in a chat can disappear later (provider changed or reconnected). The next turn then fails with the run error, and the picker shows the stored id until the user picks another model.
+
+### Next
+- Connection-down UX (a "Reconnecting…" state in the chat once it lasts more than a few seconds).
+- Manual rename (sets `title_auto = 0`).
+- Syntax highlighting (shiki) if wanted.
+- A sidebar SSE stream if polling ever costs too much.
