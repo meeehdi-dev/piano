@@ -113,8 +113,8 @@ export default defineAppConfig({
     // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.
     prose: {
       p: { base: 'my-0 not-first:mt-4' }, // no outer margin; keep spacing between paragraphs
-      ul: { base: 'my-0 not-first:mt-4' },
-      ol: { base: 'my-0 not-first:mt-4' },
+      ul: { base: 'my-0' },
+      ol: { base: 'my-0' },
       pre: { slots: { base: 'border-0 bg-(--ui-bg-base)', header: 'border-0 bg-(--ui-bg-base)' } },
       th: { base: 'border-0 first:border-s-0 bg-(--ui-bg-base)' },
       td: { base: 'border-0 first:border-s-0 bg-(--ui-bg-panel)' },
