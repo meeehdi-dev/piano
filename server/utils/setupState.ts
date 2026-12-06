@@ -13,7 +13,7 @@ export const buildSetupState = (
     signedIn: s.signedIn,
     freshSession: s.freshSession,
     passkeys,
-    modelAccess: access ? { kind: access.kind, provider: access.provider, ...(access.kind === 'claude_code' ? { tokenCreatedAt: access.updatedAt } : {}) } : null,
+    modelAccess: access ? { kind: access.kind, provider: access.provider, ...(access.kind === 'claude_code' ? (access.hasSecret ? { tokenCreatedAt: access.updatedAt } : { plan: access.plan }) : {}) } : null,
     defaultModel: access?.modelId ? { provider: access.provider, modelId: access.modelId, thinkingLevel: access.thinkingLevel } : null,
   }
 }

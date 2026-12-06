@@ -7,7 +7,7 @@ const STATUS: Record<string, number> = {
 }
 const EXTRA = {
   claude_unavailable: 'Claude Code is not installed on the server',
-  unauthorized: 'Claude rejected the token. Check that the account has a Pro or Max plan',
+  unauthorized: 'Claude rejected the sign-in. Try connecting again',
   model_not_found: 'Claude did not know the test model',
   failed: 'The Claude test request failed. Try again',
   unavailable: 'Claude Code is not installed on the server',

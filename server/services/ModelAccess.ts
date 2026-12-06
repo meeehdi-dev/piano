@@ -13,6 +13,8 @@ export interface ModelAccessInfo {
   readonly modelId: string | null
   readonly thinkingLevel: string | null
   readonly hasSecret: boolean
+  /** Claude plan from `claude auth status` (login mode). */
+  readonly plan: string | null
   readonly updatedAt: number
 }
 
@@ -22,8 +24,10 @@ export interface ModelAccessInput {
   readonly provider?: string | null
   readonly modelId?: string | null
   readonly thinkingLevel?: string | null
-  /** Omit to keep the stored secret (only when kind and provider are unchanged). */
-  readonly secret?: string
+  /** Omit to keep the stored secret (only when kind and provider are unchanged). `null` = none (Claude login mode: the CLI owns the credentials). */
+  readonly secret?: string | null
+  /** Omit to keep the stored plan (same rule as the secret). */
+  readonly plan?: string | null
 }
 
 export class ModelAccessInvalid extends Schema.TaggedError<ModelAccessInvalid>()('ModelAccessInvalid', {
@@ -37,6 +41,7 @@ interface Row {
   model_id: string | null
   thinking_level: string | null
   secret_enc: Uint8Array | null
+  plan: string | null
   updated_at: number
 }
 
@@ -57,6 +62,7 @@ const info = (r: Row): ModelAccessInfo => ({
   modelId: r.model_id,
   thinkingLevel: r.thinking_level,
   hasSecret: r.secret_enc !== null,
+  plan: r.plan,
   updatedAt: r.updated_at,
 })
 
@@ -81,18 +87,19 @@ export class ModelAccess extends Context.Service<ModelAccess, ModelAccessShape>(
           const prev = yield* row
           const keep = i.secret === undefined && prev?.user_id === i.userId && prev.kind === i.kind &&
             (prev.provider ?? null) === (i.provider ?? null)
-          if (i.secret === undefined && !keep && i.kind === 'api_key') {
+          if ((i.secret === undefined || i.secret === null) && !keep && i.kind === 'api_key') {
             return yield* new ModelAccessInvalid({ message: 'An API key is required' })
           }
-          const enc = i.secret !== undefined ? yield* crypto.encrypt(i.secret, i.userId) : keep ? prev!.secret_enc : null
+          const enc = typeof i.secret === 'string' ? yield* crypto.encrypt(i.secret, i.userId) : keep ? prev!.secret_enc : null
+          const plan = i.plan !== undefined ? i.plan : keep ? prev!.plan : null
           yield* db.run('DELETE FROM model_access WHERE user_id <> ?', i.userId)
           yield* db.run(
-            `INSERT INTO model_access (user_id, kind, provider, model_id, thinking_level, secret_enc, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO model_access (user_id, kind, provider, model_id, thinking_level, secret_enc, plan, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(user_id) DO UPDATE SET kind = excluded.kind, provider = excluded.provider,
                model_id = excluded.model_id, thinking_level = excluded.thinking_level,
-               secret_enc = excluded.secret_enc, updated_at = excluded.updated_at`,
-            i.userId, i.kind, i.provider ?? null, i.modelId ?? null, i.thinkingLevel ?? null, enc, keep ? prev!.updated_at : Date.now(),
+               secret_enc = excluded.secret_enc, plan = excluded.plan, updated_at = excluded.updated_at`,
+            i.userId, i.kind, i.provider ?? null, i.modelId ?? null, i.thinkingLevel ?? null, enc, plan, keep ? prev!.updated_at : Date.now(),
           )
         })
 

@@ -46,8 +46,9 @@ export const parsePut = (body: unknown): Parsed => {
 }
 
 /** Metadata only: picks fields, so a secret can never leak through a spread. */
-export const publicAccess = (a: { kind: string; provider: string | null; modelId: string | null; thinkingLevel: string | null; updatedAt: number }) => ({
+export const publicAccess = (a: { kind: string; plan?: string | null; provider: string | null; modelId: string | null; thinkingLevel: string | null; updatedAt: number }) => ({
   kind: a.kind,
+  plan: a.plan ?? null,
   provider: a.provider,
   modelId: a.modelId,
   thinkingLevel: a.thinkingLevel,

@@ -10,7 +10,7 @@ export interface SetupState {
   signedIn: boolean
   freshSession: boolean
   passkeys: number
-  modelAccess: { kind: 'api_key' | 'claude_code'; provider: string | null; tokenCreatedAt?: number } | null
+  modelAccess: { kind: 'api_key' | 'claude_code'; provider: string | null; tokenCreatedAt?: number; plan?: string | null } | null
   defaultModel: { provider: string | null; modelId: string; thinkingLevel: string | null } | null
 }
 

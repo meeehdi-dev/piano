@@ -9,7 +9,7 @@ const tabs = [
 const tab = ref('claude')
 const changing = ref(false)
 const cur = computed(() => props.state.modelAccess)
-const summary = computed(() => cur.value?.kind === 'claude_code' ? 'Claude subscription' : `API key (${cur.value?.provider})`)
+const summary = computed(() => cur.value?.kind === 'claude_code' ? (cur.value.plan ? `Claude ${cur.value.plan.charAt(0).toUpperCase()}${cur.value.plan.slice(1)}` : 'Claude subscription') : `API key (${cur.value?.provider})`)
 
 function connected() { emit('refresh'); emit('next') }
 </script>

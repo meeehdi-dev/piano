@@ -1,6 +1,7 @@
-import { Context, Effect, Layer, Redacted, Schema } from 'effect'
+import { getClaudeStatus } from '@piano/pi-claude-code/cli'
+import { Context, Effect, Layer, Schema } from 'effect'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AppConfig } from './Config'
@@ -40,24 +41,6 @@ export const parseUrl = (raw: string): string | undefined => {
   return /https:\/\/claude\.ai\/oauth\/authorize\?[^\s]+/.exec(stripAnsi(raw))?.[0]
 }
 
-/** `sk-ant-oat01-…`, joining lines a narrow terminal wrapped mid-token. */
-export const parseToken = (raw: string): string | undefined => {
-  const lines = stripAnsi(raw).split(/\r?\n|\r/)
-  for (let i = 0; i < lines.length; i++) {
-    const at = lines[i]!.indexOf('sk-ant-oat01-')
-    if (at < 0) continue
-    let tok = lines[i]!.slice(at).trim().split(/\s/)[0]!
-    // Only a line that fills the width can continue; join following pure-token lines.
-    let j = i + 1
-    for (; j < lines.length && /^[A-Za-z0-9_-]+$/.test(lines[j]!.trim()); j++) tok += lines[j]!.trim()
-    // Still streaming: the line after the token has not arrived yet.
-    if (j >= lines.length) return undefined
-    const m = /^sk-ant-oat01-[A-Za-z0-9_-]{20,}/.exec(tok)
-    if (m) return m[0]
-  }
-  return undefined
-}
-
 export type LoginFailure = 'code_rejected' | 'no_plan'
 export const parseFailure = (raw: string): LoginFailure | undefined => {
   const text = stripAnsi(raw.replace(GAP, ' ')).replace(/\s+/g, ' ')
@@ -75,16 +58,40 @@ const LOGIN_ENV_KEYS = ['PATH', 'HOME', 'LANG', 'LC_ALL'] as const
 export const loginEnv = (base: Record<string, string | undefined>, configDir: string): Record<string, string> => {
   const env: Record<string, string> = {}
   for (const k of LOGIN_ENV_KEYS) if (base[k] !== undefined) env[k] = base[k]!
-  return { ...env, TERM: base.TERM ?? 'xterm-256color', CLAUDE_CONFIG_DIR: configDir, COLUMNS: '500', LINES: '50', DISABLE_AUTOUPDATER: '1' }
+  return { ...env, TERM: base.TERM ?? 'xterm-256color', CLAUDE_CONFIG_DIR: configDir, DISABLE_AUTOUPDATER: '1' }
+}
+
+/** `script` ignores COLUMNS: a narrow pty wraps the URL, so size it with stty. -e passes claude's exit code through. */
+export const LOGIN_ARGS = ['-qefc', 'stty cols 500 rows 50; exec claude auth login --claudeai', '/dev/null'] as const
+
+export interface LoginStatus { readonly loggedIn: boolean; readonly plan?: string }
+export type StatusFn = (configDir: string, env: Record<string, string | undefined>) => Promise<LoginStatus>
+
+const cliStatus: StatusFn = async (configDir, env) => {
+  const s = await getClaudeStatus({ PATH: env.PATH, HOME: env.HOME, CLAUDE_CONFIG_DIR: configDir, DISABLE_AUTOUPDATER: '1' })
+  return { loggedIn: s.loggedIn, plan: s.plan }
+}
+
+/** Replaces `target` with `staging`; the old dir is restored if the swap fails, so a working login survives a failed attempt. */
+export const swapDir = (staging: string, target: string): void => {
+  const backup = existsSync(target) ? `${target}.bak-${process.pid}-${Date.now()}` : undefined
+  if (backup) renameSync(target, backup)
+  try {
+    renameSync(staging, target)
+  } catch (e) {
+    if (backup) renameSync(backup, target)
+    throw e
+  }
+  if (backup) rmSync(backup, { recursive: true, force: true })
 }
 
 export type SpawnFn = (cmd: string, args: ReadonlyArray<string>, opts: { env: Record<string, string>; detached: boolean; stdio: ['pipe', 'pipe', 'pipe'] }) => ChildProcess
 
 export interface ClaudeLoginShape {
-  /** Spawns `claude setup-token` under a pty and resolves with the authorize URL. */
+  /** Spawns `claude auth login --claudeai` under a pty (staging config dir) and resolves with the authorize URL. */
   readonly start: () => Effect.Effect<{ url: string }, ClaudeLoginError>
-  /** Feeds the pasted `code#state`; resolves with the token. Ends the login either way. */
-  readonly finish: (code: string) => Effect.Effect<Redacted.Redacted<string>, ClaudeLoginError>
+  /** Feeds the pasted `code#state`; on success the staged login replaces DATA_DIR/claude. Ends the login either way. */
+  readonly finish: (code: string) => Effect.Effect<{ plan: string }, ClaudeLoginError>
   readonly cancel: () => Effect.Effect<void>
 }
 
@@ -96,6 +103,8 @@ export interface ClaudeLoginOptions {
   /** Pause between the pasted code and Enter. */
   readonly submitDelayMs?: number
   readonly env?: Record<string, string | undefined>
+  /** Tests: replaces `claude auth status`. */
+  readonly status?: StatusFn
 }
 
 interface Pending {
@@ -103,6 +112,7 @@ interface Pending {
   readonly dir: string
   out: string
   exited: boolean
+  exitCode: number | null
   readonly timer: NodeJS.Timeout
   timedOut: boolean
   /** Called on every output chunk / exit. */
@@ -120,6 +130,8 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
         const timeoutMs = options.timeoutMs ?? LOGIN_TIMEOUT_MS
         const finishTimeoutMs = options.finishTimeoutMs ?? FINISH_TIMEOUT_MS
         const submitDelayMs = options.submitDelayMs ?? 300
+        const status = options.status ?? cliStatus
+        const target = join(dataDir, 'claude')
         const baseEnv = options.env ?? process.env
         let pending: Pending | undefined
 
@@ -164,16 +176,15 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
             mkdirSync(tmp, { recursive: true, mode: 0o700 })
             const dir = mkdtempSync(join(tmp, 'claude-login-'))
             const env = loginEnv(baseEnv, dir)
-            const args = ['-qfc', 'claude setup-token', '/dev/null']
             let child: ChildProcess
             try {
-              child = doSpawn('script', args, { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+              child = doSpawn('script', LOGIN_ARGS, { env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
             } catch {
               yield* Effect.promise(() => rm(dir, { recursive: true, force: true }))
               return yield* err('spawn_failed')
             }
             const p: Pending = {
-              child, dir, out: '', exited: false, timedOut: false,
+              child, dir, out: '', exited: false, exitCode: null, timedOut: false,
               timer: setTimeout(() => { p.timedOut = true; void teardown(p) }, timeoutMs),
             }
             p.timer.unref?.()
@@ -183,13 +194,12 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
             child.stderr?.on('data', onData)
             child.stdin?.on('error', () => {})
             child.on('error', () => { p.exited = true; p.waiter?.() })
-            child.on('exit', () => { p.exited = true; p.waiter?.() })
+            child.on('exit', (code) => { p.exited = true; p.exitCode = code; p.waiter?.() })
             const url = yield* Effect.tryPromise({
               try: () => waitFor(p, parseUrl, 'exited'),
               catch: (e) => (e instanceof ClaudeLoginError ? e : err('exited')),
             }).pipe(Effect.tapError(() => Effect.promise(() => teardown(p))))
-            p.out = '' // keep the URL out of the token search
-            return { url }
+                        return { url }
           })
 
         const finish: ClaudeLoginShape['finish'] = (code) =>
@@ -205,11 +215,18 @@ export class ClaudeLogin extends Context.Service<ClaudeLogin, ClaudeLoginShape>(
             // shortcut: fixed delay; Ink treats one big chunk as a paste and swallows the trailing CR, so Enter goes separately. Upgrade if the CLI changes.
             yield* Effect.promise(() => new Promise<void>((r) => setTimeout(r, submitDelayMs)))
             p.child.stdin?.write('\r')
-            const token = yield* Effect.tryPromise({
-              try: () => waitFor(p, parseToken, 'exited', finishTimeoutMs),
-              catch: (e) => (e instanceof ClaudeLoginError ? e : err('exited')),
+            return yield* Effect.gen(function*() {
+              // Success = the CLI exits 0; `auth status` then proves the plan before anything is replaced.
+              yield* Effect.tryPromise({
+                try: () => waitFor(p, () => (p.exited && p.exitCode === 0 ? true : undefined), 'exited', finishTimeoutMs),
+                catch: (e) => (e instanceof ClaudeLoginError ? e : err('exited')),
+              })
+              const st = yield* Effect.tryPromise({ try: () => status(p.dir, baseEnv), catch: () => err('exited') })
+              if (!st.loggedIn) return yield* err('exited')
+              if (!st.plan) return yield* err('no_plan')
+              yield* Effect.try({ try: () => swapDir(p.dir, target), catch: () => err('exited') })
+              return { plan: st.plan }
             }).pipe(Effect.ensuring(Effect.promise(() => teardown(p))))
-            return Redacted.make(token)
           })
 
         yield* Effect.addFinalizer(() => (pending ? Effect.promise(() => teardown(pending!)) : Effect.void))

@@ -36,6 +36,8 @@ export const MIGRATIONS: ReadonlyArray<string> = [
     holder TEXT NOT NULL,
     expires_at INTEGER NOT NULL
   )`,
+  // Detected Claude plan (login mode). Not idempotent in SQL: migrate() ignores "duplicate column".
+  `ALTER TABLE model_access ADD COLUMN plan TEXT`,
 ]
 
 export const openDb = (dataDir: string): DatabaseSync => {
@@ -46,7 +48,9 @@ export const openDb = (dataDir: string): DatabaseSync => {
 }
 
 export const migrate = (db: DatabaseSync): void => {
-  for (const sql of MIGRATIONS) db.exec(sql)
+  for (const sql of MIGRATIONS) {
+    try { db.exec(sql) } catch (e) { if (!/duplicate column/i.test(String(e))) throw e }
+  }
 }
 
 export interface DbShape {

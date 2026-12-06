@@ -41,7 +41,7 @@ export default defineEventHandler(async (event) => {
     // The default model survives a reconnect to the same provider; otherwise the user picks again.
     const same = prev?.kind === input.type && prev.provider === provider
     yield* access.set({
-      userId: user.id, kind: input.type, provider, secret,
+      userId: user.id, kind: input.type, provider, secret, plan: null,
       modelId: same ? prev.modelId : null, thinkingLevel: same ? prev.thinkingLevel : null,
     })
     return { ok: true }

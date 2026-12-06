@@ -9,6 +9,7 @@ const token = ref('')
 const error = ref('')
 const errorCode = ref('')
 const tokenBusy = ref(false)
+const plan = ref('')
 
 function fail(e: unknown) {
   const r = apiError(e)
@@ -31,7 +32,8 @@ async function finish() {
   if (!code.value.trim()) return
   phase.value = 'verifying'
   try {
-    await $fetch('/api/model-access/claude/finish', { method: 'POST', body: { code: code.value.trim() } })
+    const r = await $fetch<{ plan?: string }>('/api/model-access/claude/finish', { method: 'POST', body: { code: code.value.trim() } })
+    plan.value = r.plan ? r.plan.charAt(0).toUpperCase() + r.plan.slice(1) : ''
     phase.value = 'connected'
     emit('connected')
   } catch (e) { fail(e) }
@@ -79,14 +81,14 @@ onBeforeUnmount(() => { if (phase.value === 'awaiting_code') $fetch('/api/model-
       </div>
     </form>
 
-    <UAlert v-else-if="phase === 'connected'" color="success" variant="soft" icon="i-lucide-circle-check" title="Claude subscription connected" description="Usage is billed to your Pro or Max plan, not API credits." />
+    <UAlert v-else-if="phase === 'connected'" color="success" variant="soft" icon="i-lucide-circle-check" :title="plan ? `Claude ${plan} connected` : 'Claude subscription connected'" description="Usage is billed to your Pro or Max plan, not API credits." />
 
     <UCollapsible v-if="phase !== 'connected'">
       <UButton color="neutral" variant="link" class="p-0" trailing-icon="i-lucide-chevron-down" label="Already have a token?" />
       <template #content>
         <form class="space-y-3 pt-3" @submit.prevent="saveToken">
           <p class="text-sm text-muted">
-            <ULink to="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">Install Claude Code</ULink>, run <code>claude setup-token</code>, and paste the token.
+            <ULink to="https://code.claude.com/docs/en/setup" target="_blank" rel="noopener">Install Claude Code</ULink>, run <code>claude setup-token</code> (the token is long: copy all of it), and paste the token.
             <ULink to="https://code.claude.com/docs/en/authentication#generate-a-long-lived-token" target="_blank" rel="noopener">Docs</ULink>
           </p>
           <UInput v-model="token" class="w-full" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-oat01-…" aria-label="Claude token" />

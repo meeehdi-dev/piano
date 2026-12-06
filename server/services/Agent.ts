@@ -68,11 +68,11 @@ export interface AgentShape {
   ) => Effect.Effect<{ entries: ReadonlyArray<EntryRecord>; hasMore: boolean }, AgentError | NotFound | LeaseTimeout>
   /** First value = current window (`from` = entry id to start at, for reconnects), then one value per commit. */
   readonly watch: (conversationId: string, opts?: { from?: number }) => Stream.Stream<ChatView, AgentError | NotFound | LeaseTimeout>
-  /** One tiny completion with the given (unsaved) credentials. Never echoes the secret. */
+  /** One tiny completion with the given (unsaved) credentials. Never echoes the secret. Claude without `secret` = login mode (DATA_DIR/claude). */
   readonly validate: (input: {
     kind: AccessKind
     provider?: string
-    secret: string
+    secret?: string
     modelId: string
   }) => Effect.Effect<void, ValidationError>
   /** Models available for the saved access (empty without access). */
@@ -265,7 +265,7 @@ export class Agent extends Context.Service<Agent, AgentShape>()('piano/services/
                 return yield* new ValidationError({ reason: 'unavailable', message: 'Claude subscription support is not available' })
               }
               const creds: CredentialStore = {
-                read: async (p) => (kind === 'api_key' && p === provider ? { type: 'api_key', key: secret } : undefined),
+                read: async (p) => (kind === 'api_key' && p === provider && secret ? { type: 'api_key', key: secret } : undefined),
                 list: async () => (kind === 'api_key' && provider ? [{ providerId: provider, type: 'api_key' }] : []),
                 modify: async (_p, fn) => fn(undefined),
                 delete: async () => {},
@@ -281,6 +281,8 @@ export class Agent extends Context.Service<Agent, AgentShape>()('piano/services/
               })
               if (result.stopReason === 'error' || result.stopReason === 'aborted') {
                 const reason = classify(result.errorMessage ?? '')
+                // The provider's own error string (CLI/HTTP status text), never the credential. Truncated for the log.
+                console.error(`[piano] validate ${p} failed (${reason}): ${(result.errorMessage ?? 'no message').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 300)}`)
                 return yield* new ValidationError({
                   reason,
                   message: reason === 'unauthorized' ? 'The provider rejected the credentials' : reason === 'model_not_found' ? 'The provider does not know this model' : 'The request failed',

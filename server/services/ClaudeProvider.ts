@@ -1,4 +1,5 @@
 import { createClaudeCodeProvider } from '@piano/pi-claude-code'
+import { getClaudeStatus } from '@piano/pi-claude-code/cli'
 import type { MutableModels, Provider } from '@earendil-works/pi-ai'
 import { Context, Effect, Layer } from 'effect'
 import { accessSync, constants, mkdirSync } from 'node:fs'
@@ -25,6 +26,11 @@ export const claudeEnv = (token: string, base: Record<string, string | undefined
   return env
 }
 
+/** Env for login mode: no token, the CLI reads (and refreshes) the credentials in `configDir`. */
+export const claudeLoginEnv = (configDir: string): Record<string, string> => ({ CLAUDE_CONFIG_DIR: configDir, DISABLE_AUTOUPDATER: '1' })
+
+const STATUS_TTL_MS = 30_000
+
 export const onPath = (cmd: string, path = process.env.PATH ?? ''): boolean =>
   path.split(delimiter).some((dir) => {
     try { accessSync(join(dir, cmd), constants.X_OK); return true } catch { return false }
@@ -39,8 +45,10 @@ export const wrapClaudeProvider = (
   base: Provider,
   token: () => Promise<string | undefined>,
   configDir?: string,
+  status: (configDir: string) => Promise<boolean> = async (d) => (await getClaudeStatus({ ...process.env, CLAUDE_CONFIG_DIR: d })).subscription,
 ): Provider => {
   const apiKey = base.auth.apiKey!
+  let cached: { ok: boolean; at: number } | undefined
   return {
     ...base,
     refreshModels: undefined,
@@ -48,12 +56,17 @@ export const wrapClaudeProvider = (
       ...base.auth,
       apiKey: {
         ...apiKey,
-        // `claude auth status` only checks token presence, so skip spawning it.
-        check: async () => ((await token()) ? { type: 'api_key', source: 'Claude subscription token' } : undefined),
+        // Token mode: `claude auth status` only checks token presence, so skip spawning it. Login mode: ask the CLI (cached briefly).
+        check: async () => {
+          if (await token()) return { type: 'api_key', source: 'Claude subscription token' }
+          if (!configDir) return undefined
+          if (!cached || Date.now() - cached.at > STATUS_TTL_MS) cached = { ok: await status(configDir), at: Date.now() }
+          return cached.ok ? { type: 'api_key', source: 'Claude login' } : undefined
+        },
         resolve: async ({ signal }) => {
           signal.throwIfAborted()
           const t = await token()
-          if (!t) return undefined
+          if (!t) return configDir ? { auth: { apiKey: 'external-process' }, env: claudeLoginEnv(configDir), source: 'Claude login' } : undefined
           // Phase 2 risk (PLAN risk 6): the vendored request path still spreads the full process.env into the CLI child.
           // base {}: process.env is merged (and ANTHROPIC_API_KEY stripped) by the vendored request path.
           return { auth: { apiKey: 'external-process' }, env: claudeEnv(t, {}, configDir), source: 'Claude subscription token' }

@@ -9,6 +9,7 @@
   "types": "./dist/provider.d.ts",
   "exports": {
     ".": { "types": "./dist/provider.d.ts", "import": "./dist/provider.js" },
+    "./cli": { "types": "./dist/claude-cli.d.ts", "import": "./dist/claude-cli.js" },
     "./stream": { "types": "./dist/stream.d.ts", "import": "./dist/stream.js" },
     "./model-catalog": { "types": "./dist/model-catalog.d.ts", "import": "./dist/model-catalog.js" }
   },

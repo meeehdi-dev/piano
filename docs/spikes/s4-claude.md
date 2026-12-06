@@ -95,3 +95,13 @@ Copied: `src/`, `tests/`, `README.md`, `ARCHITECTURE.md`, `LICENSE`, plus `VENDO
 ## Remaining manual step (owner's real login)
 
 In a container (never on macOS): run the recipe with a real Pro/Max account → open the URL on the phone → approve → copy the `code#state` shown on the `platform.claude.com/oauth/code/callback` page → feed it → confirm that (1) the redirect is the code-display page (not localhost), (2) the success screen prints `sk-ant-oat01-…` and its exact format (record it as the real parser fixture), (3) `CLAUDE_CODE_OAUTH_TOKEN=<token>` + `createClaudeCodeProvider` completes a real turn and lists models (`fetchModels` vs the static list). If (1) fails, paste-a-token becomes primary (per PLAN S4 (c)).
+
+## Update: `claude auth login --claudeai` is primary (claude 2.1.336, Linux container)
+
+- **Why**: `setup-token` printed a ~100+ char token inside an Ink box under an 80-col pty. Under `script`, `COLUMNS` does **not** set the pty size (box was 79 wide); only `stty cols 500 rows 50;` before the command does. The token was most likely wrapped/cut, giving "Claude rejected the token" for a real Max account.
+- **`auth login --claudeai`** prints plain text, no Ink box: `Opening browser to sign in…`, `If the browser didn't open, visit:`, the `https://claude.ai/oauth/authorize?…` URL (OSC-8 wrapped), `Paste code here if prompted > `.
+- **Recipe**: `script -qefc 'stty cols 500 rows 50; exec claude auth login --claudeai' /dev/null` (`-e` returns the child's exit code). Feed `code#state`, wait ~300ms, then `\r` (same split write).
+- **Wrong code** (verified in a container, fake code): prints `Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used, …` and exits 1 → `code_rejected` (existing `wasn't accepted` pattern matches).
+- **Success** = exit 0, then `claude auth status` (JSON `{loggedIn, authMethod, subscriptionType}`) with the same `CLAUDE_CONFIG_DIR`; no `subscriptionType` → `no_plan`. The success output was not captured (needs a real login).
+- **Storage**: login into a staging dir, then swap it into `DATA_DIR/claude` (rename old to backup, rename new in, delete backup; restore on failure). Requests use `CLAUDE_CONFIG_DIR` (vendored `claudeEnvironment` also maps `PI_CLAUDE_CODE_CONFIG_DIR`); the CLI refreshes its own credentials. `claude-code` access with no stored secret = login mode; plan kept in `model_access.plan`.
+- **Fallback**: paste a `setup-token` token (token mode, `CLAUDE_CODE_OAUTH_TOKEN`).
