@@ -26,7 +26,9 @@ const isLocalHost = (h: string) => LOCAL_NAMES.has(h.replace(/:\d+$/, ''))
 
 /** Pure decision for every request. Defense in depth behind `tailscale serve` (see PLAN.md "Access check"). */
 export const checkAccess = (i: AccessInput): AccessResult => {
-  if (!isLoopback(i.remoteAddress)) return deny('Forbidden: not a loopback peer')
+  // Dev: Nitro runs behind Nuxt's in-process dev proxy, which gives no peer address; a real non-loopback one is still refused.
+  const devProxy = i.dev && i.remoteAddress === undefined
+  if (!devProxy && !isLoopback(i.remoteAddress)) return deny('Forbidden: not a loopback peer')
 
   const host = i.host?.trim().toLowerCase()
   const local = !!host && i.dev && isLocalHost(host)

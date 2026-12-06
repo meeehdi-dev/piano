@@ -14,6 +14,10 @@ describe('checkAccess', () => {
   it.each(['127.0.0.1', '::1', '::ffff:127.0.0.1'])('loopback %s', (a) => expect(ok({ remoteAddress: a })).toBe(true))
   it.each(['100.64.0.1', '192.168.1.5', '::ffff:10.0.0.1', undefined])('rejects peer %s', (a) =>
     expect(ok({ remoteAddress: a })).toBe(false))
+  it('dev: no peer address behind the nuxt dev proxy, local host only', () => {
+    expect(ok({ dev: true, remoteAddress: undefined, host: 'localhost:3000', login: undefined })).toBe(true)
+    expect(ok({ dev: true, remoteAddress: undefined, host: 'evil.com', login: undefined })).toBe(false)
+  })
 
   it('host must be allowed', () => {
     expect(ok({ host: 'evil.com' })).toBe(false)
