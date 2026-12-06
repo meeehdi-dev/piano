@@ -86,10 +86,16 @@ export const makeHerdr = (bin: string) => {
   }
 
   const call = async (args: ReadonlyArray<string>): Promise<any> => {
-    // No pre-flight: a missing binary / socket surfaces as HerdrOffline from `run`.
+    // No pre-flight for reads: a missing binary / socket surfaces as HerdrOffline from `run`.
     const r = await run(bin, args)
     if (r.result === undefined) throw new HerdrOffline({ message: 'unexpected herdr response' })
     return r.result
+  }
+
+  /** Mutating commands only: confirm the default session is running first, so a write never starts or hits another one. */
+  const write = async (args: ReadonlyArray<string>): Promise<any> => {
+    if (!(await online())) throw new HerdrOffline({ message: 'herdr is not running' })
+    return call(args)
   }
 
   const fx = <A>(f: () => Promise<A>) =>
@@ -140,7 +146,7 @@ export const makeHerdr = (bin: string) => {
         const list = ((await call(['workspace', 'list'])).workspaces ?? []) as WorkspaceRow[]
         const hit = list.find((w) => w.worktree?.repo_root === root && !w.worktree.is_linked_worktree)
         if (hit) return hit.workspace_id
-        const r = await call(['workspace', 'create', '--cwd', root, '--label', label, '--no-focus'])
+        const r = await write(['workspace', 'create', '--cwd', root, '--label', label, '--no-focus'])
         return r.workspace.workspace_id as string
       }),
 
@@ -166,7 +172,7 @@ export const makeHerdr = (bin: string) => {
         for (const v of [branch, base, label]) {
           if (!v.trim() || v.startsWith('-')) throw new BadRequest({ message: 'Invalid branch, base or label' })
         }
-        const r = await call(['worktree', 'create', '--cwd', resolve(repoPath), '--branch', branch, '--base', base, '--label', label, '--no-focus'])
+        const r = await write(['worktree', 'create', '--cwd', resolve(repoPath), '--branch', branch, '--base', base, '--label', label, '--no-focus'])
         // Response shape not verified (read-only rule): accept the plausible spots.
         const wt = r.worktree ?? r.workspace?.worktree
         const path = wt?.path ?? wt?.checkout_path
@@ -181,9 +187,9 @@ export const makeHerdr = (bin: string) => {
     openInTerminal: (workspaceId: string, cwd: string, label: string, sessionId: string) =>
       fx(async () => {
         if (!SAFE_ID.test(sessionId)) throw new BadRequest({ message: 'Invalid session id' })
-        const tab = await call(['tab', 'create', '--workspace', workspaceId, '--cwd', cwd, '--label', label, '--no-focus'])
+        const tab = await write(['tab', 'create', '--workspace', workspaceId, '--cwd', cwd, '--label', label, '--no-focus'])
         const paneId = tab.root_pane.pane_id as string
-        await call(['pane', 'run', paneId, `pi --session ${sessionId}`])
+        await write(['pane', 'run', paneId, `pi --session ${sessionId}`])
         return { tabId: tab.tab.tab_id as string, paneId }
       }),
 

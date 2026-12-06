@@ -74,8 +74,8 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
   <UDashboardGroup>
     <UDashboardSidebar collapsible class="bg-(--ui-bg-base)" :ui="{ body: 'gap-2 px-2', header: 'justify-center', content: 'bg-(--ui-bg-base)' }">
       <template #header="{ collapsed }">
-        <NuxtLink to="/" class="flex w-full items-center justify-center gap-2 text-lg font-semibold" aria-label="piano">
-          <UIcon name="i-lucide-piano" class="size-5 text-primary" aria-hidden="true" /><span v-if="!collapsed">piano</span>
+        <NuxtLink to="/" class="flex w-full items-center justify-center text-2xl font-bold text-primary" aria-label="piano">
+          <UIcon v-if="collapsed" name="i-lucide-piano" class="size-6" aria-hidden="true" /><span v-else>piano</span>
         </NuxtLink>
       </template>
       <template #default="{ collapsed }">
@@ -134,8 +134,6 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
           <UTooltip text="New chat" :content="{ side: 'right' }">
             <UButton to="/" icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New chat" />
           </UTooltip>
-          <UIcon name="i-lucide-folder" class="size-4 text-muted" aria-hidden="true" />
-          <span class="sr-only">Projects</span>
         </div>
       </template>
       <template #footer="{ collapsed }">

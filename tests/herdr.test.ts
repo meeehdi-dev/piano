@@ -56,6 +56,20 @@ describe('offline detection', () => {
     expect((await fail(h.ensureWorkspace('/r/repo', 'repo')))._tag).toBe('HerdrOffline')
     expect(calls().map((c) => c.args[0])).toEqual(['workspace'])
   })
+  it('writes pre-flight session list; reads do not', async () => {
+    const { h, calls } = setup({ 'workspace list': ok({ workspaces: [] }), 'workspace create': ok({ workspace: { workspace_id: 'w1' } }) })
+    await go(h.ensureWorkspace('/r/repo', 'repo'))
+    expect(calls().map((c) => c.args.slice(0, 2).join(' '))).toEqual(['workspace list', 'session list', 'workspace create'])
+  })
+  it('writes refuse when the default session is not running', async () => {
+    const { h, calls } = setup({
+      'session list': { out: { sessions: [{ default: true, running: false }] } },
+      'worktree create': ok({ worktree: { path: '/p' } }),
+    })
+    expect((await fail(h.createWorktree('/r/repo', 'b', 'main', 'b')))._tag).toBe('HerdrOffline')
+    expect((await fail(h.openInTerminal('w1', '/r', 'l', 'abc')))._tag).toBe('HerdrOffline')
+    expect(calls().map((c) => c.args[0])).toEqual(['session', 'session'])
+  })
   it('missing binary → offline', async () => {
     const h = makeHerdr('/nonexistent/herdr')
     expect(await go(h.status())).toBe('offline')

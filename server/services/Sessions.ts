@@ -47,7 +47,8 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
         const st = await stat(file)
         const hit = infos.get(file)
         if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return hit.info
-        const r = await refreshIndex(file) // full parse, not kept in the LRU
+        const r = await refreshIndex(file, cache.get(file)) // incremental when the LRU holds it, same as `load`
+        remember(file, r.index)
         const info = viewOf(r.index).info
         infos.set(file, { size: r.index.size, mtimeMs: r.index.mtimeMs, info })
         return info

@@ -6,6 +6,7 @@ const seenAt = new Map<string, number>() // chat id -> last markSeen time (clien
 
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
 export const useChats = () => {
+  const toast = useToast()
   const chats = useState<ChatSummary[]>('chats', () => [])
   const loaded = useState('chats-loaded', () => false)
   const refresh = async () => {
@@ -23,8 +24,10 @@ export const useChats = () => {
     }
   }
   const create = async (text?: string, model?: ChatModel | null, cwd?: string) => {
-    const { id } = await $fetch<{ id: string }>('/api/chats', { method: 'POST', body: { text, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}) } })
-    void refresh()
+    const { id } = await $fetch<{ id: string | null }>('/api/chats', { method: 'POST', body: { text, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}) } })
+    // null = an extension handled the message: no chat exists, stay on the page.
+    if (!id) toast.add({ title: 'Handled by an extension' })
+    else void refresh()
     return id
   }
   const remove = async (id: string) => {

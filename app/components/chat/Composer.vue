@@ -21,6 +21,7 @@ watch(text, async (t) => {
   if (t.includes('\n') || el.scrollHeight - pad > lh * 1.5) {
     expanded.value = true
     await nextTick()
+    // UTextarea listens to `input` to recompute its rows; this also re-emits modelValue (same value, harmless).
     el.dispatchEvent(new Event('input')) // UTextarea recomputes its rows for the new width
   }
 })
@@ -35,6 +36,7 @@ watch(text, async (t) => {
       :ui="expanded ? { body: 'w-full' } : { root: 'flex-row items-end', body: 'min-w-0 flex-1', footer: 'shrink-0' }"
       placeholder="Message piano…"
       enterkeyhint="send"
+      aria-label="Message"
       :maxrows="8"
       :disabled="disabled"
       @submit="emit('submit')"

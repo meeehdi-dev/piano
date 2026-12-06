@@ -49,7 +49,7 @@ const items = computed<DropdownMenuItem[][]>(() => {
       size="sm"
       trailing-icon="i-lucide-chevron-down"
       aria-label="Model and thinking level"
-      :ui="{ label: 'truncate max-w-32 sm:max-w-64' }"
+      :ui="{ label: 'truncate max-w-24 sm:max-w-64' }"
       :label="label"
     />
   </UDropdownMenu>

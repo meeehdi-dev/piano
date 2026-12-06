@@ -274,12 +274,14 @@ export const makeChats = (d: MakeChatsDeps) => {
         || (model.thinkingLevel !== undefined && model.thinkingLevel !== def.thinkingLevel))
       const r = yield* piEffect(() => pi.start({ cwd, text, ...(differs ? { model } : {}) }))
       const loc = { file: r.sessionFile, cwd }
-      if (r.disposition !== 'handled') pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
+      // Handled by an extension: no session file will appear, so there is no chat to open.
+      if (r.disposition === 'handled') return { id: null, disposition: 'handled' as const }
+      pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
       located.set(r.sessionId, loc)
       // Seen at creation, so the first reply shows as `done` until the chat is viewed.
       yield* db.run(UPSERT_SEEN, r.sessionId, Date.now())
       track(loc)
-      return { id: r.sessionId }
+      return { id: r.sessionId, disposition: r.disposition }
     })
 
   /**

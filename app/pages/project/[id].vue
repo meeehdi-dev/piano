@@ -82,6 +82,7 @@ const start = async () => {
   busy.value = true
   try {
     const chatId = await guard(() => create(t, model.value, cwd.value))
+    if (!chatId) { text.value = ''; busy.value = false; return }
     await navigateTo(`/chat/${chatId}`)
   } catch (e) { fail(e, 'Could not start the chat. Try again.'); busy.value = false }
 }
@@ -157,7 +158,7 @@ const menu = computed(() => [[
           <p v-if="!chats.length" class="text-sm text-muted">No chats in this project yet.</p>
           <ul>
             <li v-for="c in chats" :key="c.id">
-              <NuxtLink :to="`/chat/${c.id}`" class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-toned hover:bg-(--ui-bg-panel)">
+              <NuxtLink :to="`/chat/${c.id}`" class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-toned hover:bg-elevated">
                 <ChatStatusDot :status="c.status" /><span class="truncate">{{ c.title || 'New chat' }}</span>
               </NuxtLink>
             </li>
@@ -167,7 +168,7 @@ const menu = computed(() => [[
         <section aria-labelledby="repos" class="space-y-3">
           <h2 id="repos" class="text-sm font-medium text-muted">Repos</h2>
           <p v-if="!project.repos.length" class="text-sm text-muted">No repos yet.</p>
-          <article v-for="r in project.repos" :key="r.path" class="rounded-lg bg-(--ui-bg-panel) p-3">
+          <article v-for="r in project.repos" :key="r.path" class="rounded-lg bg-(--ui-bg-base) p-3">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <h3 class="truncate text-sm font-medium text-highlighted">{{ r.name }}</h3>

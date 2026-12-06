@@ -9,7 +9,7 @@ watch(() => props.dialog.requestId, () => { text.value = props.dialog.prefill ??
 </script>
 
 <template>
-  <section class="space-y-3 rounded-lg bg-(--ui-bg-panel) p-3 [--ui-bg-field:var(--ui-bg-base)]" role="group" :aria-label="dialog.title">
+  <section class="space-y-3 rounded-lg bg-(--ui-bg-base) p-3 [--ui-bg-field:var(--ui-bg-panel)]" role="group" :aria-label="dialog.title">
     <div>
       <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
       <p v-if="dialog.message" class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>

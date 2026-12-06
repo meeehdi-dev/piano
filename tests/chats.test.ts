@@ -295,8 +295,9 @@ describe('Chats: delete + open in terminal', () => {
 
   it('pending placeholder: not added when handled; expires after 3 min without a file', async () => {
     const r = rig({ spyPi: (pi) => ({ ...pi, start: async (a: any) => ({ ...(await pi.start(a)), disposition: 'handled' }) }) as PiApi })
-    const { id } = await Effect.runPromise(r.chats.create({ text: 'cmd' }))
-    expect((await fail(r.chats.get(id)))._tag).toBe('NotFound')
+    const made0 = await Effect.runPromise(r.chats.create({ text: 'cmd' }))
+    expect(made0).toEqual({ id: null, disposition: 'handled' })
+    expect(await Effect.runPromise(r.chats.list())).toHaveLength(0)
     await r.close()
     const r2 = rig()
     const made = await Effect.runPromise(r2.chats.create({ text: 'hello' }))

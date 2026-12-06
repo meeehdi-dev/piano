@@ -78,6 +78,8 @@ interface Proc {
   timer?: NodeJS.Timeout
   dialogTimer?: NodeJS.Timeout
   closing: boolean
+  /** `agent_start` events seen since the last prompt was sent. */
+  agentStarts: number
 }
 
 export const makePi = (o: MakePiOptions) => {
@@ -119,7 +121,7 @@ export const makePi = (o: MakePiOptions) => {
   const onEvent = (p: Proc, r: RpcRecord) => {
     const live = p.live
     switch (r.type) {
-      case 'agent_start': live.status = 'running'; delete live.error; break
+      case 'agent_start': p.agentStarts++; live.status = 'running'; delete live.error; break
       case 'message_start':
         if (r.message?.role === 'assistant') { live.text = ''; delete live.thinking; live.tools = [] }
         break
@@ -203,7 +205,7 @@ export const makePi = (o: MakePiOptions) => {
 
   const startChild = async (args: string[], cwd: string, key?: string): Promise<Proc> => {
     const child = spawn(o.piBin, args, { cwd, env: childEnv(o.env ?? process.env), stdio: ['pipe', 'pipe', 'pipe'] })
-    const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, closing: false }
+    const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, closing: false, agentStarts: 0 }
     p.client.on((r) => onEvent(p, r))
     void p.client.exited.then(() => onExit(p))
     try {
@@ -238,6 +240,7 @@ export const makePi = (o: MakePiOptions) => {
   const prompt = async (p: Proc, message: string): Promise<Disposition> => {
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
+    p.agentStarts = 0
     // Mark running before the (slow) first response, so a second quick send is steered, not rejected.
     if (!running) { delete p.live.error; p.live.status = 'running'; pushLive(p) }
     try {
@@ -245,7 +248,7 @@ export const makePi = (o: MakePiOptions) => {
         type: 'prompt', message, ...(running ? { streamingBehavior: 'steer' } : {}),
       })
       const disposition = d?.disposition ?? (running ? 'queued' : 'started')
-      if (!running && disposition !== 'started') { p.live.status = 'idle'; pushLive(p) } // handled without a run
+      if (!running && disposition !== 'started' && !p.agentStarts) { p.live.status = 'idle'; pushLive(p) } // handled without a run (an agent_start meant a run began)
       if (disposition !== 'started') touch(p)
       return disposition
     } catch (e) {

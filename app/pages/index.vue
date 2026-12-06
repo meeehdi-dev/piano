@@ -21,7 +21,9 @@ const start = async (t = text.value) => {
   busy.value = true
   error.value = ''
   try {
-    await navigateTo(`/chat/${await guard(() => create(t, model.value))}`)
+    const chatId = await guard(() => create(t, model.value))
+    if (!chatId) { text.value = ''; busy.value = false; return }
+    await navigateTo(`/chat/${chatId}`)
   } catch (e) {
     const m = apiError(e, 'Could not start the chat. Try again.')
     error.value = m.code === 'cancelled' ? '' : m.message

@@ -9,7 +9,7 @@ type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-exp
 type ToolPart = Extract<ChatPart, { type: 'tool' }>
 
 export interface SessionEntry extends Json { type: string; id: string; parentId: string | null; timestamp: string }
-export interface SessionHeader { id: string; cwd: string; timestamp: string }
+export interface SessionHeader { id: string; cwd: string; timestamp: string; /** The whole first line, to detect a rewrite. */ raw: string }
 
 /** Parsed file state. Treat as immutable; `refreshIndex` returns a new one. */
 export interface SessionIndex {
@@ -69,7 +69,7 @@ export const appendChunk = (index: SessionIndex, buf: Buffer): SessionIndex => {
     if (!o || typeof o !== 'object' || typeof o.type !== 'string') continue
     if (o.type === 'session') {
       if (!header && entries.length === 0 && typeof o.id === 'string' && typeof o.cwd === 'string') {
-        header = { id: o.id, cwd: o.cwd, timestamp: String(o.timestamp ?? '') }
+        header = { id: o.id, cwd: o.cwd, timestamp: String(o.timestamp ?? ''), raw: line }
       }
     } else if (typeof o.id === 'string') entries.push(o as SessionEntry)
   }
@@ -93,10 +93,7 @@ const sameHead = async (fh: Awaited<ReturnType<typeof open>>, prev: SessionIndex
   if (last[0] !== 0x0a) return false
   if (!prev.header) return true
   if (nl < 0) return false
-  try {
-    const h = JSON.parse(b.subarray(0, nl).toString('utf8'))
-    return h?.type === 'session' && h.id === prev.header.id && h.cwd === prev.header.cwd && String(h.timestamp ?? '') === prev.header.timestamp
-  } catch { return false }
+  return b.subarray(0, nl).toString('utf8') === prev.header.raw
 }
 
 /** Cheap by (size, mtime). Growth → parse appended bytes only; shrink or same-size rewrite → full reparse. */
