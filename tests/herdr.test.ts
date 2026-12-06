@@ -172,10 +172,12 @@ describe('agents', () => {
 })
 
 describe('openInTerminal', () => {
-  it('tab create → pane run pi --session, never focusing', async () => {
+  it('tab create → pane run pi --session → focus workspace + tab (pane run / focus print nothing)', async () => {
     const { h, calls } = setup({
       'tab create': ok({ type: 'tab_created', tab: { tab_id: 'w3Y:t9' }, root_pane: { pane_id: 'w3Y:p9' } }),
-      'pane run': ok({ type: 'ok' }),
+      'pane run': {}, // real herdr 0.9.5: exit 0, empty stdout
+      'workspace focus': {},
+      'tab focus': {},
     })
     const r = await go(h.openInTerminal('w3Y', '/r/repo', 'My chat', '01a24abe-4c4f'))
     expect(r).toEqual({ tabId: 'w3Y:t9', paneId: 'w3Y:p9' })
@@ -183,6 +185,8 @@ describe('openInTerminal', () => {
     expect(a).toEqual([
       ['tab', 'create', '--workspace', 'w3Y', '--cwd', '/r/repo', '--label', 'My chat', '--no-focus'],
       ['pane', 'run', 'w3Y:p9', 'pi --session 01a24abe-4c4f'],
+      ['workspace', 'focus', 'w3Y'],
+      ['tab', 'focus', 'w3Y:t9'],
     ])
     clean(calls())
   })

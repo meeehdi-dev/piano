@@ -272,12 +272,14 @@ describe('Chats: delete + open in terminal', () => {
     expect((await fail(r.chats.get(ID)))._tag).toBe('NotFound')
   })
 
-  it('open-in-terminal: workspace + tab + pane run with --no-focus; 409 while piano holds a process', async () => {
+  it('open-in-terminal: workspace + tab (--no-focus) + pane run, then focus; 409 while piano holds a process', async () => {
     const r = rig({ herdr: {
       'workspace list': { out: { result: { workspaces: [] } } },
       'workspace create': { out: { result: { workspace: { workspace_id: 'w9' } } } },
       'tab create': { out: { result: { tab: { tab_id: 'w9:t1' }, root_pane: { pane_id: 'w9:p1' } } } },
-      'pane run': { out: { result: {} } },
+      'pane run': {},
+      'workspace focus': {},
+      'tab focus': {},
     } })
     r.chatFile(ID, BASIC)
     await Effect.runPromise(r.chats.send(ID, body('hold')))
@@ -289,6 +291,7 @@ describe('Chats: delete + open in terminal', () => {
     const calls = r.hCalls()
     expect(calls).toContainEqual(['pane', 'run', 'w9:p1', `pi --session ${ID}`])
     expect(calls.find((c) => c[0] === 'tab')).toContain('--no-focus')
+    expect(calls.slice(-2)).toEqual([['workspace', 'focus', 'w9'], ['tab', 'focus', 'w9:t1']])
     for (const c of calls) for (const f of ['--session', 'close', 'remove']) expect(c).not.toContain(f)
     await until(() => !r.pi.has(readdirFile(r))) // idle process was released first
   })

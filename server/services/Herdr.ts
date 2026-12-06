@@ -69,6 +69,8 @@ const run = (bin: string, args: ReadonlyArray<string>): Promise<{ result?: any }
         }
         return fail(new HerdrOffline({ message: e.killed ? 'herdr timed out' : `herdr not runnable (${e.code ?? 'error'})` }))
       }
+      // `pane run` acknowledges with exit 0 and no output.
+      if (!stdout.trim()) return ok({})
       try { ok(JSON.parse(stdout)) } catch { fail(new HerdrOffline({ message: 'herdr output is not JSON' })) }
     })
   })
@@ -97,6 +99,9 @@ export const makeHerdr = (bin: string) => {
     if (!(await online())) throw new HerdrOffline({ message: 'herdr is not running' })
     return call(args)
   }
+
+  /** Commands with no result body (`pane run`, `* focus`): exit 0 is the acknowledgement. */
+  const act = async (args: ReadonlyArray<string>): Promise<void> => { await run(bin, args) }
 
   const fx = <A>(f: () => Promise<A>) =>
     Effect.tryPromise({
@@ -189,8 +194,12 @@ export const makeHerdr = (bin: string) => {
         if (!SAFE_ID.test(sessionId)) throw new BadRequest({ message: 'Invalid session id' })
         const tab = await write(['tab', 'create', '--workspace', workspaceId, '--cwd', cwd, '--label', label, '--no-focus'])
         const paneId = tab.root_pane.pane_id as string
-        await write(['pane', 'run', paneId, `pi --session ${sessionId}`])
-        return { tabId: tab.tab.tab_id as string, paneId }
+        const tabId = tab.tab.tab_id as string
+        await act(['pane', 'run', paneId, `pi --session ${sessionId}`])
+        // The owner asked for it: switch herdr to the new tab so they can keep going there.
+        await act(['workspace', 'focus', workspaceId])
+        await act(['tab', 'focus', tabId])
+        return { tabId, paneId }
       }),
 
     /** Calls `cb` right away with the last snapshot, then every 3 s while subscribed. Returns unsubscribe. */
