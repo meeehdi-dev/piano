@@ -68,3 +68,124 @@ describe('Chats', () => {
     await rt.dispose()
   })
 })
+
+const setup = (faux: ReturnType<typeof fauxProvider>) =>
+  Effect.gen(function*() {
+    yield* (yield* ModelAccess).set({ userId: 'u1', kind: 'api_key', provider: faux.provider.id, modelId: faux.models[0].id, secret: 'k' })
+  })
+const convOf = (id: string) => Effect.gen(function*() { return (yield* (yield* Db).get<{ conversation_id: string }>('SELECT conversation_id FROM chat WHERE id = ?', id))!.conversation_id })
+const poll = <A>(f: Effect.Effect<A>, ok: (a: A) => boolean) =>
+  Effect.gen(function*() {
+    for (let i = 0; i < 100; i++) { const a = yield* f; if (ok(a)) return a; yield* Effect.sleep('50 millis') }
+    return yield* f
+  })
+const status = (id: string) => Chats.list('u1').pipe(Effect.map((l) => l.find((c) => c.id === id)!.status))
+const titleOf = (id: string) => Chats.get('u1', id).pipe(Effect.map((c) => c.title))
+
+describe('Chats run tracking + title', () => {
+  it('send → running → done → seen → idle; AI title once; never overwrites manual', async () => {
+    const faux = fauxProvider()
+    faux.setResponses([fauxAssistantMessage('One'), fauxAssistantMessage('"Greeting talk."'), fauxAssistantMessage('Two')])
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const { id } = yield* Chats.create('u1', 'Hello world')
+      expect(yield* poll(status(id), (s) => s === 'done')).toBe('done')
+      expect(yield* poll(titleOf(id), (t) => t !== 'Hello world')).toBe('Greeting talk')
+      yield* Chats.seen('u1', id)
+      expect(yield* status(id)).toBe('idle')
+      expect((yield* Chats.seen('u2', id).pipe(Effect.flip))._tag).toBe('NotFound')
+      // title_auto = 0 now: the second run leaves the title alone and uses no more responses
+      yield* Chats.send('u1', id, 'again', RID)
+      yield* poll(status(id), (s) => s === 'done')
+      expect(yield* titleOf(id)).toBe('Greeting talk')
+      expect(faux.getPendingResponseCount()).toBe(0)
+    }))
+    await rt.dispose()
+  })
+
+  it('a failed title call keeps the fallback title and retries after the next run', async () => {
+    const faux = fauxProvider()
+    faux.setResponses([fauxAssistantMessage('One'), fauxAssistantMessage('""'), fauxAssistantMessage('Two'), fauxAssistantMessage('Second try')])
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const { id } = yield* Chats.create('u1', 'Hello world')
+      yield* poll(status(id), (s) => s === 'done')
+      yield* Effect.sleep('300 millis')
+      expect(yield* titleOf(id)).toBe('Hello world')
+      expect((yield* (yield* Db).get<{ title_auto: number }>('SELECT title_auto FROM chat WHERE id = ?', id))!.title_auto).toBe(1)
+      yield* Chats.send('u1', id, 'again', RID)
+      expect(yield* poll(titleOf(id), (t) => t !== 'Hello world')).toBe('Second try')
+    }))
+    await rt.dispose()
+  })
+
+  it('list restarts tracking for a chat still marked running', async () => {
+    const faux = fauxProvider()
+    faux.setResponses([fauxAssistantMessage('One'), fauxAssistantMessage('T')])
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const { id } = yield* Chats.create('u1')
+      const conv = yield* convOf(id)
+      yield* (yield* Agent).submit(conv, 'hi', RID)
+      yield* (yield* Db).run('UPDATE chat SET run_started_at = ? WHERE id = ?', Date.now(), id)
+      expect(yield* status(id)).toBe('running')
+      expect(yield* poll(status(id), (s) => s === 'done')).toBe('done')
+    }))
+    await rt.dispose()
+  })
+})
+
+describe('Chats models', () => {
+  const faux2 = () => fauxProvider({ models: [{ id: 'm-a' }, { id: 'm-b', reasoning: true }] })
+
+  it('create with/without model; setModel validates and applies to the next turn; 404', async () => {
+    const faux = faux2()
+    const seen: string[] = []
+    const reply = (t: string) => (_c: unknown, _o: unknown, _s: unknown, m: { id: string }) => { seen.push(m.id); return fauxAssistantMessage(t) }
+    faux.setResponses([reply('A1'), fauxAssistantMessage('Title'), reply('B1'), reply('B2')])
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const p = faux.provider.id
+      expect((yield* Chats.create('u1', undefined, { provider: p, modelId: 'nope' }).pipe(Effect.flip))._tag).toBe('BadRequest')
+      expect((yield* Chats.create('u1', undefined, { provider: p, modelId: 'm-a', thinkingLevel: 'high' }).pipe(Effect.flip))._tag).toBe('BadRequest')
+
+      const { id: def } = yield* Chats.create('u1')
+      expect((yield* Chats.get('u1', def)).model).toEqual({ provider: p, modelId: 'm-a' })
+
+      const { id } = yield* Chats.create('u1', 'hi', { provider: p, modelId: 'm-b', thinkingLevel: 'low' })
+      expect((yield* Chats.get('u1', id)).model).toEqual({ provider: p, modelId: 'm-b', thinkingLevel: 'low' })
+      expect((yield* (yield* Agent).agentOf(yield* convOf(id))).thinkingLevel).toBe('low')
+      yield* poll(status(id), (s) => s === 'done')
+      yield* poll(titleOf(id), (t) => t !== 'hi')
+      expect(seen[0]).toBe('m-b')
+
+      expect((yield* Chats.setModel('u1', id, { provider: p, modelId: 'zzz' }).pipe(Effect.flip))._tag).toBe('BadRequest')
+      expect((yield* Chats.setModel('u1', id, { provider: p, modelId: 'm-a', thinkingLevel: 'high' }).pipe(Effect.flip))._tag).toBe('BadRequest')
+      expect((yield* Chats.setModel('u2', id, { provider: p, modelId: 'm-a' }).pipe(Effect.flip))._tag).toBe('NotFound')
+      expect(yield* Chats.setModel('u1', id, { provider: p, modelId: 'm-a' })).toEqual({ provider: p, modelId: 'm-a' })
+      expect((yield* Chats.get('u1', id)).model).toEqual({ provider: p, modelId: 'm-a' })
+
+      yield* Chats.send('u1', id, 'next', RID)
+      yield* (yield* Agent).waitIdle(yield* convOf(id))
+      expect(seen[1]).toBe('m-a')
+    }))
+    await rt.dispose()
+  })
+
+  it('backfills NULL model columns from the durable agent', async () => {
+    const faux = faux2()
+    const rt = makeRuntime(faux)
+    await rt.runPromise(Effect.gen(function*() {
+      yield* setup(faux)
+      const { id } = yield* Chats.create('u1', undefined, { provider: faux.provider.id, modelId: 'm-b', thinkingLevel: 'medium' })
+      yield* (yield* Db).run('UPDATE chat SET model_provider = NULL, model_id = NULL, thinking_level = NULL WHERE id = ?', id)
+      expect((yield* Chats.get('u1', id)).model).toEqual({ provider: faux.provider.id, modelId: 'm-b', thinkingLevel: 'medium' })
+      expect(yield* (yield* Db).get('SELECT model_id, thinking_level FROM chat WHERE id = ?', id)).toMatchObject({ model_id: 'm-b', thinking_level: 'medium' })
+    }))
+    await rt.dispose()
+  })
+})

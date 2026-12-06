@@ -1,6 +1,6 @@
 import type { EntryRecord } from '@earendil-works/pi-durable'
 import { describe, expect, it } from 'vitest'
-import { deriveTitle, makeUpdater, toLive, toMessage, toMessages, validateMessage } from '../server/utils/entries'
+import { chatStatus, cleanTitle, parseChatModel, deriveTitle, makeUpdater, toLive, toMessage, toMessages, validateMessage } from '../server/utils/entries'
 
 const e = (id: number, kind: string, model?: unknown[]) => ({ id, conversationId: 1, kind, model }) as unknown as EntryRecord
 const user = (id: number, text: string) => e(id, 'pi.user', [{ role: 'user', content: text, timestamp: 5 }])
@@ -67,5 +67,30 @@ describe('since dedupe', () => {
     expect(r.reset).toBe(true)
     expect(makeUpdater(2)({ entries: [user(3, 'x')], before: 2 }).reset).toBeUndefined()
     expect(makeUpdater()({ entries: [user(3, 'x')], before: 2 }).reset).toBeUndefined()
+  })
+})
+
+describe('chatStatus / cleanTitle / parseChatModel', () => {
+  it('chatStatus', () => {
+    expect(chatStatus({})).toBe('idle')
+    expect(chatStatus({ run_started_at: 5 })).toBe('running')
+    expect(chatStatus({ run_started_at: 5, run_ended_at: 4 })).toBe('running')
+    expect(chatStatus({ run_started_at: 5, run_ended_at: 6 })).toBe('done')
+    expect(chatStatus({ run_started_at: 5, run_ended_at: 6, seen_at: 6 })).toBe('idle')
+    expect(chatStatus({ run_started_at: 7, run_ended_at: 6, seen_at: 9 })).toBe('running')
+  })
+  it('cleanTitle', () => {
+    expect(cleanTitle('"Planning a trip."')).toBe('Planning a trip')
+    expect(cleanTitle('Title: Fix  the\n build')).toBe('Fix the build')
+    expect(cleanTitle("'Title: \"Nested\"'")).toBe('Nested')
+    expect(cleanTitle('one two three four five six seven eight')).toBe('one two three four five six')
+    expect(cleanTitle('x'.repeat(100)).length).toBe(60)
+    expect(cleanTitle(' "..." ')).toBe('')
+    expect(cleanTitle('')).toBe('')
+  })
+  it('parseChatModel', () => {
+    expect(parseChatModel({ provider: 'a', modelId: 'b', thinkingLevel: 'low' })).toEqual({ provider: 'a', modelId: 'b', thinkingLevel: 'low' })
+    expect(parseChatModel({ provider: 'a', modelId: 'b' })).toEqual({ provider: 'a', modelId: 'b' })
+    for (const bad of [null, 'x', {}, { provider: 'a' }, { provider: 'a', modelId: 'b', thinkingLevel: 3 }]) expect(typeof parseChatModel(bad)).toBe('string')
   })
 })

@@ -38,6 +38,13 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   )`,
   // Detected Claude plan (login mode). Not idempotent in SQL: migrate() ignores "duplicate column".
   `ALTER TABLE model_access ADD COLUMN plan TEXT`,
+  `ALTER TABLE chat ADD COLUMN title_auto INTEGER NOT NULL DEFAULT 1`,
+  `ALTER TABLE chat ADD COLUMN run_started_at INTEGER`,
+  `ALTER TABLE chat ADD COLUMN run_ended_at INTEGER`,
+  `ALTER TABLE chat ADD COLUMN seen_at INTEGER`,
+  `ALTER TABLE chat ADD COLUMN model_provider TEXT`,
+  `ALTER TABLE chat ADD COLUMN model_id TEXT`,
+  `ALTER TABLE chat ADD COLUMN thinking_level TEXT`,
 ]
 
 export const openDb = (dataDir: string): DatabaseSync => {

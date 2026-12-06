@@ -9,7 +9,8 @@ import { Agent } from '../server/services/Agent'
 import { ClaudeProvider } from '../server/services/ClaudeProvider'
 import { AppConfig, loadConfigFrom } from '../server/services/Config'
 import { Crypto } from '../server/services/Crypto'
-import { Db } from '../server/services/Db'
+import { Db, makeDb, migrate } from '../server/services/Db'
+import { DatabaseSync } from 'node:sqlite'
 import { ModelAccess } from '../server/services/ModelAccess'
 
 let dir = ''
@@ -100,5 +101,16 @@ describe('agent', () => {
     const row = await rt.runPromise(Db.use((db) => db.get('SELECT * FROM agent_lease WHERE id = 1')))
     expect(row).toBeUndefined()
     await rt.dispose()
+  })
+})
+
+describe('migrate', () => {
+  it('is safe to run twice and adds the chat columns', () => {
+    const db = new DatabaseSync(':memory:')
+    migrate(db)
+    migrate(db)
+    const cols = (db.prepare('PRAGMA table_info(chat)').all() as Array<{ name: string }>).map((c) => c.name)
+    expect(cols).toEqual(expect.arrayContaining(['title_auto', 'run_started_at', 'run_ended_at', 'seen_at', 'model_provider', 'model_id', 'thinking_level']))
+    expect(makeDb(db).raw).toBe(db)
   })
 })

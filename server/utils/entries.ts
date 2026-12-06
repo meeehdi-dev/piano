@@ -1,5 +1,5 @@
 import type { EntryRecord, JsonObject } from '@earendil-works/pi-durable'
-import type { ChatLive, ChatMessage, ChatPart, ChatUpdate } from '../../shared/types/chat'
+import type { ChatLive, ChatModel, ChatStatus, ChatMessage, ChatPart, ChatUpdate } from '../../shared/types/chat'
 
 export const DEFAULT_TITLE = 'New chat'
 export const MAX_TEXT = 100_000
@@ -9,6 +9,27 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 export const deriveTitle = (text?: string): string => {
   const t = (text ?? '').replace(/\s+/g, ' ').trim()
   return t ? Array.from(t).slice(0, 60).join('') : DEFAULT_TITLE
+}
+
+/** Nullable timestamps from the chat row. running > done > idle. */
+export const chatStatus = (r: { run_started_at?: number | null; run_ended_at?: number | null; seen_at?: number | null }): ChatStatus => {
+  const ended = r.run_ended_at ?? 0
+  return (r.run_started_at ?? 0) > ended ? 'running' : ended > (r.seen_at ?? 0) ? 'done' : 'idle'
+}
+
+/** Model output → chat title: no quotes/punctuation/`Title:` prefix, ≤6 words, ≤60 chars. '' = unusable. */
+export const cleanTitle = (raw: string): string => {
+  const edge = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu
+  const t = raw.replace(/\s+/g, ' ').trim().replace(edge, '').replace(/^title\s*:/i, '').replace(edge, '')
+  return Array.from(t.split(' ').slice(0, 6).join(' ')).slice(0, 60).join('').replace(edge, '')
+}
+
+/** Request body → ChatModel, or an error message. */
+export const parseChatModel = (v: unknown): ChatModel | string => {
+  const m = v as { provider?: unknown; modelId?: unknown; thinkingLevel?: unknown } | null
+  if (!m || typeof m !== 'object' || typeof m.provider !== 'string' || !m.provider || typeof m.modelId !== 'string' || !m.modelId) return 'model needs provider and modelId'
+  if (m.thinkingLevel !== undefined && (typeof m.thinkingLevel !== 'string' || !m.thinkingLevel)) return 'thinkingLevel must be a string'
+  return { provider: m.provider, modelId: m.modelId, ...(m.thinkingLevel ? { thinkingLevel: m.thinkingLevel as string } : {}) }
 }
 
 /** Returns an error message, or undefined when valid. */

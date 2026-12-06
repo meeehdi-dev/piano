@@ -23,6 +23,7 @@ import { ClaudeProvider } from './ClaudeProvider'
 import { acquireLease, DEFAULT_LEASE, type LeaseOptions, LeaseTimeout } from './Lease'
 import { ModelAccess, type AccessKind } from './ModelAccess'
 import { NotFound } from './Errors'
+import { cleanTitle, toMessages } from '../utils/entries'
 
 /** Message is safe for logs/clients: never contains secrets. */
 export class AgentError extends Schema.TaggedError<AgentError>()('AgentError', { message: Schema.String }) {}
@@ -75,6 +76,12 @@ export interface AgentShape {
     secret?: string
     modelId: string
   }) => Effect.Effect<void, ValidationError>
+  /** One commit to pi.agent; applies from the next request. `thinkingLevel: null` = the model's default. */
+  readonly configure: (conversationId: string, change: { model: ModelRef; thinkingLevel?: ModelThinkingLevel | null }) => Effect.Effect<void, AgentError | NotFound | LeaseTimeout>
+  /** The conversation's resolved model and level. */
+  readonly agentOf: (conversationId: string) => Effect.Effect<{ model?: ModelRef; thinkingLevel: ModelThinkingLevel }, AgentError | NotFound | LeaseTimeout>
+  /** Short title from the first user message and first reply, via a cheap model outside the conversation. `model` = fallback. */
+  readonly title: (conversationId: string, model: ModelRef) => Effect.Effect<string, AgentError | NotFound | LeaseTimeout>
   /** Models available for the saved access (empty without access). */
   readonly listModels: () => Effect.Effect<ReadonlyArray<ModelSummary>, AgentError>
 }
@@ -101,6 +108,15 @@ const summary = (m: Model<any>): ModelSummary => ({
   reasoning: m.reasoning,
   thinkingLevels: getSupportedThinkingLevels(m),
 })
+
+/** Cheapest model per provider, used for auto-titles. */
+const TITLE_MODELS: Record<string, string> = {
+  'claude-code': 'claude-haiku-4-5-20251001',
+  anthropic: 'claude-haiku-5-5',
+  openai: 'gpt-5-nano',
+  openrouter: 'anthropic/claude-haiku-4.5',
+}
+const TITLE_TIMEOUT_MS = 30_000
 
 const classify = (msg: string): ValidationFailure =>
   /401|403|unauthor|invalid.*(key|token|credential)|authentication|permission/i.test(msg)
@@ -258,6 +274,60 @@ export class Agent extends Context.Service<Agent, AgentShape>()('piano/services/
                 )
               }),
             ),
+
+          configure: (id, { model, thinkingLevel }) =>
+            conversation(id).pipe(
+              Effect.flatMap((c) =>
+                Effect.tryPromise({
+                  try: () => c.configure({ model: { provider: model.provider, modelId: model.modelId }, ...(thinkingLevel !== undefined ? { thinkingLevel } : {}) }, BACKGROUND_CONTEXT),
+                  catch: toAgentError,
+                })
+              ),
+            ),
+
+          agentOf: (id) =>
+            conversation(id).pipe(
+              Effect.flatMap((c) => Effect.tryPromise({ try: () => c.agent(BACKGROUND_CONTEXT), catch: toAgentError })),
+              Effect.map((a) => ({ ...(a.model ? { model: { provider: a.model.provider, modelId: a.model.modelId } } : {}), thinkingLevel: a.thinkingLevel })),
+            ),
+
+          title: (id, fallback) =>
+            Effect.gen(function*() {
+              const c = yield* conversation(id)
+              const page = yield* Effect.tryPromise({ try: () => c.entries({ order: 'ascending' }, 20, undefined, BACKGROUND_CONTEXT), catch: toAgentError })
+              const msgs = toMessages(page.items)
+              const text = (role: string) =>
+                msgs.find((m) => m.role === role && m.parts.some((p) => p.type === 'text'))?.parts.filter((p) => p.type === 'text').map((p) => p.text).join('') ?? ''
+              const user = text('user')
+              const reply = text('assistant')
+              if (!user || !reply) return yield* new AgentError({ message: 'No exchange to title yet' })
+              const models = yield* buildModels(access.credentialStore, claudeToken)
+              const cheap = TITLE_MODELS[fallback.provider]
+              const m = (cheap ? models.getModel(fallback.provider, cheap) : undefined) ?? models.getModel(fallback.provider, fallback.modelId)
+              if (!m) return yield* new AgentError({ message: 'Title model unavailable' })
+              const lowest = getSupportedThinkingLevels(m)[0]
+              const result = yield* Effect.tryPromise({
+                try: () =>
+                  models.completeSimple(
+                    m,
+                    {
+                      systemPrompt: 'Write a title of at most 6 words for this conversation. Reply with the title only.',
+                      messages: [{ role: 'user', content: `User: ${user.slice(0, 2000)}\n\nAssistant: ${reply.slice(0, 2000)}`, timestamp: Date.now() }],
+                    },
+                    {
+                      maxTokens: 200,
+                      signal: AbortSignal.timeout(TITLE_TIMEOUT_MS),
+                      ...(m.reasoning && lowest && lowest !== 'off' ? { reasoning: lowest } : {}),
+                    },
+                  ),
+                catch: toAgentError,
+              })
+              if (result.stopReason === 'error' || result.stopReason === 'aborted') {
+                return yield* new AgentError({ message: (result.errorMessage ?? 'title request failed').replace(/sk-ant-[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 300) })
+              }
+              const title = cleanTitle(result.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''))
+              return title || (yield* new AgentError({ message: 'Empty title' }))
+            }),
 
           validate: ({ kind, provider, secret, modelId }) =>
             Effect.gen(function*() {
