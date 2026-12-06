@@ -1,0 +1,158 @@
+import { spawn } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { makePi } from '../server/services/Pi'
+import { LineSplitter, RpcClient } from '../server/utils/rpc'
+import { thinkingLevels } from '../server/utils/thinking'
+
+const FAKE = join(__dirname, 'fixtures/fake-pi.mjs')
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const until = async (f: () => boolean, ms = 3000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timeout'); await sleep(10) } }
+
+const rig = (extra: Record<string, unknown> = {}, flag?: '--approve' | '--no-approve') => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-rpc-')))
+  const logFile = join(dir, 'log.jsonl')
+  const cwd = join(dir, 'cwd'); mkdirSync(cwd)
+  const pi = makePi({
+    piBin: FAKE, agentDir: dir, idleMs: 150,
+    env: { ...process.env, FAKE_PI_LOG: logFile, FAKE_PI_DIR: dir, HERDR_ENV: '1', HERDR_PANE_ID: 'x', OSC7577_TOKEN: 'secret' },
+    trust: { check: async (c) => ({ required: false, cwd: c }), approveFlag: () => flag },
+    ...extra,
+  })
+  const log = () => readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  return { dir, cwd, pi, log }
+}
+
+describe('thinkingLevels', () => {
+  it('table', () => {
+    expect(thinkingLevels({ reasoning: false })).toEqual(['off'])
+    expect(thinkingLevels({ reasoning: true })).toEqual(['off', 'minimal', 'low', 'medium', 'high'])
+    expect(thinkingLevels({ reasoning: true, thinkingLevelMap: { minimal: null, xhigh: 'xhigh', max: null } })).toEqual(['off', 'low', 'medium', 'high', 'xhigh'])
+    expect(thinkingLevels({ reasoning: true, thinkingLevelMap: { max: 'max', xhigh: 'xhigh' } }).slice(-2)).toEqual(['xhigh', 'max'])
+  })
+})
+
+describe('LineSplitter', () => {
+  it('splits on LF only, handles CRLF and chunk boundaries', () => {
+    const s = new LineSplitter()
+    expect(s.push(Buffer.from('{"a":"x\u2028y"}\r\n{"b"'))).toEqual(['{"a":"x\u2028y"}'])
+    expect(s.push(Buffer.from(':1}\n'))).toEqual(['{"b":1}'])
+  })
+  it('does not break a multi-byte char across chunks', () => {
+    const s = new LineSplitter()
+    const b = Buffer.from('é\n')
+    expect(s.push(b.subarray(0, 1))).toEqual([])
+    expect(s.push(b.subarray(1))).toEqual(['é'])
+  })
+})
+
+describe('RpcClient', () => {
+  it('correlates out-of-order responses by id', async () => {
+    const { cwd } = rig()
+    const c = new RpcClient(spawn(FAKE, [], { cwd, stdio: 'pipe' }))
+    const [slow, fast] = await Promise.all([c.request({ type: 'slow' }), c.request({ type: 'fast' })])
+    expect([slow, fast]).toEqual(['slow', 'fast'])
+    await c.close()
+  })
+  it('rejects pending requests on crash', async () => {
+    const { cwd } = rig()
+    const c = new RpcClient(spawn(FAKE, [], { cwd, stdio: 'pipe', env: { ...process.env, FAKE_PI_CRASH_ON_START: '1' } }))
+    await expect(c.request({ type: 'get_state' })).rejects.toThrow(/exited.*boom/)
+  })
+})
+
+describe('Pi pool', () => {
+  it('start: argv, env stripped, U+2028 intact, tool + settle, idle close', async () => {
+    const { pi, cwd, log } = rig()
+    const r = await pi.start({ cwd, text: 'hi tool' })
+    expect(r.sessionId).toBe('sid-1')
+    expect(r.disposition).toBe('started')
+    const start = log().find((l) => l.kind === 'start')
+    expect(start.argv).toEqual(['--mode', 'rpc'])
+    expect(start.cwd).toBe(cwd)
+    expect(start.env.some((k: string) => k.startsWith('HERDR_') || k === 'OSC7577_TOKEN')).toBe(false)
+    expect(start.env).toContain('PATH')
+    const seen: any[] = []
+    pi.subscribe(r.sessionFile, (e) => e.type === 'live' && seen.push(e.live))
+    await until(() => pi.live(r.sessionFile).status === 'idle' && seen.length > 0)
+    expect(seen.some((l) => l.text === 'a\u2028b')).toBe(true)
+    expect(seen.some((l) => l.tools[0]?.result === 'ok')).toBe(true)
+    expect(pi.has(r.sessionFile)).toBe(true)
+    await until(() => !pi.has(r.sessionFile)) // 150 ms idle close after agent_settled
+    expect(pi.live(r.sessionFile).status).toBe('idle')
+  })
+
+  it('model: set_model then set_thinking_level, never a settings write', async () => {
+    const { pi, cwd, log } = rig()
+    const r = await pi.start({ cwd, text: 'x', model: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: 'high' } })
+    await pi.closeAll()
+    const types = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+    expect(types.slice(0, 3)).toEqual(['get_state', 'set_model', 'set_thinking_level'])
+    expect(types.some((t) => /setting|persist/.test(t))).toBe(false)
+    expect(r.sessionFile).toBeTruthy()
+  })
+
+  it('resume uses --session, session-only trust flag in argv', async () => {
+    const { pi, cwd, log } = rig({}, '--approve')
+    await pi.send('/tmp/x/session.jsonl', cwd, 'hello')
+    await pi.closeAll()
+    expect(log().find((l) => l.kind === 'start').argv).toEqual(['--mode', 'rpc', '--session', '/tmp/x/session.jsonl', '--approve'])
+  })
+
+  it('dialog round trip, blocks idle close', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/d/s.jsonl'
+    await pi.send(file, cwd, 'dialog')
+    await until(() => !!pi.live(file).dialog)
+    expect(pi.live(file).dialog).toMatchObject({ requestId: 'ui1', method: 'select', options: ['Allow', 'Block'] })
+    await sleep(400) // > idleMs: still alive while blocked
+    expect(pi.has(file)).toBe(true)
+    await pi.answerDialog(file, { requestId: 'ui1', value: 'Allow' })
+    expect(pi.live(file).dialog).toBeUndefined()
+    await until(() => pi.live(file).status === 'idle')
+    await until(() => !pi.has(file))
+  })
+
+  it('send while running → steer; abort → clear_queue before abort, texts returned', async () => {
+    const { pi, cwd, log } = rig()
+    const file = '/tmp/h/s.jsonl'
+    expect((await pi.send(file, cwd, 'hold')).disposition).toBe('started')
+    await until(() => pi.live(file).status === 'running')
+    expect((await pi.send(file, cwd, 'more')).disposition).toBe('queued')
+    expect(log().find((l) => l.type === 'prompt' && l.message === 'more').streamingBehavior).toBe('steer')
+    expect(pi.queued(file).steering).toEqual(['more'])
+    const { cleared } = await pi.abort(file)
+    expect(cleared).toEqual(['more'])
+    const types = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+    expect(types.indexOf('clear_queue')).toBeLessThan(types.indexOf('abort'))
+    await pi.closeAll()
+  })
+
+  it('crash → error status', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/c/s.jsonl'
+    await pi.send(file, cwd, 'crash')
+    await until(() => pi.live(file).status === 'error')
+    expect(pi.live(file).error).toMatch(/exited unexpectedly/)
+    expect(pi.has(file)).toBe(false)
+  })
+
+  it('models: cached, thinking levels derived', async () => {
+    const { pi, log } = rig()
+    const m = await pi.models()
+    await pi.models()
+    expect(log().filter((l) => l.kind === 'start')).toHaveLength(1)
+    expect(log().find((l) => l.kind === 'start').argv).toEqual(['--mode', 'rpc', '--no-session'])
+    expect(m.find((x) => x.modelId === 'claude-opus-5-5')?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high', 'xhigh'])
+    expect(m.find((x) => x.modelId === 'claude-haiku-4-5')?.thinkingLevels).toEqual(['off'])
+  })
+
+  it('missing folder and trust_required are refused before spawning', async () => {
+    const { pi, log, cwd } = rig({ trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
+    await expect(pi.send('/x.jsonl', '/nonexistent/zzz', 'a')).rejects.toThrow(/folder missing/)
+    await expect(pi.send('/x.jsonl', cwd, 'a')).rejects.toMatchObject({ _tag: 'TrustRequired' })
+    expect(() => log()).toThrow() // no child was ever started
+  })
+})

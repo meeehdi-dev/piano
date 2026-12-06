@@ -1,0 +1,410 @@
+import { Context, Effect, Layer, Schema } from 'effect'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { ChatDialog, ChatLive, ChatModel, ModelOption } from '../../shared/types/chat'
+import { RpcClient, type RpcRecord } from '../utils/rpc'
+import { thinkingLevels } from '../utils/thinking'
+import { AppConfig } from './Config'
+import { defaultAgentDir, Trust, TrustRequired } from './Trust'
+
+export class PiError extends Schema.TaggedError<PiError>()('PiError', { message: Schema.String }) {}
+
+type Tool = ChatLive['tools'][number]
+
+/** What subscribers get: the whole live state on every change, plus fire-and-forget extras. */
+export type PiEvent =
+  | { type: 'live'; live: ChatLive }
+  | { type: 'notify'; message: string; level: 'info' | 'warning' | 'error' }
+  /** Messages queued behind the running turn (pending bubbles). */
+  | { type: 'queue'; steering: string[]; followUp: string[] }
+
+export type Disposition = 'started' | 'queued' | 'handled'
+
+export interface PiState {
+  sessionFile?: string
+  sessionId?: string
+  sessionName?: string
+  isStreaming?: boolean
+  model?: { provider: string; id: string }
+  thinkingLevel?: string
+}
+
+export interface MakePiOptions {
+  piBin: string
+  agentDir: string
+  /** Base env for children (HERDR_* and OSC7577_TOKEN are removed). */
+  env?: NodeJS.ProcessEnv
+  idleMs?: number
+  modelsTtlMs?: number
+  trust: {
+    check(cwd: string): Promise<{ required: boolean; cwd: string }>
+    approveFlag(cwd: string): '--approve' | '--no-approve' | undefined
+  }
+}
+
+const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle' })
+
+export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [k, v] of Object.entries(base)) if (!k.startsWith('HERDR_') && k !== 'OSC7577_TOKEN') env[k] = v
+  return env
+}
+
+/** One short title line from a model's reply. */
+export const cleanTitle = (raw: string): string =>
+  (raw.split('\n').map((l) => l.trim()).find(Boolean) ?? '')
+    .replace(/^(title\s*:\s*)/i, '').replace(/^[#>*\-\s"'`]+|["'`*\s.]+$/g, '').slice(0, 60).trim()
+
+/** Cheapest title model: claude-code/claude-haiku-*, then anthropic/claude-haiku-*, else the session's own. */
+export const pickCheapModel = (models: ReadonlyArray<ModelOption>, current?: ChatModel | null): ChatModel | undefined => {
+  for (const provider of ['claude-code', 'anthropic']) {
+    const m = models.find((x) => x.provider === provider && x.modelId.startsWith('claude-haiku'))
+    if (m) return { provider: m.provider, modelId: m.modelId }
+  }
+  return current ?? undefined
+}
+
+interface Proc {
+  client: RpcClient
+  cwd: string
+  key?: string
+  live: ChatLive
+  queue: { steering: string[]; followUp: string[] }
+  timer?: NodeJS.Timeout
+  dialogTimer?: NodeJS.Timeout
+  closing: boolean
+}
+
+export const makePi = (o: MakePiOptions) => {
+  const idleMs = o.idleMs ?? 60_000
+  const procs = new Map<string, Proc>()
+  const spawning = new Map<string, Promise<Proc>>()
+  /** Last live state of sessions whose process crashed, until the next send. */
+  const crashed = new Map<string, ChatLive>()
+  const subs = new Map<string, Set<(e: PiEvent) => void>>()
+  let modelCache: { at: number; models: ModelOption[] } | undefined
+
+  const emit = (key: string | undefined, e: PiEvent) => {
+    if (key) for (const cb of subs.get(key) ?? []) { try { cb(e) } catch { /* subscriber bug must not break the pool */ } }
+  }
+  const pushLive = (p: Proc) => emit(p.key, { type: 'live', live: structuredClone(p.live) })
+
+  /** Idle close: 60 s after the run settled, unless a dialog is pending or a run is active. */
+  const touch = (p: Proc) => {
+    clearTimeout(p.timer)
+    if (p.live.status === 'running' || p.live.dialog || p.closing) return
+    p.timer = setTimeout(() => { void closeProc(p) }, idleMs)
+  }
+
+  const closeProc = async (p: Proc) => {
+    p.closing = true
+    clearTimeout(p.timer)
+    clearTimeout(p.dialogTimer)
+    await p.client.close()
+  }
+
+  const upsertTool = (p: Proc, t: Partial<Tool> & { id: string }) => {
+    const cur = p.live.tools.find((x) => x.id === t.id)
+    if (cur) Object.assign(cur, t)
+    else p.live.tools.push({ type: 'tool', name: '', args: undefined, ...t })
+  }
+  const text = (r: any): string =>
+    (r?.content ?? []).filter((c: any) => c?.type === 'text').map((c: any) => c.text).join('')
+
+  const onEvent = (p: Proc, r: RpcRecord) => {
+    const live = p.live
+    switch (r.type) {
+      case 'agent_start': live.status = 'running'; delete live.error; break
+      case 'message_start':
+        if (r.message?.role === 'assistant') { live.text = ''; delete live.thinking; live.tools = [] }
+        break
+      case 'message_update': {
+        const e = r.assistantMessageEvent ?? {}
+        if (e.type === 'text_delta') live.text += e.delta
+        else if (e.type === 'thinking_delta') live.thinking = (live.thinking ?? '') + e.delta
+        else if (e.type === 'toolcall_end' && e.toolCall) upsertTool(p, { id: e.toolCall.id, name: e.toolCall.name, args: e.toolCall.arguments })
+        else if (e.type === 'toolcall_start') upsertTool(p, { id: e.id, name: e.toolName })
+        else return
+        break
+      }
+      case 'message_end':
+        if (r.message?.role !== 'assistant') return
+        live.text = ''; delete live.thinking // persisted entry takes over (tail of the session file)
+        if (r.message.stopReason === 'error') live.error = String(r.message.errorMessage ?? 'The model request failed')
+        break
+      case 'tool_execution_start': upsertTool(p, { id: r.toolCallId, name: r.toolName, args: r.args }); break
+      case 'tool_execution_end': upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError }); break
+      case 'agent_settled':
+        live.status = live.error ? 'error' : 'idle'
+        live.text = ''; delete live.thinking; live.tools = []
+        p.queue = { steering: [], followUp: [] }
+        touch(p)
+        emit(p.key, { type: 'queue', ...p.queue })
+        break
+      case 'queue_update':
+        p.queue = { steering: r.steering ?? [], followUp: r.followUp ?? [] }
+        emit(p.key, { type: 'queue', ...p.queue })
+        return
+      case 'extension_ui_request': {
+        if (r.method === 'notify') { emit(p.key, { type: 'notify', message: String(r.message ?? ''), level: r.notifyType ?? 'info' }); return }
+        if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
+        const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
+        if (r.message !== undefined) d.message = r.message
+        if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
+        if (r.placeholder !== undefined) d.placeholder = r.placeholder
+        if (r.prefill !== undefined) d.prefill = r.prefill
+        live.dialog = d
+        clearTimeout(p.timer)
+        clearTimeout(p.dialogTimer)
+        // pi auto-resolves on its own timeout; mirror that so the card does not linger.
+        if (typeof r.timeout === 'number') {
+          p.dialogTimer = setTimeout(() => {
+            if (live.dialog?.requestId === r.id) { delete live.dialog; touch(p); pushLive(p) }
+          }, r.timeout)
+        }
+        break
+      }
+      default: return
+    }
+    pushLive(p)
+  }
+
+  const onExit = (p: Proc) => {
+    clearTimeout(p.timer)
+    clearTimeout(p.dialogTimer)
+    if (p.key && procs.get(p.key) === p) procs.delete(p.key)
+    if (p.closing) {
+      p.live = emptyLive()
+    } else {
+      const tail = p.client.stderrTail.trim()
+      p.live.status = 'error'
+      p.live.error = `pi exited unexpectedly${tail ? `: ${tail.slice(-300)}` : ''}`
+      delete p.live.dialog
+      if (p.key) crashed.set(p.key, structuredClone(p.live))
+    }
+    pushLive(p)
+  }
+
+  /** Spawns `pi --mode rpc [--session file]` in `cwd`, after the trust check. Not yet in the pool. */
+  const spawnProc = async (cwd: string, file?: string): Promise<Proc> => {
+    if (!existsSync(cwd)) throw new PiError({ message: 'folder missing' })
+    const trust = await o.trust.check(cwd)
+    if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
+    const args = ['--mode', 'rpc', ...(file ? ['--session', file] : [])]
+    const flag = o.trust.approveFlag(cwd)
+    if (flag) args.push(flag)
+    return startChild(args, cwd, file)
+  }
+
+  const startChild = async (args: string[], cwd: string, key?: string): Promise<Proc> => {
+    const child = spawn(o.piBin, args, { cwd, env: childEnv(o.env ?? process.env), stdio: ['pipe', 'pipe', 'pipe'] })
+    const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, closing: false }
+    p.client.on((r) => onEvent(p, r))
+    void p.client.exited.then(() => onExit(p))
+    try {
+      const st = await p.client.request<PiState>({ type: 'get_state' })
+      if (st?.sessionFile) p.key = st.sessionFile
+    } catch (e) {
+      await closeProc(p)
+      throw new PiError({ message: e instanceof Error ? e.message : 'pi failed to start' })
+    }
+    return p
+  }
+
+  const adopt = (p: Proc) => {
+    if (!p.key) return
+    crashed.delete(p.key)
+    procs.set(p.key, p)
+    touch(p)
+  }
+
+  /** The process for `file`, spawned (resuming the session in `cwd`) if none runs. */
+  const ensure = async (file: string, cwd: string): Promise<Proc> => {
+    const cur = procs.get(file)
+    if (cur) return cur
+    let s = spawning.get(file)
+    if (!s) {
+      s = spawnProc(cwd, file).then((p) => { p.key = file; adopt(p); return p }).finally(() => spawning.delete(file))
+      spawning.set(file, s)
+    }
+    return s
+  }
+
+  const prompt = async (p: Proc, message: string): Promise<Disposition> => {
+    clearTimeout(p.timer)
+    const running = p.live.status === 'running'
+    if (!running) { delete p.live.error }
+    try {
+      const d = await p.client.request<{ disposition: Disposition }>({
+        type: 'prompt', message, ...(running ? { streamingBehavior: 'steer' } : {}),
+      })
+      const disposition = d?.disposition ?? (running ? 'queued' : 'started')
+      if (disposition === 'started') { p.live.status = 'running'; delete p.live.error; pushLive(p) }
+      else touch(p)
+      return disposition
+    } catch (e) {
+      touch(p)
+      throw new PiError({ message: e instanceof Error ? e.message : 'prompt failed' })
+    }
+  }
+
+  const applyModel = async (p: Proc, m: ChatModel) => {
+    await p.client.request({ type: 'set_model', provider: m.provider, modelId: m.modelId })
+    if (m.thinkingLevel) await p.client.request({ type: 'set_thinking_level', level: m.thinkingLevel })
+  }
+
+  const api = {
+    /** New chat: spawn without --session in `cwd`, apply the picked model, send the first prompt. */
+    async start(a: { cwd: string; text: string; model?: ChatModel }) {
+      const p = await spawnProc(a.cwd)
+      try {
+        if (a.model) await applyModel(p, a.model)
+        const disposition = await prompt(p, a.text)
+        const st = await p.client.request<PiState>({ type: 'get_state' })
+        if (!st.sessionFile || !st.sessionId) throw new Error('pi returned no session')
+        p.key = st.sessionFile
+        adopt(p)
+        return { sessionFile: st.sessionFile, sessionId: st.sessionId, disposition }
+      } catch (e) {
+        await closeProc(p)
+        throw e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'could not start chat' })
+      }
+    },
+    /** Idle → `prompt`; running → `prompt` with `streamingBehavior: "steer"`. */
+    async send(file: string, cwd: string, message: string) {
+      crashed.delete(file)
+      return { disposition: await prompt(await ensure(file, cwd), message) }
+    },
+    /** Like pi's Esc: `clear_queue` then `abort`; returns the cleared queued texts. */
+    async abort(file: string): Promise<{ cleared: string[] }> {
+      const p = procs.get(file)
+      if (!p) return { cleared: [] }
+      const q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
+      await p.client.request({ type: 'abort' }, 60_000)
+      return { cleared: [...(q?.steering ?? []), ...(q?.followUp ?? [])] }
+    },
+    async setModel(file: string, cwd: string, m: ChatModel) {
+      const p = await ensure(file, cwd)
+      await applyModel(p, m)
+      touch(p)
+    },
+    async state(file: string, cwd: string): Promise<PiState> {
+      const p = await ensure(file, cwd)
+      const st = await p.client.request<PiState>({ type: 'get_state' })
+      touch(p)
+      return st
+    },
+    async setName(file: string, cwd: string, name: string) {
+      const p = await ensure(file, cwd)
+      await p.client.request({ type: 'set_session_name', name })
+      touch(p)
+    },
+    /** Answers the pending dialog (`extension_ui_response`). */
+    async answerDialog(file: string, r: { requestId: string; value?: string; confirmed?: boolean; cancelled?: boolean }) {
+      const p = procs.get(file)
+      if (!p || p.live.dialog?.requestId !== r.requestId) throw new PiError({ message: 'No such dialog' })
+      const body = r.cancelled ? { cancelled: true } : r.confirmed !== undefined ? { confirmed: r.confirmed } : { value: r.value ?? '' }
+      await p.client.send({ type: 'extension_ui_response', id: r.requestId, ...body })
+      clearTimeout(p.dialogTimer)
+      delete p.live.dialog
+      touch(p)
+      pushLive(p)
+    },
+    /** Live state for `file` (idle default; a crashed process keeps its error until the next send). */
+    live: (file: string): ChatLive => structuredClone(procs.get(file)?.live ?? crashed.get(file) ?? emptyLive()),
+    queued: (file: string) => structuredClone(procs.get(file)?.queue ?? { steering: [], followUp: [] }),
+    /** True while a pi process holds the session (or is starting). */
+    has: (file: string) => procs.has(file) || spawning.has(file),
+    subscribe(file: string, cb: (e: PiEvent) => void) {
+      let s = subs.get(file)
+      if (!s) subs.set(file, s = new Set())
+      s.add(cb)
+      return () => { s.delete(cb); if (!s.size) subs.delete(file) }
+    },
+    /** Close the process (stdin EOF) so a foreign append is re-read on the next spawn. */
+    async release(file: string) {
+      const p = procs.get(file)
+      if (p) await closeProc(p)
+    },
+    async closeAll() {
+      await Promise.all([...procs.values()].map(closeProc))
+    },
+    /** `get_available_models`, cached from a short-lived `--no-session` process. */
+    async models(): Promise<ModelOption[]> {
+      if (modelCache && Date.now() - modelCache.at < (o.modelsTtlMs ?? 600_000)) return modelCache.models
+      const p = await startChild(['--mode', 'rpc', '--no-session'], tmpdir())
+      try {
+        const d = await p.client.request<{ models: any[] }>({ type: 'get_available_models' })
+        const models = (d?.models ?? []).map((m): ModelOption => ({
+          provider: m.provider, modelId: m.id, name: m.name ?? m.id, reasoning: !!m.reasoning, thinkingLevels: thinkingLevels(m),
+        }))
+        modelCache = { at: Date.now(), models }
+        return models
+      } finally { await closeProc(p) }
+    },
+    /** settings.json defaults (read-only). */
+    defaults(): ChatModel | null {
+      try {
+        const s = JSON.parse(readFileSync(join(o.agentDir, 'settings.json'), 'utf8'))
+        if (!s.defaultProvider || !s.defaultModel) return null
+        return { provider: s.defaultProvider, modelId: s.defaultModel, ...(s.defaultThinkingLevel ? { thinkingLevel: s.defaultThinkingLevel } : {}) }
+      } catch { return null }
+    },
+    /** Title via `pi -p` (cheap model), then `set_session_name` only while still unnamed. Returns the name set. */
+    async autoTitle(a: { file: string; cwd: string; user: string; reply: string; current?: ChatModel | null }): Promise<string | undefined> {
+      if ((await api.state(a.file, a.cwd)).sessionName) return undefined
+      const model = pickCheapModel(await api.models(), a.current)
+      const prompt = `Write a title of at most 6 words for this conversation. Reply with the title only.\n\nUser:\n${a.user.slice(0, 2000)}\n\nAssistant:\n${a.reply.slice(0, 2000)}`
+      const out = await oneShot(['-p', '--no-session', '--no-tools', '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-mcp',
+        '--thinking', 'off', ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []), prompt])
+      const title = cleanTitle(out)
+      if (!title) return undefined
+      // A `/name` typed meanwhile wins.
+      if ((await api.state(a.file, a.cwd)).sessionName) return undefined
+      await api.setName(a.file, a.cwd, title)
+      return title
+    },
+  }
+
+  /** `pi -p ...` in a throwaway cwd; stdout on success. */
+  const oneShot = (args: string[], timeoutMs = 90_000) => new Promise<string>((resolve, reject) => {
+    const dir = mkdtempSync(join(tmpdir(), 'piano-title-'))
+    const child = spawn(o.piBin, args, { cwd: dir, env: childEnv(o.env ?? process.env), stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', (c) => { out += c })
+    const t = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
+    const done = (f: () => void) => { clearTimeout(t); rmSync(dir, { recursive: true, force: true }); f() }
+    child.once('error', (e) => done(() => reject(new PiError({ message: e.message }))))
+    child.once('close', (code) => done(() => code === 0 ? resolve(out) : reject(new PiError({ message: `title run exited with ${code}` }))))
+  })
+
+  return api
+}
+
+export type PiApi = ReturnType<typeof makePi>
+
+export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
+  static readonly layer = Layer.effect(
+    Pi,
+    Effect.gen(function*() {
+      const { piBin } = yield* AppConfig
+      const trust = yield* Trust
+      const pi = makePi({
+        piBin,
+        agentDir: defaultAgentDir(),
+        trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
+      })
+      yield* Effect.addFinalizer(() => Effect.promise(() => pi.closeAll()))
+      return Pi.of(pi)
+    }),
+  )
+}
+
+/** Promise → Effect with typed errors. `TrustRequired` passes through (API: 409 `trust_required`). */
+export const piEffect = <A>(f: () => Promise<A>): Effect.Effect<A, PiError | TrustRequired> =>
+  Effect.tryPromise({
+    try: f,
+    catch: (e) => e instanceof TrustRequired || e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'pi error' }),
+  })
