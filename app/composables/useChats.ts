@@ -22,8 +22,8 @@ export const useChats = () => {
       if (queued) { queued = false; void refresh() }
     }
   }
-  const create = async (text?: string, model?: ChatModel | null) => {
-    const { id } = await $fetch<{ id: string }>('/api/chats', { method: 'POST', body: { text, ...(model ? { model } : {}) } })
+  const create = async (text?: string, model?: ChatModel | null, cwd?: string) => {
+    const { id } = await $fetch<{ id: string }>('/api/chats', { method: 'POST', body: { text, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}) } })
     void refresh()
     return id
   }
@@ -40,20 +40,22 @@ export const useChats = () => {
   return { chats, loaded, refresh, create, remove, markSeen }
 }
 
-/** Polls the chat list every 4 s while the tab is visible. Call once (the layout); stops on unmount. */
-export const useChatsPolling = () => {
-  const { refresh } = useChats()
+/** Runs `fn` now and every `ms` while the tab is visible. Call from setup; stops on unmount. */
+export const usePoll = (fn: () => unknown, ms: number) => {
   onMounted(() => {
     let timer: ReturnType<typeof setInterval> | undefined
     const stop = () => { clearInterval(timer); timer = undefined }
     const sync = () => {
       stop()
       if (document.visibilityState !== 'visible') return
-      void refresh()
-      timer = setInterval(refresh, 4000)
+      void fn()
+      timer = setInterval(fn, ms)
     }
     sync()
     document.addEventListener('visibilitychange', sync)
     onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange', sync) })
   })
 }
+
+/** Polls the chat list every 4 s while the tab is visible. Call once (the layout). */
+export const useChatsPolling = () => usePoll(useChats().refresh, 4000)

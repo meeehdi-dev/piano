@@ -1,0 +1,31 @@
+<script setup lang="ts">
+import type { ChatDialog } from '#shared/types/chat'
+
+const props = defineProps<{ dialog: ChatDialog; busy?: boolean }>()
+const emit = defineEmits<{ answer: [body: { value?: string; confirmed?: boolean; cancelled?: true }] }>()
+
+const text = ref(props.dialog.prefill ?? '')
+watch(() => props.dialog.requestId, () => { text.value = props.dialog.prefill ?? '' })
+</script>
+
+<template>
+  <section class="space-y-3 rounded-lg bg-(--ui-bg-panel) p-3 [--ui-bg-field:var(--ui-bg-base)]" role="group" :aria-label="dialog.title">
+    <div>
+      <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
+      <p v-if="dialog.message" class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>
+    </div>
+    <div v-if="dialog.method === 'select'" class="flex flex-wrap gap-2">
+      <UButton v-for="o in dialog.options ?? []" :key="o" :label="o" color="neutral" variant="soft" :disabled="busy" @click="emit('answer', { value: o })" />
+    </div>
+    <div v-else-if="dialog.method === 'confirm'" class="flex gap-2">
+      <UButton label="Yes" :disabled="busy" @click="emit('answer', { confirmed: true })" />
+      <UButton label="No" color="neutral" variant="soft" :disabled="busy" @click="emit('answer', { confirmed: false })" />
+    </div>
+    <form v-else class="space-y-2" @submit.prevent="emit('answer', { value: text })">
+      <UTextarea v-if="dialog.method === 'editor'" v-model="text" :rows="6" :placeholder="dialog.placeholder" :aria-label="dialog.title" class="w-full" autofocus />
+      <UInput v-else v-model="text" :placeholder="dialog.placeholder" :aria-label="dialog.title" class="w-full" autofocus />
+      <UButton type="submit" label="Submit" :loading="busy" />
+    </form>
+    <UButton label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
+  </section>
+</template>

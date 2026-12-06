@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { create } = useChats()
+const { guard } = useTrust()
 const { defaultModel, load } = useModels()
 await load()
 const model = ref(defaultModel.value)
@@ -20,9 +21,10 @@ const start = async (t = text.value) => {
   busy.value = true
   error.value = ''
   try {
-    await navigateTo(`/chat/${await create(t, model.value)}`)
+    await navigateTo(`/chat/${await guard(() => create(t, model.value))}`)
   } catch (e) {
-    error.value = apiError(e, 'Could not start the chat. Try again.').message
+    const m = apiError(e, 'Could not start the chat. Try again.')
+    error.value = m.code === 'cancelled' ? '' : m.message
     busy.value = false
   }
 }

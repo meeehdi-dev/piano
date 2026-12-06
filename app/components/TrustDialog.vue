@@ -1,0 +1,20 @@
+<script setup lang="ts">
+const { open, answer } = useTrust()
+const isOpen = computed({ get: () => !!open.value, set: (v) => { if (!v) answer(null) } })
+</script>
+
+<template>
+  <UModal v-model:open="isOpen" title="Trust this project?" :description="open?.cwd">
+    <template #body>
+      <p class="whitespace-pre-wrap break-words text-sm text-toned">{{ open?.prompt }}</p>
+    </template>
+    <template #footer>
+      <div class="flex w-full flex-wrap justify-end gap-2">
+        <UButton
+          v-for="(o, i) in open?.options ?? []" :key="o.choice" :label="o.label"
+          :color="i === 0 ? 'primary' : 'neutral'" :variant="i === 0 ? 'solid' : 'soft'" @click="answer(o.choice)"
+        />
+      </div>
+    </template>
+  </UModal>
+</template>

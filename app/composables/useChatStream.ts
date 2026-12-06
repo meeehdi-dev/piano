@@ -1,13 +1,29 @@
 import type { ChatEntriesPage, ChatLive, ChatMessage, ChatUpdate } from '#shared/types/chat'
 
+/** Additive SSE fields the server may send; all optional. */
+interface Extras { notify?: unknown; queued?: unknown; owner?: unknown }
+export interface Notice { message: string; color: 'info' | 'warning' | 'error' }
+
+const notices = (raw: unknown): Notice[] =>
+  (Array.isArray(raw) ? raw : raw ? [raw] : []).flatMap((n): Notice[] => {
+    if (typeof n === 'string') return [{ message: n, color: 'info' }]
+    const o = n as { message?: unknown; notifyType?: unknown; type?: unknown }
+    if (typeof o?.message !== 'string') return []
+    const t = o.notifyType ?? o.type
+    return [{ message: o.message, color: t === 'error' ? 'error' : t === 'warning' ? 'warning' : 'info' }]
+  })
+
 const IDLE: ChatLive = { text: '', tools: [], status: 'idle' }
 
 /** Live view of one chat over SSE. Client only; closes on unmount or when `id` changes. */
-export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)) => {
+export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true), onNotify?: (n: Notice) => void) => {
   const messages = ref<ChatMessage[]>([])
   const live = ref<ChatLive>(IDLE)
   const connection = ref<'connecting' | 'open' | 'reconnecting'>('connecting')
   const hasMore = ref(true)
+  /** Server-reported owner / queued steer texts; undefined until the server sends them. */
+  const owner = ref<'piano' | 'terminal' | null>()
+  const queued = ref<string[]>()
   const loadingOlder = ref(false)
   let cursor = 0
   let es: EventSource | undefined
@@ -32,6 +48,10 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
       if (u.reset) { messages.value = []; hasMore.value = true }
       merge(u.messages)
       live.value = u.live
+      const x = { ...u.live, ...u } as Extras
+      if (x.owner !== undefined) owner.value = x.owner as typeof owner.value
+      queued.value = Array.isArray(x.queued) ? x.queued.filter((t): t is string => typeof t === 'string') : undefined
+      for (const n of notices(x.notify)) onNotify?.(n)
       cursor = Math.max(cursor, u.cursor)
     })
     // Native retry would reuse the stale `since`; reconnect ourselves with the latest cursor.
@@ -56,7 +76,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   }
 
   watch(id, () => {
-    messages.value = []; live.value = IDLE; cursor = 0; attempt = 0; hasMore.value = true
+    messages.value = []; live.value = IDLE; owner.value = undefined; queued.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
     connection.value = 'connecting'
     if (enabled.value) open()
   })
@@ -64,5 +84,5 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   onMounted(() => { if (enabled.value) open() })
   onBeforeUnmount(close)
 
-  return { messages, live, connection, hasMore, loadingOlder, loadOlder }
+  return { messages, live, owner, queued, connection, hasMore, loadingOlder, loadOlder }
 }
