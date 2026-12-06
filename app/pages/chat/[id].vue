@@ -160,7 +160,11 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 <template>
   <UDashboardPanel :ui="{ body: 'p-0 sm:p-0 gap-0' }">
     <template #header>
-      <UDashboardNavbar icon="i-lucide-message-square" :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
+      <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
+        <template #leading>
+          <UDashboardSidebarCollapse color="neutral" />
+          <UIcon name="i-lucide-message-square" class="me-1.5 size-5 shrink-0 self-center" aria-hidden="true" />
+        </template>
         <template v-if="found" #right>
           <UButton v-if="chat?.project" :to="`/project/${chat.project.id}`" :label="chat.project.name" icon="i-lucide-folder" color="neutral" variant="ghost" size="sm" />
           <UButton v-if="!readOnly && !running" label="Open in terminal" icon="i-lucide-square-terminal" color="neutral" variant="ghost" size="sm" :loading="opening" @click="openInTerminal" />

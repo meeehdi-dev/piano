@@ -34,7 +34,7 @@ const start = async (t = text.value) => {
 
 <template>
   <UDashboardPanel :ui="{ body: 'items-center justify-center' }">
-    <template #header><UDashboardNavbar title="piano" /></template>
+    <template #header><UDashboardNavbar title="piano"><template #leading><UDashboardSidebarCollapse color="neutral" /></template></UDashboardNavbar></template>
     <template #body>
       <div class="flex w-full max-w-2xl flex-col items-center gap-6 text-center">
         <span class="grid size-11 place-items-center rounded-xl bg-primary text-inverted"><UIcon name="i-lucide-piano" class="size-6" /></span>

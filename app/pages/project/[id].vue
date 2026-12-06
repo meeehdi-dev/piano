@@ -118,7 +118,11 @@ const menu = computed(() => [[
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar icon="i-lucide-folder" :title="project?.name ?? (notFound ? 'Not found' : 'Project')" :toggle="{ color: 'neutral', variant: 'ghost' }">
+      <UDashboardNavbar :title="project?.name ?? (notFound ? 'Not found' : 'Project')" :toggle="{ color: 'neutral', variant: 'ghost' }">
+        <template #leading>
+          <UDashboardSidebarCollapse color="neutral" />
+          <UIcon name="i-lucide-folder" class="me-1.5 size-5 shrink-0 self-center" aria-hidden="true" />
+        </template>
         <template v-if="project" #right>
           <UDropdownMenu :items="menu" :content="{ align: 'end' }">
             <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" aria-label="Project options" />

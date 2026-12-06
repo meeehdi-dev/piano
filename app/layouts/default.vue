@@ -71,8 +71,19 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
 </script>
 
 <template>
-  <UDashboardGroup>
-    <UDashboardSidebar collapsible class="bg-(--ui-bg-base)" :ui="{ body: 'gap-2 px-2', header: 'justify-center', content: 'bg-(--ui-bg-base)' }">
+  <!-- Width and collapsed state persist in a cookie (as spk). -->
+  <UDashboardGroup unit="px" :storage-options="{ maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' }">
+    <UDashboardSidebar
+      id="main"
+      resizable
+      collapsible
+      :min-size="224"
+      :max-size="480"
+      :default-size="288"
+      :collapsed-size="64"
+      class="bg-(--ui-bg-base)"
+      :ui="{ body: 'gap-2 px-2', header: 'justify-center', content: 'bg-(--ui-bg-base)' }"
+    >
       <template #header="{ collapsed }">
         <NuxtLink to="/" class="flex w-full items-center justify-center text-2xl font-bold text-primary" aria-label="piano">
           <UIcon v-if="collapsed" name="i-lucide-piano" class="size-6" aria-hidden="true" /><span v-else>piano</span>
