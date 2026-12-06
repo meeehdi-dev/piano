@@ -6,10 +6,7 @@ const route = useRoute()
 const { chats, remove } = useChats()
 useChatsPolling()
 const menu = [[
-  { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
   { label: 'Toggle theme', icon: 'i-lucide-sun-moon', onSelect: () => { colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark' } },
-], [
-  { label: 'Sign out', icon: 'i-lucide-log-out', onSelect: async () => { await authClient.signOut(); await navigateTo('/login', { external: true }) } },
 ]]
 
 const groups = computed(() => {

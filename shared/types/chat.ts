@@ -1,10 +1,17 @@
-/** DTOs shared by the chats API (server/api/chats/**) and the chat UI. */
+/** DTOs shared by the chats API (server/api/chats/**) and the chat UI. Chat id = pi session id. */
 
-export type ChatPart = { type: 'text'; text: string } | { type: 'reasoning'; text: string }
+export type ChatPart =
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool'; id: string; name: string; args: unknown; result?: string; isError?: boolean }
+  /** Compaction / branch summary, shown muted. */
+  | { type: 'note'; text: string }
 
 export interface ChatMessage {
-  /** Durable entry id; ascending = chronological. Use it as the key and to dedupe. */
-  id: number
+  /** pi entry id. */
+  id: string
+  /** Position on the active branch (ascending = chronological). */
+  seq: number
   role: 'user' | 'assistant'
   parts: ChatPart[]
   /** Epoch ms. */
@@ -13,41 +20,68 @@ export interface ChatMessage {
   error?: string
 }
 
+/** Pending extension dialog (pi rpc-extension-ui). */
+export interface ChatDialog {
+  requestId: string
+  method: 'select' | 'confirm' | 'input' | 'editor'
+  title: string
+  message?: string
+  options?: string[]
+  placeholder?: string
+  prefill?: string
+}
+
 export interface ChatLive {
   /** Streamed partial answer so far (empty when idle). */
   text: string
   thinking?: string
+  /** Tool calls streamed so far in the running turn. */
+  tools: Array<Extract<ChatPart, { type: 'tool' }>>
   status: 'idle' | 'running' | 'error'
   /** Set when status is 'error': why the last run ended without an answer. */
   error?: string
+  dialog?: ChatDialog
 }
 
-export type ChatStatus = 'idle' | 'running' | 'done'
+export type ChatStatus = 'idle' | 'running' | 'blocked' | 'done'
 /** A chat's model; `thinkingLevel` absent = the model's default. */
 export interface ChatModel { provider: string; modelId: string; thinkingLevel?: string }
-/** GET /api/model-access/models item. */
+/** GET /api/models item. */
 export interface ModelOption { provider: string; modelId: string; name: string; reasoning: boolean; thinkingLevels: string[] }
 
+/** GET /api/models */
+export interface ModelsResponse { models: ModelOption[]; defaults: ChatModel | null }
+
 export interface ChatSummary { id: string; title: string; createdAt: number; updatedAt: number; status: ChatStatus }
-/** `model` is this chat's own model (not the global default). */
-export interface ChatDetail { id: string; title: string; model: ChatModel | null }
+
+/** `owner`: who holds the session file right now (null = nobody). */
+export interface ChatDetail {
+  id: string
+  title: string
+  cwd: string
+  model: ChatModel | null
+  owner: 'piano' | 'terminal' | null
+  terminal?: { workspaceId: string; paneId: string }
+  /** Project this chat's cwd belongs to, if any. */
+  project?: { id: string; name: string }
+}
 
 /** GET /api/chats/:id/entries */
 export interface ChatEntriesPage {
   /** Oldest first. */
   messages: ChatMessage[]
   hasMore: boolean
-  /** Pass as `before` to load the page of older messages. Absent when the page is empty. */
+  /** Pass as `before` (a `seq`) to load older messages. Absent when the page is empty. */
   before?: number
 }
 
 /** SSE `event: update` payload. */
 export interface ChatUpdate {
-  /** Messages newer than anything sent on this connection (never repeats an id). */
+  /** Messages newer than anything sent on this connection. */
   messages: ChatMessage[]
   live: ChatLive
-  /** Highest entry id seen (message or not). Reconnect with `?since=<cursor>`. */
+  /** Highest `seq` seen. Reconnect with `?since=<cursor>`. */
   cursor: number
-  /** True when `since` was too old to resume without a gap: replace local messages with `messages`, then load older via `entries?before=`. */
+  /** True on branch change / file rewrite: replace local messages with `messages`. */
   reset?: true
 }

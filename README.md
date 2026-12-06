@@ -1,16 +1,27 @@
 # piano
 
-Private single-owner agent orchestrator. Plan and decisions: `PLAN.md`.
+Private single-owner UI over your own **pi**: same sessions, same config, same terminal. It is a wrapper; it adds no behaviour of its own. Plan and decisions: `PLAN.md`.
 
-## Deploy (Coolify)
+## Run (native, no Docker)
 
-- Build pack: **Dockerfile** (repo root). Port **3000**.
-- Persistent volume → **/app/data** (required: the container exits if it is not a mount).
-- Healthcheck: host `127.0.0.1`, path `/api/health`.
-- Memory limit: ~1.5 GB.
-- Runtime secrets (Environment): `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), `BETTER_AUTH_URL` (public https origin), `CREDENTIALS_KEY` (`openssl rand -base64 32`). Optional: `SETUP_TOKEN`.
-- Domain: a Cloudflare-proxied subdomain; `BETTER_AUTH_URL` must match it (passkey RP).
-- First boot without an owner prints `piano setup code: …` in the container logs; use it on the setup page.
-- Recovery: set `SETUP_TOKEN`, redeploy, use it as the setup code, then remove it.
-- Back up `CREDENTIALS_KEY` off-server: losing it makes stored tokens unreadable.
-- Stop sends SIGTERM; Nitro runs the close hook (harness close, lease release). Nitro waits up to 5s for connections to drain, then up to 5s for close hooks (the image sets `NITRO_SHUTDOWN_TIMEOUT=5000`); keep Coolify/Docker's stop timeout ≥ 15s.
+```sh
+pnpm install
+pnpm build
+HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs   # or: pnpm dev
+```
+
+- Needs pi (`~/.pi/agent/bin/pi`) and herdr (`~/.local/bin/herdr`); paths and the rest of the config are in `.env.example`.
+- Data: `~/.piano/piano.sqlite` (projects only). Conversations stay in pi's session files.
+- Keep it running with the launchd agent in `deploy/` (see the plan, run mode).
+
+## Access: Tailscale only
+
+piano binds `127.0.0.1` and has no login. Expose it on your tailnet:
+
+```sh
+tailscale serve --bg --https=443 http://127.0.0.1:3000
+tailscale serve status
+tailscale serve --https=443 off   # undo
+```
+
+Needs MagicDNS and HTTPS Certificates enabled in the Tailscale admin console. Requests are checked against `PIANO_OWNER` / `PIANO_HOSTS`.

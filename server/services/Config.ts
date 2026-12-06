@@ -1,73 +1,60 @@
-import { Config, ConfigProvider, Context, Effect, Layer, Option, Redacted, Schema } from 'effect'
-import { resolve } from 'node:path'
+import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema } from 'effect'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
 
-/** Missing or invalid environment. `message` names variables only, never values. */
+/** Invalid environment. `message` names variables only, never values. */
 export class ConfigInvalid extends Schema.TaggedError<ConfigInvalid>()('ConfigInvalid', {
   message: Schema.String,
 }) {}
 
 export interface AppConfigShape {
-  /** Absolute path. */
+  /** Absolute. Holds piano.sqlite; created 0700. */
   readonly dataDir: string
-  readonly authSecret: Redacted.Redacted<string>
-  /** Origin only (scheme + host + port). */
-  readonly authUrl: string
-  /** 32 raw bytes. */
-  readonly credentialsKey: Redacted.Redacted<Buffer>
-  /** Setup/recovery mode switch (see PLAN.md). */
-  readonly setupToken: Option.Option<Redacted.Redacted<string>>
+  /** Absolute path of the pi launcher. */
+  readonly piBin: string
+  /** Absolute path of the herdr binary. */
+  readonly herdrBin: string
+  /** Tailscale login allowed in by `access.ts`. */
+  readonly owner: string
+  /** Allowed `Host` / `Origin` hosts (lowercase, with port if non-default). */
+  readonly hosts: ReadonlyArray<string>
+  /** Absolute. Sessions whose cwd is this folder form the "Chats" bucket. */
+  readonly chatsCwd: string
 }
 
 export class AppConfig extends Context.Service<AppConfig, AppConfigShape>()('piano/services/Config') {
   static readonly layer = Layer.effect(AppConfig, Effect.suspend(() => loadConfig))
 }
 
-/** 32 bytes as 64 hex chars or standard base64 (44 chars). */
-export const parseKey = (raw: string): Buffer | undefined => {
-  const s = raw.trim()
-  if (/^[0-9a-fA-F]{64}$/.test(s)) return Buffer.from(s, 'hex')
-  if (/^[A-Za-z0-9+/]{43}=?$/.test(s)) return Buffer.from(s, 'base64')
-  return undefined
-}
+/** Expands a leading `~` and makes the path absolute. */
+export const expandPath = (p: string, home = homedir()): string =>
+  resolve(p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p)
 
 const opt = (name: string) => Config.option(Config.String(name))
 
 /** Reads the current ConfigProvider (process.env by default). Tests provide `ConfigProvider.fromEnvRecord`. */
 export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.gen(function*() {
-  const [dataDir, secret, url, key, token] = yield* Config.all([
+  const [dataDir, piBin, herdrBin, owner, hosts, chatsCwd] = yield* Config.all([
     opt('DATA_DIR'),
-    opt('BETTER_AUTH_SECRET'),
-    opt('BETTER_AUTH_URL'),
-    opt('CREDENTIALS_KEY'),
-    opt('SETUP_TOKEN'),
+    opt('PI_BIN'),
+    opt('HERDR_BIN'),
+    opt('PIANO_OWNER'),
+    opt('PIANO_HOSTS'),
+    opt('PIANO_CHATS_CWD'),
   ]).pipe(Effect.mapError(() => new ConfigInvalid({ message: 'Environment could not be read' })))
 
-  const problems: Array<string> = []
-  const need = (name: string, v: Option.Option<string>) => {
-    const s = Option.getOrUndefined(v)?.trim()
-    if (!s) problems.push(`${name} is missing`)
-    return s
-  }
-  const authSecret = need('BETTER_AUTH_SECRET', secret)
-  if (authSecret && authSecret.length < 32) problems.push('BETTER_AUTH_SECRET must be at least 32 characters')
-  const urlRaw = need('BETTER_AUTH_URL', url)
-  const authUrl = urlRaw && URL.canParse(urlRaw) ? new URL(urlRaw).origin : undefined
-  if (urlRaw && !authUrl) problems.push('BETTER_AUTH_URL is not a valid URL')
-  const tokenRaw = Option.getOrUndefined(token)?.trim()
-  if (tokenRaw && tokenRaw.length < 16) problems.push('SETUP_TOKEN must be at least 16 characters')
-  const keyRaw = need('CREDENTIALS_KEY', key)
-  const credentialsKey = keyRaw ? parseKey(keyRaw) : undefined
-  if (keyRaw && !credentialsKey) problems.push('CREDENTIALS_KEY must be 32 bytes as base64 or hex')
+  const get = (v: Option.Option<string>, fallback: string) => Option.getOrUndefined(v)?.trim() || fallback
+  const hostList = get(hosts, 'mehdis-macbook-pro.tail32b098.ts.net')
+    .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+  if (hostList.length === 0) return yield* new ConfigInvalid({ message: 'PIANO_HOSTS is empty' })
 
-  if (problems.length > 0 || !authSecret || !authUrl || !credentialsKey) {
-    return yield* new ConfigInvalid({ message: problems.join('; ') })
-  }
   return {
-    dataDir: resolve(Option.getOrUndefined(dataDir)?.trim() || './data'),
-    authSecret: Redacted.make(authSecret),
-    authUrl,
-    credentialsKey: Redacted.make(credentialsKey),
-    setupToken: Option.flatMap(token, (t) => (t.trim() ? Option.some(Redacted.make(t.trim())) : Option.none())),
+    dataDir: expandPath(get(dataDir, '~/.piano')),
+    piBin: expandPath(get(piBin, '~/.pi/agent/bin/pi')),
+    herdrBin: expandPath(get(herdrBin, '~/.local/bin/herdr')),
+    owner: get(owner, 'meeehdi-dev@github'),
+    hosts: hostList,
+    chatsCwd: expandPath(get(chatsCwd, '~/code/chats')),
   }
 })
 

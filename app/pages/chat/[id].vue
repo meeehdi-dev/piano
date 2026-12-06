@@ -14,19 +14,19 @@ useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
 const { messages, live, loadingOlder, loadOlder } = useChatStream(id, found)
 
-// --- optimistic user messages; dropped when the real entry (newer id, same text) arrives
-interface Pending { requestId: string; text: string; baseId: number; createdAt: number }
+// --- optimistic user messages; dropped when the real entry (newer seq, same text) arrives
+interface Pending { requestId: string; text: string; baseSeq: number; createdAt: number }
 const pending = ref<Pending[]>([])
-const lastId = () => messages.value.at(-1)?.id ?? 0
+const lastSeq = () => messages.value.at(-1)?.seq ?? -1
 const visible = computed(() => {
   const real = messages.value
-  const open = pending.value.filter(p => !real.some(m => m.role === 'user' && m.id > p.baseId && m.parts.some(x => x.type === 'text' && x.text === p.text)))
+  const open = pending.value.filter(p => !real.some(m => m.role === 'user' && m.seq > p.baseSeq && m.parts.some(x => x.type === 'text' && x.text === p.text)))
   return { real, open }
 })
 
 type Row = { id: string; role: 'user' | 'assistant'; parts: ChatMessage['parts']; error?: string; live?: boolean }
 const rows = computed<Row[]>(() => {
-  const out: Row[] = visible.value.real.map(m => ({ id: String(m.id), role: m.role, parts: m.parts, error: m.error }))
+  const out: Row[] = visible.value.real.map(m => ({ id: m.id, role: m.role, parts: m.parts, error: m.error }))
   for (const p of visible.value.open) out.push({ id: `opt-${p.requestId}`, role: 'user', parts: [{ type: 'text', text: p.text }] })
   const l = live.value
   if (l.status === 'running' || l.text || l.thinking) {
@@ -54,7 +54,7 @@ const input = ref('')
 const send = async () => {
   const text = input.value.trim()
   if (!text || running.value) return
-  const p: Pending = { requestId: crypto.randomUUID(), text, baseId: lastId(), createdAt: Date.now() }
+  const p: Pending = { requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), createdAt: Date.now() }
   pending.value.push(p)
   input.value = ''
   try {
@@ -142,7 +142,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
           <template #content="{ message }">
             <template v-for="(part, i) in (rows.find(r => r.id === message.id)?.parts ?? [])" :key="i">
               <UChatReasoning v-if="part.type === 'reasoning'" :text="part.text" :streaming="!!rows.find(r => r.id === message.id)?.live && !live.text" />
-              <ChatText v-else :text="part.text" :streaming="!!rows.find(r => r.id === message.id)?.live" />
+              <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rows.find(r => r.id === message.id)?.live" />
             </template>
             <p v-if="rows.find(r => r.id === message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rows.find(r => r.id === message.id)?.error }}</p>
           </template>

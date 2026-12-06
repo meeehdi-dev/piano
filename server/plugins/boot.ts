@@ -1,18 +1,16 @@
 import { Effect } from 'effect'
+import { mkdirSync } from 'node:fs'
+import { AppConfig } from '../services/Config'
 import { disposeRuntime, getRuntime } from '../utils/runtime'
-import { getAuthKit } from '../utils/auth'
 
 export default defineNitroPlugin(async (nitroApp) => {
-  // Builds the layers: validates config, opens the DB, runs migrations. Then auth (its own migrations + setup gate).
+  // Builds the layers (validates config, opens the DB, migrates), then ensures the Chats folder exists.
   try {
-    await getRuntime().runPromise(Effect.void)
-    const { gate } = await getAuthKit()
-    // Printed once per boot, only without an owner and without SETUP_TOKEN.
-    if (gate.generatedCode) console.log(`piano setup code: ${gate.generatedCode}`)
-    if (gate.hasEnvToken) console.warn('[piano] SETUP_TOKEN is set: setup/recovery mode is ON. Remove it after use.')
+    const { chatsCwd } = await getRuntime().runPromise(Effect.gen(function*() { return yield* AppConfig }))
+    mkdirSync(chatsCwd, { recursive: true })
   } catch (e) {
     console.error('[piano] boot failed:', e instanceof Error ? e.message : e)
-    // A misconfigured container should stop, not serve 500s. Dev keeps running so .env can be fixed.
+    // Stop rather than serve 500s. Dev keeps running so the env can be fixed.
     if (!import.meta.dev) process.exit(1)
     await disposeRuntime()
     return

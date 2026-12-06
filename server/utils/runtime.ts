@@ -1,25 +1,15 @@
 import { Cause, Effect, Layer, ManagedRuntime, Option } from 'effect'
 import type { H3Event } from 'h3'
 import { AppConfig } from '../services/Config'
-import { Crypto } from '../services/Crypto'
 import { Db } from '../services/Db'
-import { Agent } from '../services/Agent'
-import { ClaudeLogin } from '../services/ClaudeLogin'
-import { ClaudeProvider } from '../services/ClaudeProvider'
-import { ModelAccess } from '../services/ModelAccess'
 
 /**
- * THE one place to add layers. Build bottom-up; each tier is provided by the one below:
- *   Core     = infrastructure (Config → Db, Crypto)
- *   Services = things that need Core (ModelAccess.layer, Agent.layer …)
- * To add a service: put its layer in `Services`' mergeAll. If it depends on another
- * service in the same tier, move it to a new tier above (`Layer.provideMerge(prev)`).
+ * THE one place to add layers. Build bottom-up; each tier is provided by the one below
+ * (Core = Config → Db). Services that need Core go in a new tier above via `Layer.provideMerge`.
  */
-const Core = Layer.mergeAll(Db.layer, Crypto.layer).pipe(Layer.provideMerge(AppConfig.layer))
-const Models = Layer.mergeAll(ModelAccess.layer, ClaudeProvider.layer, ClaudeLogin.layer).pipe(Layer.provideMerge(Core))
-const Services = Layer.mergeAll(Agent.layer).pipe(Layer.provideMerge(Models))
+const Core = Db.layer.pipe(Layer.provideMerge(AppConfig.layer))
 
-export const AppLayer = Services
+export const AppLayer = Core
 export type AppServices = Layer.Success<typeof AppLayer>
 
 const g = globalThis as { __pianoRuntime?: ManagedRuntime.ManagedRuntime<AppServices, unknown> }

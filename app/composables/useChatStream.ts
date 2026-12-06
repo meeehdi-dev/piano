@@ -1,6 +1,6 @@
 import type { ChatEntriesPage, ChatLive, ChatMessage, ChatUpdate } from '#shared/types/chat'
 
-const IDLE: ChatLive = { text: '', status: 'idle' }
+const IDLE: ChatLive = { text: '', tools: [], status: 'idle' }
 
 /** Live view of one chat over SSE. Client only; closes on unmount or when `id` changes. */
 export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)) => {
@@ -17,7 +17,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   const merge = (incoming: ChatMessage[]) => {
     const byId = new Map(messages.value.map(m => [m.id, m]))
     for (const m of incoming) byId.set(m.id, m)
-    messages.value = [...byId.values()].sort((a, b) => a.id - b.id)
+    messages.value = [...byId.values()].sort((a, b) => a.seq - b.seq)
   }
 
   const close = () => { clearTimeout(timer); es?.close(); es = undefined }
@@ -49,7 +49,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
     if (loadingOlder.value || !hasMore.value || !first) return
     loadingOlder.value = true
     try {
-      const page = await $fetch<ChatEntriesPage>(`/api/chats/${id.value}/entries`, { query: { before: first.id } })
+      const page = await $fetch<ChatEntriesPage>(`/api/chats/${id.value}/entries`, { query: { before: first.seq } })
       merge(page.messages)
       hasMore.value = page.hasMore
     } catch { /* retried on next scroll */ } finally { loadingOlder.value = false }
