@@ -11,5 +11,5 @@ export default defineEventHandler(async (event) => {
     const trust = yield* Trust
     yield* trust.choose(cwd, choice as TrustChoice).pipe(Effect.mapError((e) => new BadRequest({ message: e.message })))
     return { ok: true }
-  }).pipe(Effect.provide(Trust.layer)), event)
+  }), event)
 })

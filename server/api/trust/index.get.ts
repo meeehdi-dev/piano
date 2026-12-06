@@ -9,5 +9,5 @@ export default defineEventHandler(async (event) => {
     if (!isUsableCwd(cwd)) return yield* new BadRequest({ message: 'cwd must be an existing absolute path' })
     const { required, cwd: c, parent, prompt, options } = yield* (yield* Trust).check(cwd)
     return { required, cwd: c, parent, prompt, options }
-  }).pipe(Effect.provide(Trust.layer)), event)
+  }), event)
 })
