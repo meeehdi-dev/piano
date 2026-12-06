@@ -3,15 +3,14 @@ import type { ChatSummary } from '#shared/types/chat'
 
 const colorMode = useColorMode()
 const route = useRoute()
-const { chats, refresh, remove } = useChats()
+const { chats, remove } = useChats()
+useChatsPolling()
 const menu = [[
   { label: 'Settings', icon: 'i-lucide-settings', to: '/settings' },
   { label: 'Toggle theme', icon: 'i-lucide-sun-moon', onSelect: () => { colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark' } },
 ], [
   { label: 'Sign out', icon: 'i-lucide-log-out', onSelect: async () => { await authClient.signOut(); await navigateTo('/login', { external: true }) } },
 ]]
-
-onMounted(refresh)
 
 const groups = computed(() => {
   const day = new Date().setHours(0, 0, 0, 0)
@@ -51,11 +50,15 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
 <template>
   <UDashboardGroup>
     <UDashboardSidebar collapsible class="bg-(--ui-bg-base)">
-      <template #header>
-        <NuxtLink to="/" class="flex items-center gap-2 font-semibold"><UIcon name="i-lucide-piano" class="size-5 text-primary" />piano</NuxtLink>
+      <template #header="{ collapsed }">
+        <div class="flex w-full items-center" :class="collapsed ? 'justify-center' : 'justify-between'">
+          <NuxtLink v-if="!collapsed" to="/" class="flex items-center gap-2 font-semibold"><UIcon name="i-lucide-piano" class="size-5 text-primary" />piano</NuxtLink>
+          <UTooltip text="New chat">
+            <UButton to="/" icon="i-lucide-square-pen" color="neutral" variant="ghost" square aria-label="New chat" />
+          </UTooltip>
+        </div>
       </template>
       <template #default="{ collapsed }">
-        <UButton to="/" icon="i-lucide-square-pen" label="New chat" color="primary" block :square="collapsed" :label-class="collapsed ? 'hidden' : ''" />
         <nav v-if="!collapsed" aria-label="Chats" class="mt-4 space-y-4">
           <p v-if="!groups.length" class="px-2 text-sm text-muted">No chats yet</p>
           <section v-for="g in groups" :key="g.label">
@@ -64,9 +67,9 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
               <li v-for="c in g.items" :key="c.id" class="group relative">
                 <NuxtLink
                   :to="`/chat/${c.id}`"
-                  class="block truncate rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-(--ui-bg-panel)"
+                  class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-(--ui-bg-panel)"
                   active-class="bg-(--ui-bg-panel) font-medium text-highlighted"
-                >{{ c.title || 'New chat' }}</NuxtLink>
+                ><ChatStatusDot :status="c.status" /><span class="truncate">{{ c.title || 'New chat' }}</span></NuxtLink>
                 <UDropdownMenu :items="rowMenu(c)" :content="{ align: 'end' }">
                   <UButton
                     icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${c.title || 'New chat'}`"

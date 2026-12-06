@@ -1,5 +1,8 @@
 <script setup lang="ts">
 const { create } = useChats()
+const { defaultModel, load } = useModels()
+await load()
+const model = ref(defaultModel.value)
 const text = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -17,7 +20,7 @@ const start = async (t = text.value) => {
   busy.value = true
   error.value = ''
   try {
-    await navigateTo(`/chat/${await create(t)}`)
+    await navigateTo(`/chat/${await create(t, model.value)}`)
   } catch (e) {
     error.value = apiError(e, 'Could not start the chat. Try again.').message
     busy.value = false
@@ -36,7 +39,12 @@ const start = async (t = text.value) => {
           <h1 class="text-2xl font-semibold">What are we working on?</h1>
         </div>
         <UChatPrompt v-model="text" class="w-full text-left" placeholder="Message piano…" :disabled="busy" :error="error ? new Error(error) : undefined" @submit="start()">
-          <UChatPromptSubmit :status="busy ? 'submitted' : 'ready'" :disabled="!text.trim()" />
+          <template #footer>
+            <div class="ms-auto flex min-w-0 items-center gap-1">
+              <ChatModelPicker v-model="model" />
+              <UChatPromptSubmit :status="busy ? 'submitted' : 'ready'" :disabled="!text.trim()" />
+            </div>
+          </template>
         </UChatPrompt>
         <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
         <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Suggestions">

@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import type { ChatDetail, ChatMessage } from '#shared/types/chat'
+import type { ChatDetail, ChatMessage, ChatModel } from '#shared/types/chat'
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const { refresh } = useChats()
+const { chats, refresh, markSeen } = useChats()
 const toast = useToast()
 
 const { data: chat, error: loadError, status: loadStatus } = await useAsyncData(() => `chat-${id.value}`, () => $fetch<ChatDetail>(`/api/chats/${id.value}`), { watch: [id] })
 const notFound = computed(() => (loadError.value as { statusCode?: number } | undefined)?.statusCode === 404)
 const found = computed(() => !!chat.value)
-useHead(() => ({ title: chat.value?.title ? `${chat.value.title} · piano` : 'piano' }))
+useHead(() => ({ title: title.value !== 'Chat' && found.value ? `${title.value} · piano` : 'piano' }))
 
-const { messages, live, connection, loadingOlder, loadOlder } = useChatStream(id, found)
+const { messages, live, loadingOlder, loadOlder } = useChatStream(id, found)
 
 // --- optimistic user messages; dropped when the real entry (newer id, same text) arrives
 interface Pending { requestId: string; text: string; baseId: number; createdAt: number }
@@ -43,6 +43,7 @@ const chatStatus = computed(() => !running.value ? 'ready' : live.value.text || 
 // Title and order change after a turn: refresh the sidebar and the header once a run ends.
 watch(() => live.value.status, async (s, prev) => {
   if (prev === 'running' && s !== 'running') {
+    seen()
     void refresh()
     const d = await $fetch<ChatDetail>(`/api/chats/${id.value}`).catch(() => undefined)
     if (d) chat.value = d
@@ -85,22 +86,39 @@ onMounted(() => {
   onBeforeUnmount(() => io.disconnect())
 })
 
-const dot = computed(() => connection.value === 'open' ? 'bg-success' : connection.value === 'connecting' ? 'bg-warning' : 'bg-error')
-const dotLabel = computed(() => ({ open: 'Connected', connecting: 'Connecting…', reconnecting: 'Reconnecting…' })[connection.value])
-const model = computed(() => chat.value?.model ? `${chat.value.model.modelId}` : undefined)
+const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
+
+// --- model picker: seeded from the chat, PATCH on change, rolled back on error
+const modelState = ref<ChatModel | null>(null)
+watch(() => chat.value?.model ?? null, (m) => { modelState.value = m }, { immediate: true })
+const model = computed({
+  get: () => modelState.value,
+  async set(next) {
+    if (!next) return
+    const prev = modelState.value
+    modelState.value = next
+    try {
+      modelState.value = await $fetch<ChatModel>(`/api/chats/${id.value}`, { method: 'PATCH', body: next })
+    } catch (e) {
+      modelState.value = prev
+      toast.add({ title: apiError(e, 'Could not change the model.').message, color: 'error' })
+    }
+  },
+})
+
+// --- mark the reply as seen: on open, when a run ends in a visible tab, when the tab becomes visible
+const seen = () => { if (found.value && document.visibilityState === 'visible') void markSeen(id.value) }
+onMounted(() => {
+  document.addEventListener('visibilitychange', seen)
+  onBeforeUnmount(() => document.removeEventListener('visibilitychange', seen))
+})
+watch([id, found], seen, { immediate: import.meta.client })
 </script>
 
 <template>
   <UDashboardPanel :ui="{ body: 'p-0 sm:p-0 gap-0' }">
     <template #header>
-      <UDashboardNavbar :title="chat?.title || (notFound ? 'Not found' : 'Chat')" :toggle="{ color: 'neutral', variant: 'ghost' }">
-        <template v-if="found" #right>
-          <UBadge v-if="model" :label="model" color="neutral" variant="subtle" class="max-w-40 truncate" />
-          <span role="status" class="flex items-center gap-1.5 text-xs text-muted">
-            <span class="size-2 rounded-full" :class="dot" aria-hidden="true" /><span class="sr-only sm:not-sr-only">{{ dotLabel }}</span>
-          </span>
-        </template>
-      </UDashboardNavbar>
+      <UDashboardNavbar icon="i-lucide-message-square" :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }" />
     </template>
 
     <template #body>
@@ -123,7 +141,7 @@ const model = computed(() => chat.value?.model ? `${chat.value.model.modelId}` :
           <template #content="{ message }">
             <template v-for="(part, i) in (rows.find(r => r.id === message.id)?.parts ?? [])" :key="i">
               <UChatReasoning v-if="part.type === 'reasoning'" :text="part.text" :streaming="!!rows.find(r => r.id === message.id)?.live && !live.text" />
-              <ChatText v-else :text="part.text" />
+              <ChatText v-else :text="part.text" :streaming="!!rows.find(r => r.id === message.id)?.live" />
             </template>
             <p v-if="rows.find(r => r.id === message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rows.find(r => r.id === message.id)?.error }}</p>
           </template>
@@ -135,9 +153,13 @@ const model = computed(() => chat.value?.model ? `${chat.value.model.modelId}` :
     <template v-if="found" #footer>
       <UContainer class="w-full pb-[env(safe-area-inset-bottom)]">
         <UChatPrompt v-model="input" placeholder="Message piano…" enterkeyhint="send" :maxrows="8" @submit="send">
-          <UChatPromptSubmit :status="chatStatus" :disabled="!input.trim()" @stop="stop" />
+          <template #footer>
+            <div class="ms-auto flex min-w-0 items-center gap-1">
+              <ChatModelPicker v-model="model" />
+              <UChatPromptSubmit :status="chatStatus" :disabled="!input.trim()" @stop="stop" />
+            </div>
+          </template>
         </UChatPrompt>
-        <p class="hidden pt-1 text-center text-xs text-muted lg:block"><UKbd value="enter" /> to send · <UKbd value="shift" /> <UKbd value="enter" /> for a new line</p>
       </UContainer>
     </template>
   </UDashboardPanel>
