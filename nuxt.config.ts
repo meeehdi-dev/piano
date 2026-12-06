@@ -1,6 +1,6 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
-  modules: ['@nuxt/ui'],
+  modules: ['@nuxt/ui', '@nuxtjs/mdc'],
   css: ['~/assets/css/main.css'],
   devtools: { enabled: false },
   typescript: { strict: true },

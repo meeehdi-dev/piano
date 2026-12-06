@@ -22,8 +22,15 @@ export interface ChatLive {
   error?: string
 }
 
-export interface ChatSummary { id: string; title: string; createdAt: number; updatedAt: number }
-export interface ChatDetail { id: string; title: string; model: { provider: string; modelId: string } | null }
+export type ChatStatus = 'idle' | 'running' | 'done'
+/** A chat's model; `thinkingLevel` absent = the model's default. */
+export interface ChatModel { provider: string; modelId: string; thinkingLevel?: string }
+/** GET /api/model-access/models item. */
+export interface ModelOption { provider: string; modelId: string; name: string; reasoning: boolean; thinkingLevels: string[] }
+
+export interface ChatSummary { id: string; title: string; createdAt: number; updatedAt: number; status: ChatStatus }
+/** `model` is this chat's own model (not the global default). */
+export interface ChatDetail { id: string; title: string; model: ChatModel | null }
 
 /** GET /api/chats/:id/entries */
 export interface ChatEntriesPage {

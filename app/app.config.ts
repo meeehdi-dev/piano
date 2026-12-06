@@ -109,5 +109,10 @@ export default defineAppConfig({
     dashboardNavbar: { slots: { root: 'border-b-0' } },
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
+    // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.
+    prose: {
+      pre: { slots: { base: 'border-0 bg-(--ui-bg-base)', header: 'border-0 bg-(--ui-bg-base)' } },
+      code: { variants: { color: { neutral: 'border-0 bg-(--ui-bg-base)' } } },
+    },
   },
 })
