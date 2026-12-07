@@ -1,6 +1,6 @@
 # piano
 
-Private single-owner UI over your own **pi**: same sessions, same config, same terminal. It is a wrapper; it adds no behaviour of its own. Plan and decisions: `PLAN.md`.
+Private single-owner UI over your own **pi**: same sessions as terminal pi, same config. It is a wrapper; it adds no behaviour of its own. Plan and decisions: `PLAN.md`.
 
 ## Run (native, no Docker)
 
@@ -9,8 +9,8 @@ pnpm install && pnpm build
 HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs   # foreground; or: pnpm dev
 ```
 
-- Needs pi (`~/.pi/agent/bin/pi`) and herdr (`~/.local/bin/herdr`); paths and the rest of the config are in `.env.example`.
-- Data: `~/.piano/piano.sqlite` (projects only). Conversations stay in pi's session files.
+- Needs pi (`~/.pi/agent/bin/pi`); paths and the rest of the config are in `.env.example`.
+- Data: `~/.piano/piano.sqlite` (projects, repos, seen state, icons); chats folder `~/.piano/chats` (cwd of the Chats bucket, has its own `AGENTS.md`). Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
 
 ### Keep it running (launchd user agent)
 
@@ -25,6 +25,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.piano.server.plist
 
 - Update/restart: `pnpm build && launchctl kickstart -k gui/$(id -u)/dev.piano.server`
 - Uninstall: `launchctl bootout gui/$(id -u)/dev.piano.server && rm ~/Library/LaunchAgents/dev.piano.server.plist`
+- `PI_CLAUDE_CODE_CONFIG_DIR` points pi-claude-code at `~/.claude` so pi uses your Claude login (without it the provider reports logged out and pi fails with "No API key found"); after changing the plist, re-run the sed + bootout/bootstrap steps.
 - Logs: `tail -f ~/Library/Logs/piano/piano.{out,err}.log`
 - Run `sed` from the repo root. The agent's `PATH` is `~/.local/bin:~/.pi/agent/bin:~/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` (the mise shims give pi's children `node` and friends; the absolute `__NODE__` path is only for the program itself).
 

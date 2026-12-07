@@ -1,41 +1,39 @@
 <script setup lang="ts">
-import type { ChatSummary } from '#shared/types/chat'
+import type { ChatStatus, ChatSummary } from '#shared/types/chat'
 import type { PianoStatus } from '#shared/types/project'
 
-const colorMode = useColorMode()
-const route = useRoute()
-const toast = useToast()
-const { chats, remove } = useChats()
+const { chats } = useChats()
 useChatsPolling()
-const { projects, refresh: refreshProjects, create: createProject } = useProjects()
+const { projects, refresh: refreshProjects } = useProjects()
+const { chatItems, projectItems, openProjectForm } = useRowActions()
 usePoll(refreshProjects, 15000)
 
 const status = ref<PianoStatus>()
 const loadStatus = async () => { status.value = await $fetch<PianoStatus>('/api/status').catch(() => undefined) }
 usePoll(loadStatus, 15000)
-const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'} · herdr ${status.value.herdr}` : 'Status unavailable')
-const menu = computed(() => [
-  [{ label: statusLabel.value, icon: 'i-lucide-activity', disabled: true }],
-  [{ label: 'Toggle theme', icon: 'i-lucide-sun-moon', onSelect: () => { colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark' } }],
-])
-
-const newProjectOpen = ref(false)
-const projectName = ref('')
-const creatingProject = ref(false)
-const submitProject = async () => {
-  const name = projectName.value.trim()
-  if (!name || creatingProject.value) return
-  creatingProject.value = true
-  try {
-    const p = await createProject(name)
-    newProjectOpen.value = false
-    projectName.value = ''
-    await navigateTo(`/project/${p.id}`)
-  } catch (e) {
-    toast.add({ title: apiError(e, 'Could not create the project.').message, color: 'error' })
-  } finally { creatingProject.value = false }
-}
-
+const { muted, play } = useChime()
+let prev = new Map<string, ChatStatus>()
+watch(chats, (list) => {
+  if (finished(prev, list).length) play()
+  prev = new Map(list.map(c => [c.id, c.status]))
+})
+const pctClass = (p: number) => p > 90 ? 'text-error' : p > 70 ? 'text-warning' : ''
+const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+const windows = computed(() => {
+  const l = status.value?.limits
+  if (!l) return []
+  const now = Date.now()
+  return [{ label: '5h', w: l.fiveHour }, { label: '7d', w: l.sevenDay }]
+    .flatMap(({ label, w }) => w && w.resetsAt >= now ? [{ label, pct: Math.round(w.pct), resetsAt: w.resetsAt }] : [])
+})
+const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} resets ${fmt(w.resetsAt)}`).join(''))
+const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
+const repoPaths = computed(() => new Set(projects.value.flatMap(p => p.repos.map(r => r.path))))
+const chatsByRepo = computed(() => {
+  const m = new Map<string, ChatSummary[]>()
+  for (const c of chats.value) if (c.repo) (m.get(c.repo) ?? m.set(c.repo, []).get(c.repo)!).push(c)
+  return m // server order (updatedAt desc) is kept
+})
 const groups = computed(() => {
   const day = new Date().setHours(0, 0, 0, 0)
   const DAY = 86_400_000
@@ -46,28 +44,18 @@ const groups = computed(() => {
     { label: 'Older', items: [] as ChatSummary[] },
   ]
   for (const c of chats.value) {
+    if (c.repo && repoPaths.value.has(c.repo)) continue // shown under its project repo; orphans stay here
     const g = c.updatedAt >= day ? 0 : c.updatedAt >= day - DAY ? 1 : c.updatedAt >= day - 7 * DAY ? 2 : 3
     out[g]!.items.push(c)
   }
   return out.filter(g => g.items.length)
 })
+const railChats = computed(() => groups.value.flatMap(g => g.items))
+// Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
+const tree1 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border-accented) after:border-(--ui-border-accented)'
+const tree2 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border) after:border-(--ui-border)'
+const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-elevated'
 
-const pending = ref<ChatSummary>()
-const confirmOpen = computed({ get: () => !!pending.value, set: (v) => { if (!v) pending.value = undefined } })
-const deleting = ref(false)
-const confirmDelete = async () => {
-  const c = pending.value
-  if (!c) return
-  deleting.value = true
-  try {
-    await remove(c.id)
-    pending.value = undefined
-    if (route.params.id === c.id) await navigateTo('/')
-  } catch {
-    toast.add({ title: 'Could not delete the chat', color: 'error' })
-  } finally { deleting.value = false }
-}
-const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => { pending.value = c } }]]
 </script>
 
 <template>
@@ -103,19 +91,7 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
               <div v-for="g in groups" :key="g.label">
                 <h3 class="px-2 pb-1 text-xs font-medium text-muted">{{ g.label }}</h3>
                 <ul>
-                  <li v-for="c in g.items" :key="c.id" class="group relative">
-                    <NuxtLink
-                      :to="`/chat/${c.id}`"
-                      class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-elevated"
-                      active-class="bg-primary/10 font-medium text-highlighted"
-                    ><ChatStatusDot :status="c.status" /><span class="truncate">{{ c.title || 'New chat' }}</span></NuxtLink>
-                    <UDropdownMenu :items="rowMenu(c)" :content="{ align: 'end' }">
-                      <UButton
-                        icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${c.title || 'New chat'}`"
-                        class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
-                      />
-                    </UDropdownMenu>
-                  </li>
+                  <li v-for="c in g.items" :key="c.id"><ChatRow :chat="c" /></li>
                 </ul>
               </div>
             </nav>
@@ -124,57 +100,112 @@ const rowMenu = (c: ChatSummary) => [[{ label: 'Delete', icon: 'i-lucide-trash-2
             <div class="flex h-8 items-center justify-between ps-2">
               <h2 id="projects-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted"><UIcon name="i-lucide-folder" class="size-4" aria-hidden="true" />Projects</h2>
               <UTooltip text="New project">
-                <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New project" @click="newProjectOpen = true" />
+                <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New project" @click="openProjectForm()" />
               </UTooltip>
             </div>
             <nav aria-label="Projects" class="py-1">
               <p v-if="!projects.length" class="px-2 text-sm text-muted">No projects yet</p>
               <ul>
                 <li v-for="p in projects" :key="p.id">
-                  <NuxtLink
-                    :to="`/project/${p.id}`"
-                    class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-toned hover:bg-elevated"
-                    active-class="bg-primary/10 font-medium text-highlighted"
-                  ><UIcon name="i-lucide-folder" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
+                  <UContextMenu :items="projectItems(p)">
+                    <div class="group relative">
+                      <NuxtLink
+                        :to="`/project/${p.id}`"
+                        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-elevated"
+                        active-class="bg-primary/10 font-medium text-highlighted"
+                      ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
+                      <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
+                        <UButton
+                          icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${p.name}`"
+                          class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                        />
+                      </UDropdownMenu>
+                    </div>
+                  </UContextMenu>
+                  <ul class="ml-7">
+                    <li v-for="r in p.repos" :key="r.path" :class="tree1">
+                      <div class="group relative">
+                        <NuxtLink
+                          :to="`/project/${p.id}?cwd=${encodeURIComponent(r.path)}`"
+                          class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-muted hover:bg-elevated"
+                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ r.name }}</span></NuxtLink>
+                        <UTooltip :text="`New chat in ${r.name}`">
+                          <UButton
+                            :to="`/project/${p.id}?cwd=${encodeURIComponent(r.path)}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${r.name}`"
+                            class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
+                          />
+                        </UTooltip>
+                      </div>
+                      <ul class="ml-7">
+                        <li v-for="c in chatsByRepo.get(r.path) ?? []" :key="c.id" :class="tree2"><ChatRow :chat="c" /></li>
+                      </ul>
+                    </li>
+                  </ul>
                 </li>
               </ul>
             </nav>
           </section>
         </template>
-        <div v-else class="flex flex-col items-center gap-2">
+        <nav v-else aria-label="Chats and projects" class="flex flex-col items-center gap-4">
           <UTooltip text="New chat" :content="{ side: 'right' }">
             <UButton to="/" icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New chat" />
           </UTooltip>
-        </div>
+          <ul class="flex flex-col items-center gap-1">
+            <li v-for="c in railChats" :key="c.id">
+              <UContextMenu :items="chatItems(c)">
+                <UTooltip :text="c.title || 'New chat'" :content="{ side: 'right' }">
+                  <NuxtLink :to="`/chat/${c.id}`" :class="railLink" active-class="bg-primary/10 text-highlighted">
+                    <span class="sr-only">{{ c.title || 'New chat' }}</span><ChatStatusDot :status="c.status" :icon="c.icon" />
+                  </NuxtLink>
+                </UTooltip>
+              </UContextMenu>
+            </li>
+          </ul>
+          <UTooltip text="New project" :content="{ side: 'right' }">
+            <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New project" @click="openProjectForm()" />
+          </UTooltip>
+          <ul class="flex flex-col items-center gap-1">
+            <li v-for="p in projects" :key="p.id">
+              <UContextMenu :items="projectItems(p)">
+                <UTooltip :text="p.name" :content="{ side: 'right' }">
+                  <NuxtLink :to="`/project/${p.id}`" :class="railLink" active-class="bg-primary/10 text-highlighted">
+                    <UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ p.name }}</span>
+                  </NuxtLink>
+                </UTooltip>
+              </UContextMenu>
+            </li>
+          </ul>
+        </nav>
       </template>
       <template #footer="{ collapsed }">
-        <UDropdownMenu :items="menu" :content="{ side: 'top', align: 'start' }">
-          <UButton icon="i-lucide-settings-2" :label="collapsed ? undefined : 'Menu'" color="neutral" variant="ghost" block :square="collapsed" />
-        </UDropdownMenu>
+        <div class="flex w-full items-center gap-2" :class="collapsed ? 'flex-col' : 'justify-start'">
+          <UTooltip :text="collapsed ? `Toggle theme · ${statusLabel}` : 'Toggle theme'" :content="{ side: collapsed ? 'right' : 'top' }">
+            <UColorModeButton color="neutral" variant="ghost" />
+          </UTooltip>
+          <UTooltip :text="muted ? 'Unmute sound' : 'Mute sound'" :content="{ side: collapsed ? 'right' : 'top' }">
+            <UButton
+              :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" color="neutral" variant="ghost"
+              :aria-label="muted ? 'Unmute sound' : 'Mute sound'" :aria-pressed="muted" @click="muted = !muted"
+            />
+          </UTooltip>
+          <template v-if="windows.length">
+            <UTooltip v-if="collapsed" :content="{ side: 'right' }">
+              <UIcon name="i-lucide-gauge" class="size-4 text-muted" role="img" aria-label="Claude usage" />
+              <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
+            </UTooltip>
+            <UTooltip v-else>
+              <span class="truncate text-xs tabular-nums text-muted">
+                <template v-for="(w, i) in windows" :key="w.label"><template v-if="i"> · </template>{{ w.label }} <span :class="pctClass(w.pct)">{{ w.pct }}%</span></template>
+              </span>
+              <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
+            </UTooltip>
+          </template>
+          <span v-if="!collapsed" class="ml-auto truncate text-xs text-muted">{{ statusLabel }}</span>
+        </div>
       </template>
     </UDashboardSidebar>
     <slot />
     <TrustDialog />
-    <UModal v-model:open="newProjectOpen" title="New project">
-      <template #body>
-        <form id="new-project" @submit.prevent="submitProject">
-          <UInput v-model="projectName" placeholder="Project name" aria-label="Project name" class="w-full" autofocus />
-        </form>
-      </template>
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton label="Cancel" color="neutral" variant="soft" @click="newProjectOpen = false" />
-          <UButton type="submit" form="new-project" label="Create" :loading="creatingProject" :disabled="!projectName.trim()" />
-        </div>
-      </template>
-    </UModal>
-    <UModal v-model:open="confirmOpen" title="Delete this chat?" :description="pending?.title || 'New chat'">
-      <template #footer>
-        <div class="flex w-full justify-end gap-2">
-          <UButton label="Cancel" color="neutral" variant="soft" @click="pending = undefined" />
-          <UButton label="Delete" color="error" :loading="deleting" @click="confirmDelete" />
-        </div>
-      </template>
-    </UModal>
+    <RowActionDialogs />
   </UDashboardGroup>
 </template>

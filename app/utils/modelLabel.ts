@@ -22,3 +22,33 @@ export const levelFor = (next: ModelOption, current?: string, accessDefault?: st
 }
 
 export const sameModel = (a: ChatModel, m: ModelOption) => a.provider === m.provider && a.modelId === m.modelId
+
+/** pi's 'default' alias, named like 'Default (Claude Opus 5.5)'. */
+export const isPiDefault = (m: ModelOption) => /^Default \(/.test(m.name)
+
+const versionOf = (m: ModelOption) => (m.name.match(/\d+(\.\d+)*/)?.[0] ?? '').split('.').filter(Boolean).map(Number)
+const cmpVersion = (a: number[], b: number[]) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+    if (d) return d
+  }
+  return 0
+}
+
+/** Latest version of each family (pi's order) on top; the alias and older versions in `other`. */
+export const groupModels = (models: ModelOption[]) => {
+  const fam = (m: ModelOption) => `${m.provider}/${shortName(m.name).replace(/\s\d+(\.\d+)*\b/, '').replace(/\s+/g, ' ').trim()}`
+  const order = [...new Set(models.filter(m => !isPiDefault(m)).map(fam))]
+  const latest = new Map<string, ModelOption>()
+  for (const m of models) {
+    if (isPiDefault(m)) continue
+    const best = latest.get(fam(m))
+    if (!best || cmpVersion(versionOf(m), versionOf(best)) > 0) latest.set(fam(m), m)
+  }
+  const top = order.map(f => latest.get(f)!)
+  const other = models.filter(m => !top.includes(m)).sort((a, b) =>
+    Number(isPiDefault(b)) - Number(isPiDefault(a))
+    || order.indexOf(fam(a)) - order.indexOf(fam(b))
+    || cmpVersion(versionOf(b), versionOf(a)))
+  return { top, other }
+}

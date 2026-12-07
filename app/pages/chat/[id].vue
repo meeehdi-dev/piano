@@ -12,12 +12,8 @@ const found = computed(() => !!chat.value)
 const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
-const { messages, live, owner: streamOwner, terminal, queued, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
+const { messages, live, queued, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
 const { guard } = useTrust()
-
-// Owner: the stream's value wins (every frame carries it), else the detail.
-const owner = computed(() => streamOwner.value !== undefined ? streamOwner.value : chat.value?.owner ?? null)
-const readOnly = computed(() => owner.value === 'terminal')
 
 // --- optimistic user messages; dropped when the real entry (newer seq, same text) arrives
 interface Pending { requestId: string; text: string; baseSeq: number; queued: boolean }
@@ -27,14 +23,15 @@ const open = computed(() => pending.value.filter(p => !messages.value.some(m => 
 
 type Row = { id: string; role: 'user' | 'assistant'; parts: ChatMessage['parts']; error?: string; live?: boolean; queued?: boolean }
 const rows = computed<Row[]>(() => {
-  const out: Row[] = messages.value.map(m => ({ id: m.id, role: m.role, parts: m.parts, error: m.error }))
+  const merged = mergeLiveTools(messages.value, live.value.tools)
+  const out: Row[] = merged.messages.map(m => ({ id: m.id, role: m.role, parts: m.parts, error: m.error }))
   const user = (p: { requestId?: string; text: string }, i: number, q: boolean): Row => ({ id: `opt-${p.requestId ?? `q${i}`}`, role: 'user', parts: [{ type: 'text', text: p.text }], queued: q })
   open.value.filter(p => !p.queued).forEach((p, i) => out.push(user(p, i, false)))
   const l = live.value
-  if (l.status === 'running' || l.text || l.thinking || l.tools?.length) {
+  if (l.status === 'running' || l.text || l.thinking || merged.rest.length) {
     const parts: ChatMessage['parts'] = []
     if (l.thinking) parts.push({ type: 'reasoning', text: l.thinking })
-    parts.push(...(l.tools ?? []))
+    parts.push(...merged.rest)
     if (l.text) parts.push({ type: 'text', text: l.text })
     out.push({ id: 'live', role: 'assistant', parts, live: true })
   }
@@ -44,6 +41,7 @@ const rows = computed<Row[]>(() => {
   ;(queued.value ?? []).filter(t => !mine.some(p => p.text === t)).forEach((t, i) => out.push(user({ text: t }, i + mine.length, true)))
   return out
 })
+const liveIds = computed(() => new Set(live.value.tools?.map(t => t.id)))
 const rowById = computed(() => new Map(rows.value.map(r => [r.id, r])))
 
 const running = computed(() => live.value.status === 'running' || open.value.some(p => !p.queued) && live.value.status !== 'error')
@@ -58,13 +56,19 @@ watch(() => live.value.status, async (s, prev) => {
   }
 })
 
-const input = ref('')
+const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
   const text = input.value.trim()
-  if (!text || readOnly.value) return
+  if (!text) return
   const p: Pending = { requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), queued: running.value }
   pending.value.push(p)
   input.value = ''
+  if (p.queued) stick()
+  else {
+    // Keep our message in view while the reply fits; the composable follows the bottom once it doesn't.
+    await nextTick()
+    anchor(Array.from(content.value?.querySelectorAll<HTMLElement>('[data-role=user]') ?? []).at(-1) ?? null)
+  }
   try {
     const r = await guard(() => $fetch<{ disposition?: string }>(`/api/chats/${id.value}/messages`, { method: 'POST', body: { text, requestId: p.requestId } }))
     if (r?.disposition === 'queued') p.queued = true
@@ -85,7 +89,7 @@ const stop = async () => {
     if (texts.length) input.value = [...texts, input.value].filter(Boolean).join('\n\n')
   } catch (e) { toast.add({ title: apiError(e, 'Could not stop the run.').message, color: 'error' }) }
 }
-watch(id, () => { pending.value = []; input.value = '' })
+watch(id, () => { pending.value = [] })
 
 // --- extension dialog
 const answering = ref(false)
@@ -98,28 +102,17 @@ const answer = async (body: { value?: string; confirmed?: boolean; cancelled?: t
   finally { answering.value = false }
 }
 
-// --- hand the session to the terminal (herdr tab running `pi --session`)
-const opening = ref(false)
-const openInTerminal = async () => {
-  opening.value = true
-  try {
-    await $fetch(`/api/chats/${id.value}/open-in-terminal`, { method: 'POST' })
-    toast.add({ title: 'Opened in terminal. Resume there to see piano\'s turns.' })
-  } catch (e) { toast.add({ title: apiError(e, 'Could not open in terminal.').message, color: 'error' }) }
-  finally { opening.value = false }
-}
-
 // --- load older when the top sentinel scrolls into view, keeping the viewport where it was
 const top = useTemplateRef<HTMLElement>('top')
-const scroller = (el: HTMLElement | null) => {
-  for (let n = el?.parentElement; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n
-}
+const content = useTemplateRef<HTMLElement>('content')
+const { stuck, stick, anchor } = useStickToBottom(content, id)
 const older = async () => {
-  const sc = scroller(top.value)
+  const sc = scrollParent(top.value)
+  if (stuck.value && sc && sc.scrollHeight > sc.clientHeight) return
   const before = sc?.scrollHeight ?? 0
   await loadOlder()
   await nextTick()
-  if (sc) sc.scrollTop += sc.scrollHeight - before
+  if (sc && !stuck.value) sc.scrollTop += sc.scrollHeight - before
 }
 onMounted(() => {
   const io = new IntersectionObserver(([e]) => { if (e?.isIntersecting) void older() })
@@ -130,6 +123,13 @@ onMounted(() => {
 // --- model picker: seeded from the chat, PATCH on change, rolled back on error
 const modelState = ref<ChatModel | null>(null)
 watch(() => chat.value?.model ?? null, (m) => { modelState.value = m }, { immediate: true })
+const { models, defaultModel, load: loadModels } = useModels()
+onMounted(loadModels)
+const usage = computed(() => {
+  const m = modelState.value ?? defaultModel.value
+  const win = m ? models.value.find(o => o.provider === m.provider && o.modelId === m.modelId)?.contextWindow : undefined
+  return contextLabel(chat.value?.context.tokens ?? null, win, chat.value?.context.autoCompact ?? false)
+})
 const model = computed({
   get: () => modelState.value,
   async set(next) {
@@ -163,11 +163,9 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
           <UDashboardSidebarCollapse color="neutral" />
-          <UIcon name="i-lucide-message-square" class="me-1.5 size-5 shrink-0 self-center" aria-hidden="true" />
         </template>
         <template v-if="found" #right>
-          <UButton v-if="chat?.project" :to="`/project/${chat.project.id}`" :label="chat.project.name" icon="i-lucide-folder" color="neutral" variant="ghost" size="sm" />
-          <UButton v-if="!readOnly && !running" label="Open in terminal" icon="i-lucide-square-terminal" color="neutral" variant="ghost" size="sm" :loading="opening" @click="openInTerminal" />
+          <span :class="['px-2 text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']" :aria-label="`Context usage ${usage.text}`">{{ usage.text }}</span>
         </template>
       </UDashboardNavbar>
     </template>
@@ -186,13 +184,16 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         </div>
       </div>
       <UContainer v-else class="w-full flex-1 py-4">
+        <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
-        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="true">
+        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
-              <UChatReasoning v-if="part.type === 'reasoning'" :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text" />
-              <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="!!rowById.get(message.id)?.live" />
+              <UChatReasoning v-if="part.type === 'reasoning'" :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text">
+                <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text" />
+              </UChatReasoning>
+              <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="!!rowById.get(message.id)?.live || (live.status === 'running' && liveIds.has(part.id))" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
             </template>
@@ -201,18 +202,15 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
           </template>
         </UChatMessages>
         <p v-if="live.status === 'error' && live.error" class="mt-2 text-sm text-error" role="alert">{{ live.error }}</p>
+        </div>
       </UContainer>
     </template>
 
     <template v-if="found" #footer>
       <div class="bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
-        <ChatDialogCard v-if="live.dialog && !readOnly" :dialog="live.dialog" :busy="answering" @answer="answer" />
-        <div v-if="readOnly" class="flex items-center gap-2 rounded-lg bg-(--ui-bg-base) p-3 text-sm text-muted" role="status">
-          <UIcon name="i-lucide-square-terminal" class="size-4 shrink-0" aria-hidden="true" />
-          <span>Open in terminal · <code>pi</code> in {{ (terminal ?? chat?.terminal)?.workspaceId ?? 'herdr' }}. Following live, read-only.</span>
-        </div>
-        <ChatComposer v-else v-model="input" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
+        <ChatDialogCard v-if="live.dialog" :dialog="live.dialog" :busy="answering" @answer="answer" />
+        <ChatComposer v-model="input" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
       </UContainer>
       </div>
     </template>

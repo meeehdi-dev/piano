@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import type { ChatSummary } from '#shared/types/chat'
-import type { Project, Worktree } from '#shared/types/project'
+import type { Project } from '#shared/types/project'
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
 const toast = useToast()
-const { refresh: refreshProjects } = useProjects()
+const { projects, refresh: refreshProjects } = useProjects()
+const { projectItems, openRepoPicker } = useRowActions()
 const { create } = useChats()
 const { guard } = useTrust()
 const { defaultModel, load } = useModels()
@@ -28,53 +29,37 @@ const fail = (e: unknown, fallback: string) => {
 // --- repos
 const repoPath = ref('')
 const addingRepo = ref(false)
-const { data: suggestions } = await useAsyncData('repo-suggest', () => $fetch<Array<{ path: string; name: string }>>('/api/repos/suggest').catch(() => []), { default: () => [] })
-const known = computed(() => new Set(project.value?.repos.map(r => r.path)))
-const suggestItems = computed(() => suggestions.value.filter(s => !known.value.has(s.path)).map(s => ({ label: s.name, description: s.path, value: s.path })))
-const addRepo = async (path = repoPath.value) => {
-  path = path.trim()
+const addRepo = async () => {
+  const path = repoPath.value.trim()
   if (!path || addingRepo.value) return
   addingRepo.value = true
   try {
-    const r = await $fetch<{ herdr?: string }>(`/api/projects/${id.value}/repos`, { method: 'POST', body: { path } })
+    await $fetch(`/api/projects/${id.value}/repos`, { method: 'POST', body: { path } })
     repoPath.value = ''
-    await refresh()
-    void refreshProjects()
-    if (r?.herdr === 'offline') toast.add({ title: 'Repo added. herdr is offline, so no workspace was created.', color: 'warning' })
+    await Promise.all([refreshProjects(), refresh()]) // refreshProjects swallows errors; the watcher covers external changes
   } catch (e) { fail(e, 'Could not add the repo.') } finally { addingRepo.value = false }
 }
 const removeRepo = async (path: string) => {
   try {
     await $fetch(`/api/projects/${id.value}/repos`, { method: 'DELETE', query: { path } })
-    await refresh()
-    void refreshProjects()
+    await Promise.all([refreshProjects(), refresh()])
   } catch (e) { fail(e, 'Could not remove the repo.') }
 }
 
-// --- worktrees
-const wt = reactive({ repo: '', branch: '', base: 'main' })
-const creatingWt = ref(false)
-const repoItems = computed(() => project.value?.repos.map(r => ({ label: r.name, value: r.path })) ?? [])
-watchEffect(() => { if (!wt.repo && repoItems.value[0]) wt.repo = repoItems.value[0].value })
-const createWorktree = async () => {
-  if (!wt.repo || !wt.branch.trim() || !wt.base.trim() || creatingWt.value) return
-  creatingWt.value = true
-  try {
-    await $fetch<Worktree>(`/api/projects/${id.value}/worktrees`, { method: 'POST', body: { repo: wt.repo, branch: wt.branch.trim(), base: wt.base.trim() } })
-    wt.branch = ''
-    await refresh()
-  } catch (e) { fail(e, 'Could not create the worktree.') } finally { creatingWt.value = false }
-}
-
 // --- new chat
-const cwdItems = computed(() => project.value?.repos.flatMap(r => [
-  { label: r.name, description: r.path, value: r.path },
-  ...r.worktrees.map(w => ({ label: `${r.name} · ${w.branch}`, description: w.path, value: w.path })),
-]) ?? [])
+const cwdItems = computed(() => project.value?.repos.map(r => ({ label: r.name, description: r.path, value: r.path })) ?? [])
 const cwd = ref('')
-watchEffect(() => { if ((!cwd.value || !cwdItems.value.some(i => i.value === cwd.value)) && cwdItems.value[0]) cwd.value = cwdItems.value[0].value })
+const wanted = ref(typeof route.query.cwd === 'string' ? route.query.cwd : '') // applied once the repos have loaded
+watch(() => route.query.cwd, (q) => { wanted.value = typeof q === 'string' ? q : '' })
+watchEffect(() => {
+  const items = cwdItems.value
+  if (!items.length) return
+  // A ?cwd= that matches no repo is dropped, so the first-repo default still applies.
+  if (wanted.value) { if (items.some(i => i.value === wanted.value)) cwd.value = wanted.value; wanted.value = '' }
+  if (!cwd.value || !items.some(i => i.value === cwd.value)) cwd.value = items[0]!.value
+})
 const model = ref(defaultModel.value)
-const text = ref('')
+const text = useDraft(() => cwd.value ? `project:${id.value}:${cwd.value}` : undefined)
 const busy = ref(false)
 const start = async () => {
   const t = text.value.trim()
@@ -83,36 +68,13 @@ const start = async () => {
   try {
     const chatId = await guard(() => create(t, model.value, cwd.value))
     if (!chatId) { text.value = ''; busy.value = false; return }
+    text.value = '' // removes the stored draft
     await navigateTo(`/chat/${chatId}`)
   } catch (e) { fail(e, 'Could not start the chat. Try again.'); busy.value = false }
 }
 
-// --- rename / delete
-const renaming = ref(false)
-const name = ref('')
-const rename = async () => {
-  const n = name.value.trim()
-  renaming.value = false
-  if (!n || n === project.value?.name) return
-  try {
-    await $fetch(`/api/projects/${id.value}`, { method: 'PATCH', body: { name: n } })
-    await refresh()
-    void refreshProjects()
-  } catch (e) { fail(e, 'Could not rename the project.') }
-}
-const confirmOpen = ref(false)
-const removeProject = async () => {
-  try {
-    await $fetch(`/api/projects/${id.value}`, { method: 'DELETE' })
-    confirmOpen.value = false
-    await refreshProjects()
-    await navigateTo('/')
-  } catch (e) { fail(e, 'Could not delete the project.') }
-}
-const menu = computed(() => [[
-  { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => { name.value = project.value?.name ?? ''; renaming.value = true } },
-  { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => { confirmOpen.value = true } },
-]])
+// Edits/repo adds from the shared dialogs bump updatedAt in the shared list.
+watch(() => [id.value, projects.value.find(p => p.id === id.value)?.updatedAt] as const, ([i, t], [oi, ot]) => { if (i === oi && ot !== undefined && t !== ot) void refresh() })
 </script>
 
 <template>
@@ -121,10 +83,10 @@ const menu = computed(() => [[
       <UDashboardNavbar :title="project?.name ?? (notFound ? 'Not found' : 'Project')" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
           <UDashboardSidebarCollapse color="neutral" />
-          <UIcon name="i-lucide-folder" class="me-1.5 size-5 shrink-0 self-center" aria-hidden="true" />
+          <UIcon v-if="project" :name="`i-lucide-${project.icon ?? 'folder'}`" class="size-5 shrink-0 text-toned" aria-hidden="true" />
         </template>
         <template v-if="project" #right>
-          <UDropdownMenu :items="menu" :content="{ align: 'end' }">
+          <UDropdownMenu :items="projectItems(project)" :content="{ align: 'end' }">
             <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" aria-label="Project options" />
           </UDropdownMenu>
         </template>
@@ -141,11 +103,6 @@ const menu = computed(() => [[
       </div>
 
       <div v-else class="mx-auto w-full max-w-3xl space-y-8">
-        <form v-if="renaming" class="flex gap-2" @submit.prevent="rename">
-          <UInput v-model="name" aria-label="Project name" class="flex-1" autofocus />
-          <UButton type="submit" label="Save" />
-        </form>
-
         <section aria-labelledby="new-chat" class="space-y-2">
           <h2 id="new-chat" class="text-sm font-medium text-muted">New chat</h2>
           <template v-if="cwdItems.length">
@@ -161,11 +118,7 @@ const menu = computed(() => [[
           <h2 id="chats" class="text-sm font-medium text-muted">Chats</h2>
           <p v-if="!chats.length" class="text-sm text-muted">No chats in this project yet.</p>
           <ul>
-            <li v-for="c in chats" :key="c.id">
-              <NuxtLink :to="`/chat/${c.id}`" class="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-toned hover:bg-elevated">
-                <ChatStatusDot :status="c.status" /><span class="truncate">{{ c.title || 'New chat' }}</span>
-              </NuxtLink>
-            </li>
+            <li v-for="c in chats" :key="c.id"><ChatRow :chat="c" :on-done="loadChats" /></li>
           </ul>
         </section>
 
@@ -180,44 +133,18 @@ const menu = computed(() => [[
               </div>
               <UButton icon="i-lucide-x" color="neutral" variant="ghost" size="xs" :aria-label="`Remove ${r.name}`" @click="removeRepo(r.path)" />
             </div>
-            <ul v-if="r.worktrees.length" class="mt-2 space-y-1">
-              <li v-for="w in r.worktrees" :key="w.path" class="flex items-center gap-2 text-xs text-toned">
-                <UIcon name="i-lucide-git-branch" class="size-3.5 shrink-0" aria-hidden="true" />
-                <span class="font-medium">{{ w.branch }}</span><span class="truncate text-muted">{{ w.path }}</span>
-              </li>
-            </ul>
           </article>
 
           <form class="space-y-2" @submit.prevent="addRepo()">
             <div class="flex gap-2">
               <UInput v-model="repoPath" placeholder="/absolute/path/to/repo" aria-label="Repo path" class="flex-1" autocomplete="off" spellcheck="false" />
               <UButton type="submit" label="Add repo" icon="i-lucide-plus" :loading="addingRepo" :disabled="!repoPath.trim()" />
-            </div>
-            <div v-if="suggestItems.length" class="flex flex-wrap gap-2" role="group" aria-label="Suggested repos">
-              <UButton v-for="s in suggestItems" :key="s.value" :label="s.label" :title="s.value" color="neutral" variant="soft" size="xs" :disabled="addingRepo" @click="addRepo(s.value)" />
+              <UButton label="Browse…" icon="i-lucide-folder-search" color="neutral" variant="soft" @click="openRepoPicker(project)" />
             </div>
           </form>
         </section>
 
-        <section v-if="project.repos.length" aria-labelledby="wt" class="space-y-2">
-          <h2 id="wt" class="text-sm font-medium text-muted">New worktree</h2>
-          <form class="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]" @submit.prevent="createWorktree">
-            <USelectMenu v-model="wt.repo" :items="repoItems" value-key="value" :search-input="false" aria-label="Repo" />
-            <UInput v-model="wt.branch" placeholder="New branch" aria-label="Branch" autocomplete="off" spellcheck="false" />
-            <UInput v-model="wt.base" placeholder="Base (e.g. main)" aria-label="Base ref" autocomplete="off" spellcheck="false" />
-            <UButton type="submit" label="Create" :loading="creatingWt" :disabled="!wt.branch.trim() || !wt.base.trim()" />
-          </form>
-        </section>
       </div>
     </template>
   </UDashboardPanel>
-
-  <UModal v-model:open="confirmOpen" title="Delete this project?" description="Only piano's record is removed. Repos, worktrees and herdr workspaces stay.">
-    <template #footer>
-      <div class="flex w-full justify-end gap-2">
-        <UButton label="Cancel" color="neutral" variant="soft" @click="confirmOpen = false" />
-        <UButton label="Delete" color="error" @click="removeProject" />
-      </div>
-    </template>
-  </UModal>
 </template>

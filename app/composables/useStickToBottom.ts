@@ -1,0 +1,79 @@
+import type { Ref } from 'vue'
+
+export const scrollParent = (el: HTMLElement | null) => {
+  for (let n = el?.parentElement; n; n = n.parentElement) if (/(auto|scroll)/.test(getComputedStyle(n).overflowY)) return n
+}
+
+// Keeps the scroller pinned to the bottom of `content` until the user scrolls away.
+export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref<unknown>) => {
+  const stuck = ref(true)
+  let sc: HTMLElement | undefined
+  let lastIntent = 0
+  const intent = () => { lastIntent = Date.now() }
+  const toBottom = () => { if (sc) sc.scrollTop = sc.scrollHeight }
+  // Set while a just-sent message is kept in view (see anchoredTarget); cleared by user intent, overflow or chat change.
+  let anchorEl: HTMLElement | null = null
+  const settle = () => {
+    if (!sc || !anchorEl) return
+    if (!anchorEl.isConnected) { anchorEl = null; stuck.value = true; toBottom(); return }
+    const top = Math.max(anchorEl.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 8, 0)
+    const t = anchoredTarget(top, sc.scrollTop, sc.scrollHeight, sc.clientHeight)
+    if (t.mode === 'stuck') { anchorEl = null; stuck.value = true; toBottom() } else sc.scrollTop = t.top
+  }
+
+  const onScroll = () => {
+    if (anchorEl) {
+      if (Date.now() - lastIntent >= 500) return
+      anchorEl = null
+    }
+    if (sc) stuck.value = nextStuck(stuck.value, sc.scrollHeight - sc.scrollTop - sc.clientHeight, Date.now() - lastIntent < 500)
+  }
+  const onWheel = (e: WheelEvent) => { if (e.deltaY < 0) intent() }
+  const onPointer = (e: PointerEvent) => { if (e.target === sc) intent() }
+  const onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) intent()
+  }
+
+  watch(content, (el, _, onCleanup) => {
+    sc = scrollParent(el)
+    if (!el || !sc) return
+    const s = sc
+    let prevH = s.clientHeight
+    const ro = new ResizeObserver(() => {
+      const h = s.clientHeight
+      if (anchorEl) settle()
+      else if (stuck.value) toBottom()
+      else if (h !== prevH) s.scrollTop = keepBottom(prevH, h, s.scrollTop) // no user intent, so the scroll handler can't unstick
+      prevH = h
+    })
+    ro.observe(el)
+    ro.observe(s)
+    s.addEventListener('scroll', onScroll, { passive: true })
+    s.addEventListener('wheel', onWheel, { passive: true })
+    s.addEventListener('touchmove', intent, { passive: true })
+    s.addEventListener('pointerdown', onPointer)
+    window.addEventListener('keydown', onKey)
+    if (stuck.value) toBottom()
+    onCleanup(() => {
+      ro.disconnect()
+      s.removeEventListener('scroll', onScroll)
+      s.removeEventListener('wheel', onWheel)
+      s.removeEventListener('touchmove', intent)
+      s.removeEventListener('pointerdown', onPointer)
+      window.removeEventListener('keydown', onKey)
+    })
+  }, { flush: 'post' })
+
+  watch(resetKey, () => { anchorEl = null; stuck.value = true; toBottom() })
+
+  const stick = () => { anchorEl = null; stuck.value = true; toBottom() }
+  const anchor = (el: HTMLElement | null) => {
+    if (!el) return stick()
+    anchorEl = el
+    stuck.value = false
+    settle()
+  }
+  return { stuck, stick, anchor }
+}

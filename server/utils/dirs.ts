@@ -1,0 +1,52 @@
+import { Effect } from 'effect'
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import type { DirEntry, DirListing } from '../../shared/types/project'
+import { BadRequest } from '../services/Errors'
+
+const msg = (e: unknown) => {
+  const c = (e as { code?: string }).code
+  return c === 'ENOENT' ? 'Folder not found'
+    : c === 'ENOTDIR' ? 'Not a folder'
+    : c === 'EACCES' || c === 'EPERM' ? 'Permission denied'
+    : 'Cannot read folder'
+}
+
+/** Subfolders of an absolute path inside `root` (default: home). Never lists files or contents. */
+export const listDirs = (
+  pathIn?: unknown,
+  opts: { hidden?: boolean; root?: string; limit?: number } = {},
+): Effect.Effect<DirListing, BadRequest> =>
+  Effect.try({
+    try: (): DirListing => {
+      const rootRaw = resolve(opts.root ?? homedir())
+      const rootReal = realpathSync(rootRaw)
+      const p = pathIn ?? rootReal
+      if (typeof p !== 'string' || !isAbsolute(p)) throw new BadRequest({ message: 'Path must be absolute' })
+      const under = (x: string) => [rootReal, rootRaw].some((r) => x === r || x.startsWith(r + '/'))
+      const outside = new BadRequest({ message: 'Outside your home folder' })
+      // Check before realpath so paths outside home don't leak whether they exist.
+      if (!under(resolve(p))) throw outside
+      const real = realpathSync(p)
+      if (!under(real)) throw outside
+      if (!statSync(real).isDirectory()) throw new BadRequest({ message: 'Not a folder' })
+      const limit = opts.limit ?? 1000
+      // Symlinks only count when they resolve to a folder inside the root.
+      const linkOk = (path: string) => { try { const r = realpathSync(path); return under(r) && statSync(r).isDirectory() } catch { return false } }
+      const all = readdirSync(real, { withFileTypes: true })
+        .filter((d) => d.name !== '.git' && (opts.hidden || !d.name.startsWith('.')))
+        .filter((d) => d.isDirectory() || (d.isSymbolicLink() && linkOk(join(real, d.name))))
+        .map((d) => d.name)
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+      const entries: DirEntry[] = all.slice(0, limit).map((name) => ({ name, path: join(real, name), isRepo: existsSync(join(real, name, '.git')) }))
+      return {
+        path: real,
+        parent: real === rootReal ? null : dirname(real),
+        isRepo: existsSync(join(real, '.git')),
+        entries,
+        truncated: all.length > limit,
+      }
+    },
+    catch: (e) => (e instanceof BadRequest ? e : new BadRequest({ message: msg(e) })),
+  })

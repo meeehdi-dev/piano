@@ -24,6 +24,9 @@ export const MIGRATIONS: ReadonlyArray<string> = [
     session_id TEXT PRIMARY KEY,
     seen_at INTEGER NOT NULL
   )`,
+  `ALTER TABLE project ADD COLUMN icon TEXT`,
+  `CREATE TABLE IF NOT EXISTS chat_icon (session_id TEXT PRIMARY KEY, icon TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS repo_worktree (repo TEXT NOT NULL, path TEXT NOT NULL, branch TEXT NOT NULL, PRIMARY KEY (repo, path))`,
 ]
 
 export const openDb = (dataDir: string): DatabaseSync => {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatDialog, ChatLive, ChatModel, ModelOption } from '../../shared/types/chat'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
+import { normIcon } from '../utils/icons'
 import { thinkingLevels } from '../utils/thinking'
 import { AppConfig } from './Config'
 import { defaultAgentDir, Trust, TrustRequired } from './Trust'
@@ -46,7 +47,7 @@ export interface MakePiOptions {
 
 const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle' })
 
-/** piano's own runtime/herdr context must not leak into pi (herdr integration, Nitro/Nuxt config). */
+/** piano's own runtime context must not leak into pi (Nitro/Nuxt config). HERDR_*: hygiene, so a piano started inside a herdr pane doesn't report its children into that pane. */
 const DROP_ENV = /^(HERDR_|NITRO_|NUXT_)|^(OSC7577_TOKEN|NODE_ENV|PORT|HOST)$/
 
 export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
@@ -59,6 +60,13 @@ export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
 export const cleanTitle = (raw: string): string =>
   (raw.split('\n').map((l) => l.trim()).find(Boolean) ?? '')
     .replace(/^(title\s*:\s*)/i, '').replace(/^[#>*\-\s"'`]+|["'`*\s.]+$/g, '').slice(0, 60).trim()
+
+/** Two-line title call reply: line 1 title, line 2 lucide icon (dropped when not a real lucide name). */
+export const parseTitleIcon = (raw: string): { title: string; icon?: string } => {
+  const lines = raw.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('```'))
+  const icon = lines[1] ? normIcon(lines[1].replace(/^icon\s*:\s*/i, '')) : undefined
+  return { title: cleanTitle(lines[0] ?? ''), ...(icon ? { icon } : {}) }
+}
 
 /** Cheapest title model: claude-code/claude-haiku-*, then anthropic/claude-haiku-*, else the session's own. */
 export const pickCheapModel = (models: ReadonlyArray<ModelOption>, current?: ChatModel | null): ChatModel | undefined => {
@@ -192,12 +200,12 @@ export const makePi = (o: MakePiOptions) => {
     pushLive(p)
   }
 
-  /** Spawns `pi --mode rpc [--session file]` in `cwd`, after the trust check. Not yet in the pool. */
-  const spawnProc = async (cwd: string, file?: string): Promise<Proc> => {
+  /** Spawns `pi --mode rpc [--session file] [...extra]` in `cwd`, after the trust check. Not yet in the pool. */
+  const spawnProc = async (cwd: string, file?: string, extra: string[] = []): Promise<Proc> => {
     if (!existsSync(cwd)) throw new PiError({ message: 'folder missing' })
     const trust = await o.trust.check(cwd)
     if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
-    const args = ['--mode', 'rpc', ...(file ? ['--session', file] : [])]
+    const args = ['--mode', 'rpc', ...(file ? ['--session', file] : []), ...extra]
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
     return startChild(args, cwd, file)
@@ -280,6 +288,17 @@ export const makePi = (o: MakePiOptions) => {
         throw e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'could not start chat' })
       }
     },
+    /** Fork `source` into a new session owned by `cwd` (`pi --fork`; header cwd = `cwd`). The process is closed afterwards, never pooled. */
+    async fork(a: { cwd: string; source: string }): Promise<{ sessionFile: string; sessionId: string }> {
+      const p = await spawnProc(a.cwd, undefined, ['--fork', a.source])
+      try {
+        const st = await p.client.request<PiState>({ type: 'get_state' })
+        if (!st?.sessionFile || !st.sessionId) throw new Error('pi returned no session')
+        return { sessionFile: st.sessionFile, sessionId: st.sessionId }
+      } catch (e) {
+        throw e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'could not fork session' })
+      } finally { await closeProc(p) }
+    },
     /** Idle → `prompt`; running → `prompt` with `streamingBehavior: "steer"`. */
     async send(file: string, cwd: string, message: string) {
       crashed.delete(file)
@@ -347,6 +366,7 @@ export const makePi = (o: MakePiOptions) => {
         const d = await p.client.request<{ models: any[] }>({ type: 'get_available_models' })
         const models = (d?.models ?? []).map((m): ModelOption => ({
           provider: m.provider, modelId: m.id, name: m.name ?? m.id, reasoning: !!m.reasoning, thinkingLevels: thinkingLevels(m),
+          ...(typeof m.contextWindow === 'number' ? { contextWindow: m.contextWindow } : {}),
         }))
         modelCache = { at: Date.now(), models }
         return models
@@ -360,23 +380,29 @@ export const makePi = (o: MakePiOptions) => {
         return { provider: s.defaultProvider, modelId: s.defaultModel, ...(s.defaultThinkingLevel ? { thinkingLevel: s.defaultThinkingLevel } : {}) }
       } catch { return null }
     },
+    /** `compaction.enabled` from settings.json (default true). */
+    autoCompact(): boolean {
+      // shortcut: global settings only, ignores project .pi/settings.json; upgrade if a project overrides it
+      try { return JSON.parse(readFileSync(join(o.agentDir, 'settings.json'), 'utf8')).compaction?.enabled ?? true } catch { return true }
+    },
     /** Title via `pi -p` (cheap model), then `set_session_name` only while still unnamed. Uses the live process only; never spawns. */
-    async autoTitle(a: { file: string; cwd: string; user: string; reply: string; current?: ChatModel | null }): Promise<string | undefined> {
+    async autoTitle(a: { file: string; cwd: string; user: string; reply: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string } | undefined> {
       const named = async () => {
         const p = procs.get(a.file)
         return p ? !!(await p.client.request<PiState>({ type: 'get_state' })).sessionName : true // gone: give up
       }
       if (await named()) return undefined
       const model = pickCheapModel(await api.models(), a.current)
-      const prompt = `Write a title of at most 6 words for this conversation. Reply with the title only.\n\nUser:\n${a.user.slice(0, 2000)}\n\nAssistant:\n${a.reply.slice(0, 2000)}`
+      const prompt = `Reply with exactly two lines. Line 1: a title of at most 6 words for this conversation. Line 2: one lucide icon name (kebab-case, e.g. "rocket") for its topic.\n\nUser:\n${a.user.slice(0, 2000)}\n\nAssistant:\n${a.reply.slice(0, 2000)}`
       const out = await oneShot(['-p', '--no-session', '--no-tools', '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-mcp',
         '--thinking', 'off', ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []), prompt])
-      const title = cleanTitle(out)
-      if (!title) return undefined
-      // A `/name` typed meanwhile wins.
-      if (await named()) return undefined
+      const { title, icon } = parseTitleIcon(out)
+      const res = { ...(title ? { title } : {}), ...(icon ? { icon } : {}) }
+      if (!title) return icon ? res : undefined
+      // A `/name` typed meanwhile wins (icon still kept).
+      if (await named()) return icon ? { icon } : undefined
       await procs.get(a.file)!.client.request({ type: 'set_session_name', name: title })
-      return title
+      return res
     },
   }
 

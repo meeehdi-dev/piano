@@ -2,23 +2,22 @@ import { Context, Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { execFile } from 'node:child_process'
 import { existsSync, watch as fsWatch } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { basename, dirname, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import type {
   ChatDetail, ChatEntriesPage, ChatLive, ChatModel, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
 } from '../../shared/types/chat'
-import { pageOf, type SessionView } from '../utils/sessionFile'
+import { pageOf, type RateLimit, type SessionView } from '../utils/sessionFile'
 import { AppConfig } from './Config'
 import { Db } from './Db'
 import { BadRequest, NotFound } from './Errors'
-import { Herdr, type AgentInfo, type AgentMap, type AgentSnapshot } from './Herdr'
-import { Pi, piEffect, type PiApi, type PiEvent } from './Pi'
+import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
 import { Projects } from './Projects'
+import { addWorktree, canon, checkBranch, isWorktreeOf } from '../utils/git'
 import { Sessions } from './Sessions'
 
-/** The request is valid but the session is held by someone else (terminal pi, a running piano process). */
+/** The request is valid but the session is held by someone else (a running piano process). */
 export class Conflict extends Schema.TaggedError<Conflict>()('Conflict', { message: Schema.String }) {}
 
-type Owner = 'piano' | 'terminal' | null
 interface Loc { file: string; cwd: string }
 /** A chat piano just created whose file pi has not written yet. */
 interface Pending extends Loc { text: string; model: ChatModel | null; createdAt: number }
@@ -26,7 +25,7 @@ interface Pending extends Loc { text: string; model: ChatModel | null; createdAt
 const PENDING_TTL_MS = 3 * 60_000
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
-/** `blocked` = dialog or herdr blocked; `running` = piano streaming or herdr working; `done` = reply newer than seen. */
+/** `blocked` = dialog pending; `running` = piano streaming; `done` = reply newer than seen. */
 export const computeStatus = (a: { running: boolean; blocked: boolean; lastAssistantAt?: number; seenAt?: number }): ChatStatus =>
   a.blocked ? 'blocked'
     : a.running ? 'running'
@@ -54,9 +53,10 @@ export interface MakeChatsDeps {
   db: Context.Service.Shape<typeof Db>
   sessions: Context.Service.Shape<typeof Sessions>
   pi: PiApi
-  herdr: Context.Service.Shape<typeof Herdr>
   projects: Context.Service.Shape<typeof Projects>
   chatsCwd: string
+  /** Worktrees live in `<dataDir>/worktrees/<repo name>/<branch>`. */
+  dataDir: string
   /** Defaults to macOS `/usr/bin/trash` (what pi's /resume uses). */
   trashBin?: string
 }
@@ -64,7 +64,7 @@ export interface MakeChatsDeps {
 const UPSERT_SEEN = 'INSERT INTO session_seen (session_id, seen_at) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET seen_at = excluded.seen_at'
 
 export const makeChats = (d: MakeChatsDeps) => {
-  const { db, sessions, pi, herdr, projects } = d
+  const { db, sessions, pi, projects } = d
   const chatsCwd = resolve(d.chatsCwd)
   const trashBin = d.trashBin ?? '/usr/bin/trash'
 
@@ -76,22 +76,19 @@ export const makeChats = (d: MakeChatsDeps) => {
   const titled = new Set<string>()
   /** requestId → response: a retried POST must not prompt twice. */
   const answers = new Map<string, { disposition: string }>()
-  let chatsWorkspace: string | undefined
 
   const sizeOf = (file: string) => Effect.promise(() => stat(file).then((s) => s.size, () => 0))
   const remember = (file: string) => sizeOf(file).pipe(Effect.tap((n) => Effect.sync(() => lastSize.set(file, n))))
 
   // ---- lookup -------------------------------------------------------------------------------
 
+  interface Known { cwd: string; repo?: string; branch?: string; missing?: true; projectId?: string }
+
   /** Chats cwd + every project repo and worktree. */
-  const knownCwds = Effect.gen(function*() {
-    const out = [chatsCwd]
-    for (const p of yield* projects.list()) {
-      const full = yield* projects.get(p.id)
-      for (const r of full.repos) out.push(r.path, ...r.worktrees.map((w) => w.path))
-    }
-    return [...new Set(out)]
-  }).pipe(Effect.orElseSucceed(() => [chatsCwd]))
+  const knownCwds: Effect.Effect<Known[]> = projects.cwds().pipe(
+    Effect.map((l): Known[] => [{ cwd: chatsCwd }, ...l.filter((c) => c.cwd !== chatsCwd)]),
+    Effect.orElseSucceed((): Known[] => [{ cwd: chatsCwd }]),
+  )
 
   /** A pending chat whose file never appeared (prompt failed or was handled elsewhere) must not linger. */
   const expirePending = () => {
@@ -110,7 +107,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         if (existsSync(p.file)) pending.delete(id)
         return { file: p.file, cwd: p.cwd }
       }
-      for (const cwd of yield* knownCwds) {
+      for (const { cwd } of yield* knownCwds) {
         const file = yield* sessions.find(cwd, id).pipe(Effect.option)
         if (file._tag === 'Some') {
           const loc = { file: file.value, cwd }
@@ -126,7 +123,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     messages: [],
     info: {
       id, cwd: p.cwd, title: p.text.replace(/\s+/g, ' ').trim().slice(0, 80) || 'New chat', model: p.model,
-      createdAt: p.createdAt, updatedAt: p.createdAt,
+      createdAt: p.createdAt, updatedAt: p.createdAt, contextTokens: 0,
     },
   })
 
@@ -144,50 +141,47 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- ownership & status ----------------------------------------------------------------------
 
-  /** `undefined` = herdr unreachable (ownership unknowable). */
-  const agentMap = herdr.agentsBySessionFile().pipe(
-    Effect.map((m): AgentMap | undefined => m),
-    Effect.orElseSucceed((): AgentMap | undefined => undefined),
-  )
-
-  const ownerOf = (file: string, agents: AgentMap | undefined): Owner =>
-    agents?.has(file) ? 'terminal' : pi.has(file) ? 'piano' : null
-
-  const liveOf = (file: string, agent: AgentInfo | undefined): ChatLive =>
-    agent ? { text: '', tools: [], status: agent.status === 'working' ? 'running' : 'idle' } : pi.live(file)
 
   const seenMap = db.all<{ session_id: string; seen_at: number }>('SELECT session_id, seen_at FROM session_seen').pipe(
     Effect.map((rows) => new Map(rows.map((r) => [r.session_id, r.seen_at]))),
     Effect.orElseSucceed(() => new Map<string, number>()),
   )
 
-  const statusFor = (file: string, agent: AgentInfo | undefined, lastAssistantAt?: number, seenAt?: number): ChatStatus => {
+  const iconMap = db.all<{ session_id: string; icon: string }>('SELECT session_id, icon FROM chat_icon').pipe(
+    Effect.map((rows) => new Map(rows.map((r) => [r.session_id, r.icon]))),
+    Effect.orElseSucceed(() => new Map<string, string>()),
+  )
+
+  const statusFor = (file: string, lastAssistantAt?: number, seenAt?: number): ChatStatus => {
     const live = pi.live(file)
-    return computeStatus({
-      running: agent ? agent.status === 'working' : live.status === 'running',
-      blocked: agent ? agent.status === 'blocked' : !!live.dialog,
-      lastAssistantAt, seenAt,
-    })
+    return computeStatus({ running: live.status === 'running', blocked: !!live.dialog, lastAssistantAt, seenAt })
   }
 
   // ---- list / get / entries ---------------------------------------------------------------------
 
   const list = (projectId?: string) =>
     Effect.gen(function*() {
-      const cwds = projectId
-        ? yield* projects.get(projectId).pipe(Effect.map((p) => p.repos.flatMap((r) => [r.path, ...r.worktrees.map((w) => w.path)])))
-        : [chatsCwd]
+      const all = yield* knownCwds
+      if (projectId) yield* projects.get(projectId) // NotFound for an unknown project
+      const known = projectId ? all.filter((k) => k.projectId === projectId) : all
+      const tag = (cwd: string) => {
+        const k = known.find((x) => x.cwd === cwd)
+        return { cwd, ...(k?.repo ? { repo: k.repo } : {}), ...(k?.branch ? { branch: k.branch } : {}), ...(k?.missing ? { missing: true as const } : {}) }
+      }
+      const cwds = known.map((k) => k.cwd)
       expirePending()
-      const [agents, seen] = yield* Effect.all([agentMap, seenMap], { concurrency: 2 })
-      const infos = (yield* Effect.forEach([...new Set(cwds)], (c) => sessions.list(c), { concurrency: 4 })).flat()
+      const seen = yield* seenMap
+      const icons = yield* iconMap
+      const infos = (yield* Effect.forEach([...new Set(cwds)], (c) => sessions.list(c).pipe(Effect.map((l) => l.map((i) => ({ ...i, at: c })))), { concurrency: 4 })).flat()
       const out: ChatSummary[] = infos.map((i) => ({
-        id: i.id, title: i.title, createdAt: i.createdAt, updatedAt: i.updatedAt,
-        status: statusFor(i.file, agents?.get(i.file), i.lastAssistantAt, seen.get(i.id)),
+        id: i.id, title: i.title, createdAt: i.createdAt, updatedAt: i.updatedAt, ...tag(i.at),
+        status: statusFor(i.file, i.lastAssistantAt, seen.get(i.id)),
+        ...(icons.has(i.id) ? { icon: icons.get(i.id) } : {}),
       }))
       const have = new Set(out.map((c) => c.id))
       for (const [id, p] of pending) {
         if (have.has(id) || existsSync(p.file) || !cwds.some((c) => resolve(c) === p.cwd)) continue
-        out.push({ id, title: synthView(id, p).info!.title, createdAt: p.createdAt, updatedAt: p.createdAt, status: statusFor(p.file, undefined) })
+        out.push({ id, title: synthView(id, p).info!.title, createdAt: p.createdAt, updatedAt: p.createdAt, ...tag(p.cwd), status: statusFor(p.file) })
       }
       return out.sort((a, b) => b.updatedAt - a.updatedAt)
     })
@@ -196,18 +190,23 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function*() {
       const loc = yield* locate(id)
       const view = yield* readView(id, loc)
-      const agents = yield* agentMap
-      const agent = agents?.get(loc.file)
       const cwd = view.info?.cwd ?? loc.cwd
       const proj = cwd === chatsCwd ? undefined : yield* projects.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined))
       const detail: ChatDetail = {
         id, title: view.info?.title ?? 'New chat', cwd, model: view.info?.model ?? null,
-        owner: ownerOf(loc.file, agents),
-        ...(agent ? { terminal: { workspaceId: agent.workspaceId, paneId: agent.paneId } } : {}),
-        ...(proj ? { project: { id: proj.project.id, name: proj.project.name } } : {}),
+        context: { tokens: view.info?.contextTokens ?? 0, autoCompact: pi.autoCompact() },
+        ...(proj ? { project: { id: proj.project.id, name: proj.project.name, icon: proj.project.icon } } : {}),
       }
       return detail
     })
+
+  /** Newest rate-limit reading across the chats `list` scans (infos are cached by (size, mtime)). */
+  const limits = () =>
+    knownCwds.pipe(Effect.flatMap((l) => Effect.forEach([...new Set(l.map((k) => k.cwd))], (c) => sessions.list(c), { concurrency: 4 })), Effect.map((all) => {
+      let best: RateLimit | undefined
+      for (const i of all.flat()) if (i.rateLimit && (!best || i.rateLimit.at > best.at)) best = i.rateLimit
+      return best
+    }))
 
   const entries = (id: string, beforeIn?: unknown, limit = 50): Effect.Effect<ChatEntriesPage, NotFound | BadRequest> =>
     Effect.gen(function*() {
@@ -234,8 +233,11 @@ export const makeChats = (d: MakeChatsDeps) => {
       const reply = textOf('assistant')
       if (!reply) return // not settled into an answer yet: try again after the next run
       titled.add(loc.file)
-      yield* piEffect(() => pi.autoTitle({ file: loc.file, cwd: loc.cwd, user: textOf('user'), reply, current: view.info!.model }))
+      const t = yield* piEffect(() => pi.autoTitle({ file: loc.file, cwd: loc.cwd, user: textOf('user'), reply, current: view.info!.model }))
       yield* remember(loc.file) // our own `session_info` line is not a foreign append
+      if (t?.icon) {
+        yield* db.run('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET icon = excluded.icon', view.info.id, t.icon)
+      }
     }).pipe(Effect.ignore)
 
   /** Per file, once: after each settled run remember the size, and title after the first. */
@@ -258,7 +260,7 @@ export const makeChats = (d: MakeChatsDeps) => {
   // ---- mutations ----------------------------------------------------------------------------------------
 
   const cwdAllowed = (cwd: string) =>
-    cwd === chatsCwd ? Effect.succeed(true) : projects.byCwd(cwd).pipe(Effect.map((h) => !!h), Effect.orElseSucceed(() => false))
+    cwd === chatsCwd ? Effect.succeed(true) : projects.byCwd(cwd).pipe(Effect.map((h) => !!h && !h.branch), Effect.orElseSucceed(() => false))
 
   const create = (body: unknown) =>
     Effect.gen(function*() {
@@ -267,7 +269,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const model = yield* parseModel(b.model)
       if (b.cwd !== undefined && (typeof b.cwd !== 'string' || !b.cwd.startsWith('/'))) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
       const cwd = typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd
-      if (!(yield* cwdAllowed(cwd))) return yield* new BadRequest({ message: 'cwd must be the chats folder or a project repo or worktree' })
+      if (!(yield* cwdAllowed(cwd))) return yield* new BadRequest({ message: 'cwd must be the chats folder or a project repo' })
       // Only set the model when the picker differs from pi's defaults.
       const def = pi.defaults()
       const differs = !!model && (!def || def.provider !== model.provider || def.modelId !== model.modelId
@@ -285,14 +287,15 @@ export const makeChats = (d: MakeChatsDeps) => {
     })
 
   /**
-   * Single-writer gate before anything that spawns or talks to pi: herdr must answer (else 503) and must not
-   * list the file (else 409). If someone else appended since our idle process last saw the file, close it so
-   * the next spawn reloads.
+   * Before anything that spawns or talks to pi: if someone else appended since our idle process last saw the
+   * file, close it so the next spawn reloads.
    */
+  const moving = new Set<string>()
+  const retry = new Map<string, string>() // chatId → worktree path this chat's move created (idempotent retry)
+  const notMoving = (id: string) => (moving.has(id) ? Effect.fail(new Conflict({ message: 'This chat is moving to a worktree' })) : Effect.void)
+
   const exclusive = (loc: Loc) =>
     Effect.gen(function*() {
-      const agents = yield* herdr.agentsBySessionFile()
-      if (agents.has(loc.file)) return yield* new Conflict({ message: 'This chat is open in a terminal' })
       if (pi.has(loc.file) && pi.live(loc.file).status !== 'running') {
         const known = lastSize.get(loc.file)
         if (known !== undefined && known !== (yield* sizeOf(loc.file))) yield* Effect.promise(() => pi.release(loc.file))
@@ -307,6 +310,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const requestId = yield* need(() => str(b.requestId, 'requestId', 200))
       const cached = answers.get(requestId)
       if (cached) return cached
+      yield* notMoving(id)
       const loc = yield* locate(id)
       yield* exclusive(loc)
       const r = yield* piEffect(() => pi.send(loc.file, loc.cwd, text))
@@ -319,13 +323,14 @@ export const makeChats = (d: MakeChatsDeps) => {
   const abort = (id: string) =>
     Effect.gen(function*() {
       const loc = yield* locate(id)
-      return yield* piEffect(() => pi.abort(loc.file)) // only our own process can be aborted; no herdr needed
+      return yield* piEffect(() => pi.abort(loc.file)) // only our own process can be aborted
     })
 
   const patch = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const m = yield* parseModel(body)
       if (!m) return yield* new BadRequest({ message: 'provider and modelId are required' })
+      yield* notMoving(id)
       const loc = yield* locate(id)
       const known = (yield* piEffect(() => pi.models())).find((x) => x.provider === m.provider && x.modelId === m.modelId)
       if (!known) return yield* new BadRequest({ message: 'Unknown model' })
@@ -350,6 +355,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const requestId = yield* need(() => str(b.requestId, 'requestId', 200))
       if (b.value !== undefined && typeof b.value !== 'string') return yield* new BadRequest({ message: 'value must be a string' })
       if (b.confirmed !== undefined && typeof b.confirmed !== 'boolean') return yield* new BadRequest({ message: 'confirmed must be a boolean' })
+      yield* notMoving(id)
       const loc = yield* locate(id)
       yield* piEffect(() => pi.answerDialog(loc.file, {
         requestId, value: b.value as string | undefined, confirmed: b.confirmed as boolean | undefined, cancelled: b.cancelled === true,
@@ -358,37 +364,12 @@ export const makeChats = (d: MakeChatsDeps) => {
       return { ok: true as const }
     })
 
-  const openInTerminal = (id: string) =>
-    Effect.gen(function*() {
-      const loc = yield* locate(id)
-      if ((yield* herdr.agentsBySessionFile()).has(loc.file)) return yield* new Conflict({ message: 'This chat is already open in a terminal' })
-      if (pi.has(loc.file)) {
-        const live = pi.live(loc.file)
-        if (live.status === 'running' || live.dialog) return yield* new Conflict({ message: 'piano is running this chat; wait until it is idle' })
-        yield* Effect.promise(() => pi.release(loc.file)) // idle: hand the file over
-        if (pi.has(loc.file)) return yield* new Conflict({ message: 'piano is running this chat; wait until it is idle' })
-      }
-      const view = yield* readView(id, loc)
-      const cwd = view.info?.cwd ?? loc.cwd
-      let workspaceId: string
-      if (cwd === chatsCwd) {
-        // shortcut: the chats folder is no git repo, so its workspace is found again only by this in-memory memo; a restart makes a new one.
-        workspaceId = chatsWorkspace ??= yield* herdr.ensureWorkspace(chatsCwd, 'chats')
-      } else {
-        const hit = yield* projects.byCwd(cwd).pipe(Effect.mapError(() => new BadRequest({ message: 'Could not resolve the project' })))
-        if (!hit) return yield* new BadRequest({ message: 'cwd is not part of a project' })
-        workspaceId = hit.worktree?.workspaceId ?? (yield* herdr.ensureWorkspace(hit.repo, basename(hit.repo)))
-      }
-      const label = (view.info?.title ?? 'chat').replace(/^[-\s]+/, '').slice(0, 60) || 'chat'
-      const r = yield* herdr.openInTerminal(workspaceId, cwd, label, id)
-      return { workspaceId, ...r }
-    })
-
   /** Trash (pi's own way of deleting from /resume), only inside the session's own dir, only when nobody holds it. */
-  const remove = (id: string) =>
+  const remove = (id: string, opts?: { external?: boolean }) =>
     Effect.gen(function*() {
+      if (opts?.external) yield* notMoving(id)
       const loc = yield* locate(id)
-      if ((yield* herdr.agentsBySessionFile()).has(loc.file) || pi.has(loc.file)) return yield* new Conflict({ message: 'This chat is in use' })
+      if (pi.has(loc.file)) return yield* new Conflict({ message: 'This chat is in use' })
       if (!loc.file.endsWith('.jsonl') || dirname(loc.file) !== sessions.dirFor(loc.cwd) || !existsSync(loc.file)) {
         return yield* new NotFound({ message: 'Chat not found' })
       }
@@ -398,7 +379,52 @@ export const makeChats = (d: MakeChatsDeps) => {
       })
       located.delete(id); pending.delete(id); lastSize.delete(loc.file); titled.delete(loc.file)
       yield* db.run('DELETE FROM session_seen WHERE session_id = ?', id).pipe(Effect.ignore)
+      yield* db.run('DELETE FROM chat_icon WHERE session_id = ?', id).pipe(Effect.ignore)
       return { ok: true as const }
+    })
+
+  /** Fork a repo chat into a new worktree on `body.branch`; the old chat is trashed. */
+  const moveToWorktree = (id: string, body: unknown) =>
+    Effect.gen(function*() {
+      const loc = yield* locate(id)
+      const h = yield* projects.byCwd(loc.cwd).pipe(Effect.orElseSucceed(() => undefined))
+      if (!h || h.branch || h.repo !== loc.cwd) return yield* new BadRequest({ message: 'Only repo chats can move to a worktree' })
+      const repo = h.repo
+      const branch = yield* need(() => str((body as Record<string, unknown> | null)?.branch, 'branch', 200).trim())
+      // before checkBranch: existsSync(path) runs first below, and '..' would resolve outside worktrees/
+      if (/^\.+$/.test(branch)) return yield* new BadRequest({ message: 'Invalid branch name' })
+      if (moving.has(id)) return yield* new Conflict({ message: 'A move is already running' })
+      moving.add(id)
+      return yield* Effect.gen(function*() {
+        if (pi.has(loc.file)) {
+          const live = pi.live(loc.file)
+          if (live.status === 'running' || live.dialog) return yield* new Conflict({ message: 'This chat is in use' })
+          yield* Effect.promise(() => pi.release(loc.file))
+        }
+        const path = join(canon(d.dataDir), 'worktrees', basename(repo), branch.replaceAll('/', '-'))
+        if (existsSync(path)) {
+          // Reuse only for an idempotent retry of this chat's own move (e.g. after trust was granted).
+          if (!(yield* isWorktreeOf(repo, path, branch))) return yield* new Conflict({ message: `Folder ${path} already exists` })
+          // After a restart the retry map is empty: a recorded worktree with no sessions yet is also ours to reuse.
+          const recorded = (yield* db.all<{ path: string }>('SELECT path FROM repo_worktree WHERE repo = ? AND path = ?', repo, path).pipe(Effect.orElseSucceed(() => []))).length > 0
+          const unused = recorded && (yield* sessions.list(path).pipe(Effect.orElseSucceed(() => [{}]))).length === 0
+          if (retry.get(id) !== path && !unused) return yield* new BadRequest({ message: `Branch ${branch} already exists` })
+        } else {
+          yield* checkBranch(repo, branch)
+          yield* addWorktree(repo, path, branch)
+          retry.set(id, path)
+        }
+        yield* projects.rememberWorktree(repo, path, branch)
+        const r = yield* piEffect(() => pi.fork({ cwd: path, source: loc.file })).pipe(
+          Effect.catchTag('PiError', (e) => Effect.fail(new PiError({ message: `${e.message} (the worktree was left at ${path})` }))),
+        )
+        yield* db.run('INSERT INTO chat_icon (session_id, icon) SELECT ?, icon FROM chat_icon WHERE session_id = ? ON CONFLICT(session_id) DO UPDATE SET icon = excluded.icon', r.sessionId, id)
+        yield* db.run(UPSERT_SEEN, r.sessionId, Date.now())
+        located.set(r.sessionId, { file: r.sessionFile, cwd: path })
+        retry.delete(id)
+        yield* remove(id).pipe(Effect.ignore) // the fork exists; a failed trash must not fail the move
+        return { id: r.sessionId }
+      }).pipe(Effect.ensuring(Effect.sync(() => { moving.delete(id) })))
     })
 
   const models = () =>
@@ -409,7 +435,7 @@ export const makeChats = (d: MakeChatsDeps) => {
   /**
    * Frames for one chat. First frame: the last page, or with `since` every message with `seq >= since`
    * (`reset` when the cursor is beyond the file). Later frames only when something changed. Finalizers
-   * (fs.watch, poll timer, pi + herdr subscriptions) run when the stream ends or is interrupted.
+   * (fs.watch, poll timer, pi subscription) run when the stream ends or is interrupted.
    */
   const watch = (id: string, since?: number): Effect.Effect<Stream.Stream<ChatUpdate>, NotFound> =>
     Effect.gen(function*() {
@@ -417,22 +443,18 @@ export const makeChats = (d: MakeChatsDeps) => {
       return Stream.callback<ChatUpdate>((queue) =>
         Effect.gen(function*() {
           let prev: SessionView | undefined
-          let agents = yield* agentMap
           let lastKey = ''
           let notes: NonNullable<ChatUpdate['notify']> = []
           let busy = false; let again = false; let closed = false
 
           const frame = Effect.gen(function*() {
             const { view, changed, reset } = yield* followView(id, loc, prev)
-            const agent = agents?.get(loc.file)
-            const live = liveOf(loc.file, agent)
-            const owner = ownerOf(loc.file, agents)
+            const live = pi.live(loc.file)
             const q = pi.queued(loc.file)
             const rest = {
-              live, owner,
-              ...(agent ? { terminal: { workspaceId: agent.workspaceId, paneId: agent.paneId } } : {}),
-              status: statusFor(loc.file, agent, view.info?.lastAssistantAt, (yield* seenMap).get(id)),
-              queued: owner === 'piano' ? [...q.steering, ...q.followUp] : [],
+              live,
+              status: statusFor(loc.file, view.info?.lastAssistantAt, (yield* seenMap).get(id)),
+              queued: pi.has(loc.file) ? [...q.steering, ...q.followUp] : [],
             }
             const key = JSON.stringify(rest)
             const first = prev === undefined
@@ -478,24 +500,20 @@ export const makeChats = (d: MakeChatsDeps) => {
             })),
             (off) => Effect.sync(off),
           )
-          yield* Effect.acquireRelease(
-            herdr.subscribe((s: AgentSnapshot) => { agents = s.online ? s.agents : undefined; void tick() }),
-            (off) => Effect.sync(off),
-          )
           yield* Effect.promise(tick) // first frame right away
         }))
     })
 
-  return { list, get, entries, create, send, abort, patch, seen, answerUi, openInTerminal, remove, models, watch }
+  return { list, limits, get, entries, create, send, abort, patch, seen, answerUi, remove, moveToWorktree, models, watch }
 }
 
 export class Chats extends Context.Service<Chats, ReturnType<typeof makeChats>>()('piano/services/Chats') {
   static readonly layer = Layer.effect(
     Chats,
     Effect.gen(function*() {
-      const { chatsCwd } = yield* AppConfig
+      const { chatsCwd, dataDir } = yield* AppConfig
       return Chats.of(makeChats({
-        db: yield* Db, sessions: yield* Sessions, pi: yield* Pi, herdr: yield* Herdr, projects: yield* Projects, chatsCwd,
+        db: yield* Db, sessions: yield* Sessions, pi: yield* Pi, projects: yield* Projects, chatsCwd, dataDir,
       }))
     }),
   )

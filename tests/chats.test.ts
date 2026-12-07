@@ -1,61 +1,50 @@
 import { Effect, Fiber, Stream } from 'effect'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ChatUpdate } from '../shared/types/chat'
 import { computeStatus, makeChats } from '../server/services/Chats'
 import { makeDb, migrate } from '../server/services/Db'
-import { makeHerdr } from '../server/services/Herdr'
 import { makePi, type PiApi } from '../server/services/Pi'
 import { makeProjects } from '../server/services/Projects'
 import { Sessions } from '../server/services/Sessions'
 import { sessionDirName } from '../server/utils/sessionFile'
 
 const FAKE_PI = resolve(__dirname, 'fixtures/fake-pi.mjs')
-const FAKE_HERDR = resolve(__dirname, 'fixtures/fake-herdr.mjs')
-chmodSync(FAKE_PI, 0o755); chmodSync(FAKE_HERDR, 0o755)
+chmodSync(FAKE_PI, 0o755)
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const until = async (f: () => boolean, ms = 4000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timeout'); await sleep(10) } }
 const fail = async <A, E>(e: Effect.Effect<A, E, never>) => (await Effect.runPromise(Effect.flip(e))) as any
-
-const UP = { sessions: [{ default: true, name: 'default', running: true }] }
-const DOWN = { sessions: [{ default: true, name: 'default', running: false }] }
-const agentList = (file?: string, status = 'idle') => ({ out: { result: { agents: file
-  ? [{ agent: 'pi', agent_session: { value: file }, agent_status: status, pane_id: 'w1:p1', workspace_id: 'w1' }] : [] } } })
 
 const line = (o: object) => JSON.stringify(o) + '\n'
 const header = (id: string, cwd: string) => line({ type: 'session', version: 3, id, timestamp: '2026-01-01T10:00:00.000Z', cwd })
 const user = (id: string, parent: string | null, text: string) => line({ type: 'message', id, parentId: parent, timestamp: '2026-01-01T10:00:01.000Z', message: { role: 'user', content: text } })
 const asst = (id: string, parent: string, text: string, at = '2026-01-01T10:00:02.000Z') => line({ type: 'message', id, parentId: parent, timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text }], provider: 'p', model: 'm', stopReason: 'stop' } })
 
-const rig = (opts: { herdr?: Record<string, unknown>; spyPi?: (pi: PiApi) => PiApi } = {}) => {
+const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean } } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-chats-')))
   const root = join(dir, 'sessions'); const chatsCwd = join(dir, 'chats'); const other = join(dir, 'other')
   for (const d of [root, chatsCwd, other]) mkdirSync(d, { recursive: true })
-  const piLog = join(dir, 'pi.log'); const hLog = join(dir, 'h.log'); const hScript = join(dir, 'h.json')
-  writeFileSync(piLog, ''); writeFileSync(hLog, '')
-  const setHerdr = (s: Record<string, unknown>) => writeFileSync(hScript, JSON.stringify({ 'session list': { out: UP }, 'agent list': agentList(), ...s }))
-  setHerdr(opts.herdr ?? {})
-  process.env.FAKE_HERDR_LOG = hLog; process.env.FAKE_HERDR_SCRIPT = hScript
-
+  const piLog = join(dir, 'pi.log'); writeFileSync(piLog, '')
   const raw = new DatabaseSync(':memory:'); raw.exec('PRAGMA foreign_keys = ON'); migrate(raw)
   const db = makeDb(raw)
-  const herdr = makeHerdr(FAKE_HERDR)
+  const trustState = { required: opts.trust?.required ?? false }
   let pi = makePi({
     piBin: FAKE_PI, agentDir: dir, idleMs: 60_000,
-    env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir },
-    trust: { check: async (c) => ({ required: false, cwd: c }), approveFlag: () => undefined },
+    env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir, FAKE_PI_SESSIONS: root },
+    trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
   })
   if (opts.spyPi) pi = opts.spyPi(pi)
-  const projects = makeProjects(db, herdr)
+  const projects = makeProjects(db)
   const trash = join(dir, 'trash'); mkdirSync(trash)
   const trashBin = join(dir, 'trash.sh')
   writeFileSync(trashBin, `#!/bin/sh\nmv "$1" "${trash}/"\n`); chmodSync(trashBin, 0o755)
   const sessions = Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(root))))
-  const chats = makeChats({ db, sessions, pi, herdr, projects, chatsCwd, trashBin })
+  const chats = makeChats({ db, sessions, pi, projects, chatsCwd, dataDir: join(dir, 'data'), trashBin })
 
   const chatFile = (id: string, body: string, cwd = chatsCwd) => {
     const d = join(root, sessionDirName(cwd)); mkdirSync(d, { recursive: true })
@@ -64,11 +53,8 @@ const rig = (opts: { herdr?: Record<string, unknown>; spyPi?: (pi: PiApi) => PiA
     return f
   }
   const piLogs = () => readFileSync(piLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
-  const hCalls = () => readFileSync(hLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => (JSON.parse(l) as { args: string[] }).args)
-  return { dir, chatsCwd, other, raw, pi, chats, setHerdr, chatFile, piLogs, hCalls, trash, close: () => pi.closeAll() }
+  return { dir, root, db, sessions, trashBin, trustState, projects, chatsCwd, other, raw, pi, chats, chatFile, piLogs, trash, close: () => pi.closeAll() }
 }
-afterEach(() => { delete process.env.FAKE_HERDR_LOG; delete process.env.FAKE_HERDR_SCRIPT })
-
 const ID = 'chat-1'
 const BASIC = user('u1', null, 'hello') + asst('a1', 'u1', 'hi there')
 const body = (text: string, requestId = Math.random().toString(36)) => ({ text, requestId })
@@ -84,33 +70,7 @@ describe('computeStatus', () => {
   })
 })
 
-describe('Chats: ownership', () => {
-  it('terminal-owned → read-only detail and 409 on send/patch/delete/open; abort never asks herdr and is a no-op', async () => {
-    const r = rig()
-    const file = r.chatFile(ID, BASIC)
-    r.setHerdr({ 'agent list': agentList(file, 'working') })
-    const d = await Effect.runPromise(r.chats.get(ID))
-    expect(d).toMatchObject({ owner: 'terminal', terminal: { workspaceId: 'w1', paneId: 'w1:p1' }, title: 'hello' })
-    expect((await Effect.runPromise(r.chats.list()))[0]!.status).toBe('running') // herdr working
-    r.setHerdr({ 'agent list': agentList(file, 'blocked') })
-    expect((await Effect.runPromise(r.chats.list()))[0]!.status).toBe('blocked')
-    for (const e of [r.chats.send(ID, body('x')), r.chats.patch(ID, { provider: 'claude-code', modelId: 'claude-opus-5-5' }), r.chats.remove(ID), r.chats.openInTerminal(ID)]) {
-      expect((await fail(e))._tag).toBe('Conflict')
-    }
-    expect(await Effect.runPromise(r.chats.abort(ID))).toEqual({ cleared: [] })
-    expect(existsSync(file)).toBe(true)
-    expect(r.piLogs().filter((l) => l.kind === 'cmd' && l.type !== 'get_available_models' && l.type !== 'get_state')).toEqual([]) // never prompted or changed
-    expect(r.piLogs().filter((l) => l.kind === 'start' && l.argv.includes('--session'))).toEqual([]) // never resumed the session
-  })
-
-  it('herdr offline → send refused, nothing spawned', async () => {
-    const r = rig({ herdr: { 'agent list': { err: 'failed to connect to herdr socket', code: 1 } } })
-    r.chatFile(ID, BASIC)
-    expect((await fail(r.chats.send(ID, body('x'))))._tag).toBe('HerdrOffline')
-    expect((await Effect.runPromise(r.chats.get(ID))).owner).toBeNull()
-    expect(r.piLogs()).toEqual([])
-  })
-
+describe('Chats: process and cwd', () => {
   it('unknown or unsafe id → NotFound', async () => {
     const r = rig()
     expect((await fail(r.chats.get('nope')))._tag).toBe('NotFound')
@@ -126,10 +86,9 @@ describe('Chats: create', () => {
     expect((await fail(r.chats.create({ text: '  ' })))._tag).toBe('BadRequest')
     r.raw.prepare("INSERT INTO project (id, name, created_at, updated_at) VALUES ('p1','P',1,1)").run()
     r.raw.prepare("INSERT INTO project_repo (project_id, path, position) VALUES ('p1', ?, 0)").run(r.other)
-    r.setHerdr({ 'worktree list': { out: { result: { worktrees: [] } } } })
     const { id } = await Effect.runPromise(r.chats.create({ text: 'hi', cwd: r.other }))
     expect(r.piLogs().find((l) => l.kind === 'start').cwd).toBe(r.other)
-    expect((await Effect.runPromise(r.chats.get(id))).project).toEqual({ id: 'p1', name: 'P' })
+    expect((await Effect.runPromise(r.chats.get(id))).project).toEqual({ id: 'p1', name: 'P', icon: null })
     await r.close()
   })
 
@@ -141,14 +100,14 @@ describe('Chats: create', () => {
     expect(cmds.indexOf('set_model')).toBeLessThan(cmds.indexOf('prompt'))
     expect(r.piLogs().find((l) => l.kind === 'start').argv).not.toContain('--session')
     expect(await Effect.runPromise(r.chats.list())).toMatchObject([{ id, title: 'first message', status: 'running' }])
-    expect(await Effect.runPromise(r.chats.get(id))).toMatchObject({ owner: 'piano', cwd: r.chatsCwd, title: 'first message' })
+    expect(await Effect.runPromise(r.chats.get(id))).toMatchObject({ cwd: r.chatsCwd, title: 'first message' })
     await r.close()
   })
 
   it('trust needed → TrustRequired (409 code), nothing spawned', async () => {
     const r = rig()
     const p = makePi({ piBin: FAKE_PI, agentDir: r.dir, env: { ...process.env, FAKE_PI_LOG: join(r.dir, 'pi.log') }, trust: { check: async (c) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
-    const chats = makeChats({ db: makeDb(r.raw), sessions: Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(join(r.dir, 'sessions'))))), pi: p, herdr: makeHerdr(FAKE_HERDR), projects: makeProjects(makeDb(r.raw), makeHerdr(FAKE_HERDR)), chatsCwd: r.chatsCwd })
+    const chats = makeChats({ db: makeDb(r.raw), sessions: Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(join(r.dir, 'sessions'))))), pi: p, projects: makeProjects(makeDb(r.raw)), chatsCwd: r.chatsCwd })
     const e = await fail(chats.create({ text: 'hi' }))
     expect(e).toMatchObject({ _tag: 'TrustRequired', cwd: r.chatsCwd })
     expect(r.piLogs()).toEqual([])
@@ -160,7 +119,6 @@ describe('Chats: messages', () => {
     const r = rig()
     r.chatFile(ID, BASIC)
     expect(await Effect.runPromise(r.chats.send(ID, body('hold please')))).toEqual({ disposition: 'started' })
-    expect((await Effect.runPromise(r.chats.get(ID))).owner).toBe('piano')
     expect(await Effect.runPromise(r.chats.send(ID, body('second')))).toEqual({ disposition: 'queued' })
     const prompts = r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'prompt')
     expect(prompts[0].streamingBehavior).toBeUndefined()
@@ -236,29 +194,33 @@ const readdirFile = (r: ReturnType<typeof rig>) =>
 describe('Chats: auto title', () => {
   const run = async (body: string, second = false) => {
     const calls: string[] = []
-    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return 'T' } }) as PiApi })
+    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return { title: 'T', icon: 'rocket' } } }) as PiApi })
     r.chatFile(ID, body)
     await Effect.runPromise(r.chats.send(ID, body_('go')))
     await until(() => r.pi.live(readdirFile(r)).status === 'idle' && r.piLogs().length > 0); await sleep(300)
     if (second) { await Effect.runPromise(r.chats.send(ID, body_('again'))); await sleep(500) }
+    const icons = (await Effect.runPromise(r.chats.list())).map((c) => c.icon)
     await r.close()
-    return calls
+    return Object.assign(calls, { icons })
   }
   const body_ = (t: string) => body(t)
 
   it('once after the first settled run; never again', async () => {
-    expect(await run(BASIC, true)).toEqual(['hello|hi there'])
+    const calls = await run(BASIC, true)
+    expect([...calls]).toEqual(['hello|hi there'])
+    expect(calls.icons).toEqual(['rocket'])
   })
   it('never over a user name', async () => {
-    expect(await run(BASIC + line({ type: 'session_info', id: 'n1', parentId: 'a1', timestamp: '2026-01-01T10:00:03.000Z', name: 'mine' }))).toEqual([])
+    expect([...await run(BASIC + line({ type: 'session_info', id: 'n1', parentId: 'a1', timestamp: '2026-01-01T10:00:03.000Z', name: 'mine' }))]).toEqual([])
   })
 })
 
-describe('Chats: delete + open in terminal', () => {
+describe('Chats: delete', () => {
   it('delete moves the file to the trash and forgets seen; not when piano holds it', async () => {
     const r = rig()
     const file = r.chatFile(ID, BASIC)
     await Effect.runPromise(r.chats.seen(ID))
+    r.raw.prepare('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?)').run(ID, 'rocket')
     await Effect.runPromise(r.chats.send(ID, body('hold')))
     expect((await fail(r.chats.remove(ID)))._tag).toBe('Conflict')
     expect(existsSync(file)).toBe(true)
@@ -269,31 +231,8 @@ describe('Chats: delete + open in terminal', () => {
     expect(existsSync(file)).toBe(false)
     expect(existsSync(join(r.trash, file.split('/').pop()!))).toBe(true)
     expect(r.raw.prepare('SELECT 1 FROM session_seen WHERE session_id = ?').get(ID)).toBeUndefined()
+    expect(r.raw.prepare('SELECT 1 FROM chat_icon WHERE session_id = ?').get(ID)).toBeUndefined()
     expect((await fail(r.chats.get(ID)))._tag).toBe('NotFound')
-  })
-
-  it('open-in-terminal: workspace + tab (--no-focus) + pane run, then focus; 409 while piano holds a process', async () => {
-    const r = rig({ herdr: {
-      'workspace list': { out: { result: { workspaces: [] } } },
-      'workspace create': { out: { result: { workspace: { workspace_id: 'w9' } } } },
-      'tab create': { out: { result: { tab: { tab_id: 'w9:t1' }, root_pane: { pane_id: 'w9:p1' } } } },
-      'pane run': {},
-      'workspace focus': {},
-      'tab focus': {},
-    } })
-    r.chatFile(ID, BASIC)
-    await Effect.runPromise(r.chats.send(ID, body('hold')))
-    expect((await fail(r.chats.openInTerminal(ID)))._tag).toBe('Conflict') // running
-    await sleep(150) // fake pi arms its hold 60 ms after the prompt
-    await r.chats.abort(ID).pipe(Effect.runPromise)
-    await until(() => r.pi.live(readdirFile(r)).status === 'idle')
-    expect(await Effect.runPromise(r.chats.openInTerminal(ID))).toMatchObject({ workspaceId: 'w9', paneId: 'w9:p1' })
-    const calls = r.hCalls()
-    expect(calls).toContainEqual(['pane', 'run', 'w9:p1', `pi --session ${ID}`])
-    expect(calls.find((c) => c[0] === 'tab')).toContain('--no-focus')
-    expect(calls.slice(-2)).toEqual([['workspace', 'focus', 'w9'], ['tab', 'focus', 'w9:t1']])
-    for (const c of calls) for (const f of ['--session', 'close', 'remove']) expect(c).not.toContain(f)
-    await until(() => !r.pi.has(readdirFile(r))) // idle process was released first
   })
 
   it('pending placeholder: not added when handled; expires after 3 min without a file', async () => {
@@ -343,12 +282,12 @@ describe('Chats: stream', () => {
     return { frames, stop: () => Effect.runPromise(Fiber.interrupt(fiber)) }
   }
 
-  it('first frame, since catch-up, live tail, reset on shrink, owner/status in every frame', async () => {
+  it('first frame, since catch-up, live tail, reset on shrink, status in every frame', async () => {
     const r = rig()
     const file = r.chatFile(ID, BASIC)
     const a = collect(r)
     await until(() => a.frames.length >= 1)
-    expect(a.frames[0]).toMatchObject({ cursor: 2, owner: null, status: 'idle', queued: [] })
+    expect(a.frames[0]).toMatchObject({ cursor: 2, status: 'idle', queued: [] })
     expect(a.frames[0]!.messages.map((m) => m.seq)).toEqual([1, 2])
 
     appendFileSync(file, user('u2', 'a1', 'more'))
@@ -369,13 +308,13 @@ describe('Chats: stream', () => {
     await Promise.all([a.stop(), b.stop(), c.stop()])
   })
 
-  it('follows pi live state, then terminal ownership flips the frame', async () => {
+  it('follows pi live state and queued texts', async () => {
     const r = rig()
     const file = r.chatFile(ID, BASIC)
     const a = collect(r)
     await until(() => a.frames.length >= 1)
     await Effect.runPromise(r.chats.send(ID, body('hold')))
-    await until(() => a.frames.some((f) => f.owner === 'piano' && f.live.status === 'running'))
+    await until(() => a.frames.some((f) => f.live.status === 'running'))
     expect(a.frames.at(-1)!.status).toBe('running')
     await Effect.runPromise(r.chats.send(ID, body('next')))
     await until(() => a.frames.some((f) => (f.queued ?? []).includes('next')))
@@ -394,5 +333,166 @@ describe('Chats: stream', () => {
     expect(subs).toBe(0)
     const n = b.frames.length; await sleep(1200)
     expect(b.frames.length).toBe(n)
+  })
+})
+
+const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
+const mkRepo = (dir: string) => {
+  const repo = join(dir, 'repo')
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  writeFileSync(join(repo, 'a.txt'), 'a')
+  execFileSync('git', ['add', '.'], { cwd: repo, env: gitEnv })
+  execFileSync('git', ['commit', '-qm', 'init'], { cwd: repo, env: gitEnv })
+  return repo
+}
+const go = <A, E>(e: Effect.Effect<A, E, never>) => Effect.runPromise(e)
+
+describe('Chats: repo groups and move to worktree', () => {
+  const setup = async (opts: Parameters<typeof rig>[0] = {}) => {
+    const r = rig(opts)
+    const repo = mkRepo(r.dir)
+    const p = await go(r.projects.create('P'))
+    await go(r.projects.addRepo(p.id, repo))
+    const wt = join(r.dir, 'data', 'worktrees', 'repo', 'feat-x')
+    return { ...r, repo, wt, project: p }
+  }
+
+  it('list tags bucket, repo and worktree chats; ?project filters', async () => {
+    const r = await setup()
+    await go(r.projects.rememberWorktree(r.repo, '/gone/wt', 'old'))
+    r.chatFile('b1', BASIC)
+    r.chatFile('r1', BASIC, r.repo)
+    r.chatFile('w1', BASIC, '/gone/wt')
+    const all = await go(r.chats.list())
+    const by = Object.fromEntries(all.map((c) => [c.id, c]))
+    expect(by.b1).toMatchObject({ cwd: r.chatsCwd })
+    expect(by.b1.repo).toBeUndefined()
+    expect(by.r1).toMatchObject({ cwd: r.repo, repo: r.repo })
+    expect(by.w1).toMatchObject({ cwd: '/gone/wt', repo: r.repo, branch: 'old', missing: true })
+    expect((await go(r.chats.list(r.project.id))).map((c) => c.id).sort()).toEqual(['r1', 'w1'])
+    expect((await go(r.chats.get('w1'))).project?.id).toBe(r.project.id)
+    // delete works for a worktree chat whose folder is gone
+    await go(r.chats.remove('w1'))
+    expect((await fail(r.chats.get('w1')))._tag).toBe('NotFound')
+  })
+
+  it('rejects bucket chats, worktree chats, bad branches, worktree create cwd, running chats', async () => {
+    const r = await setup()
+    await go(r.projects.rememberWorktree(r.repo, '/gone/wt', 'old'))
+    r.chatFile('b1', BASIC); r.chatFile('w1', BASIC, '/gone/wt'); const file = r.chatFile('r1', BASIC, r.repo)
+    expect((await fail(r.chats.moveToWorktree('b1', { branch: 'x' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.moveToWorktree('w1', { branch: 'x' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.moveToWorktree('r1', { branch: '' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.moveToWorktree('r1', { branch: 'bad..name' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.moveToWorktree('r1', { branch: 'main' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.create({ text: 'x', cwd: '/gone/wt' })))._tag).toBe('BadRequest')
+    await go(r.chats.send('r1', body('hold')))
+    const e = await fail(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    expect(e).toMatchObject({ _tag: 'Conflict', message: 'This chat is in use' })
+    expect(existsSync(file)).toBe(true)
+    r.close()
+  })
+
+  it('moves: forks into the worktree, trashes the old chat, copies the icon', async () => {
+    const r = await setup()
+    const file = r.chatFile('r1', BASIC, r.repo)
+    r.raw.prepare('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?)').run('r1', 'rocket')
+    const { id } = await go(r.chats.moveToWorktree('r1', { branch: ' feat/x ' }))
+    expect(existsSync(r.wt)).toBe(true)
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(join(r.trash, file.split('/').pop()!))).toBe(true)
+    const list = await go(r.chats.list())
+    expect(list.find((c) => c.id === id)).toMatchObject({ cwd: r.wt, repo: r.repo, branch: 'feat/x', icon: 'rocket' })
+    expect(list.find((c) => c.id === 'r1')).toBeUndefined()
+    const f = readFileSync(join(r.root, sessionDirName(r.wt), readdirSync(join(r.root, sessionDirName(r.wt)))[0]!), 'utf8')
+    expect(JSON.parse(f.split('\n')[0]!)).toMatchObject({ cwd: r.wt, parentSession: file })
+    expect(r.raw.prepare('SELECT 1 FROM session_seen WHERE session_id = ?').get(id)).toBeDefined()
+    expect(r.raw.prepare('SELECT 1 FROM chat_icon WHERE session_id = ?').get('r1')).toBeUndefined()
+    // a second chat can't reuse the folder for an unrelated branch
+    r.chatFile('r2', BASIC, r.repo)
+    execFileSync('git', ['branch', 'other'], { cwd: r.repo })
+    expect((await fail(r.chats.moveToWorktree('r2', { branch: 'other' })))._tag).toBe('BadRequest')
+  })
+
+  it('retry after TrustRequired reuses the worktree', async () => {
+    const r = await setup({ trust: { required: true } })
+    r.chatFile('r1', BASIC, r.repo)
+    expect((await fail(r.chats.moveToWorktree('r1', { branch: 'feat/x' })))._tag).toBe('TrustRequired')
+    expect(existsSync(r.wt)).toBe(true)
+    r.trustState.required = false
+    const { id } = await go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    expect((await go(r.chats.get(id))).cwd).toBe(r.wt)
+  })
+
+  it('folder that is not the branch worktree → Conflict', async () => {
+    const r = await setup()
+    r.chatFile('r1', BASIC, r.repo)
+    mkdirSync(r.wt, { recursive: true })
+    expect(await fail(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))).toMatchObject({ _tag: 'Conflict' })
+  })
+
+  it('another chat cannot reuse a worktree made for a different chat', async () => {
+    const r = await setup()
+    r.chatFile('r1', BASIC, r.repo); r.chatFile('r2', BASIC, r.repo)
+    await go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    expect(await fail(r.chats.moveToWorktree('r2', { branch: 'feat/x' }))).toMatchObject({ _tag: 'BadRequest', message: 'Branch feat/x already exists' })
+  })
+
+  it('retry after a server restart reuses an unused recorded worktree', async () => {
+    const r = await setup({ trust: { required: true } })
+    r.chatFile('r1', BASIC, r.repo)
+    expect((await fail(r.chats.moveToWorktree('r1', { branch: 'feat/x' })))._tag).toBe('TrustRequired')
+    r.trustState.required = false
+    const fresh = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin })
+    const { id } = await go(fresh.moveToWorktree('r1', { branch: 'feat/x' }))
+    expect((await go(fresh.get(id))).cwd).toBe(r.wt)
+    // a worktree that already has a session is not reusable
+    r.chatFile('r2', BASIC, r.repo)
+    const again = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin })
+    expect(await fail(again.moveToWorktree('r2', { branch: 'feat/x' }))).toMatchObject({ _tag: 'BadRequest' })
+  })
+
+  it('external delete is refused while the chat is moving; the move itself still trashes it', async () => {
+    const r = await setup({ spyPi: (pi) => ({ ...pi, fork: async (a: any) => { await sleep(400); return pi.fork(a) } }) })
+    const file = r.chatFile('r1', BASIC, r.repo)
+    const mv = go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    await sleep(150)
+    expect(await fail(r.chats.remove('r1', { external: true }))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving to a worktree' })
+    await mv
+    expect(existsSync(file)).toBe(false)
+  })
+
+  it('send/patch/answerUi are refused while the chat is moving', async () => {
+    const r = await setup({ spyPi: (pi) => ({ ...pi, fork: async (a: any) => { await sleep(400); return pi.fork(a) } }) })
+    r.chatFile('r1', BASIC, r.repo)
+    const mv = go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    await sleep(150)
+    expect(await fail(r.chats.send('r1', { text: 'hi', requestId: 'q1' }))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving to a worktree' })
+    expect(await fail(r.chats.patch('r1', { provider: 'p', modelId: 'm' }))).toMatchObject({ _tag: 'Conflict' })
+    expect(await fail(r.chats.answerUi('r1', { requestId: 'x' }))).toMatchObject({ _tag: 'Conflict' })
+    await mv
+  })
+})
+
+describe('Chats: context + limits', () => {
+  const diag = (u: number) => ({ diagnostics: [{ type: 'claude-code.rate-limit', details: { unifiedWindows: { five_hour: { utilization: u, resetsAt: 1000 } } } }] })
+  const withLimit = (at: string, u: number) => line({ type: 'message', id: 'a1', parentId: 'u1', timestamp: at, message: { role: 'assistant', content: [], stopReason: 'stop', usage: { totalTokens: 1234 }, ...diag(u) } })
+
+  it('detail has context tokens and autoCompact from settings', async () => {
+    const r = rig()
+    r.chatFile(ID, user('u1', null, 'hi') + withLimit('2026-01-01T10:00:02.000Z', 0.1))
+    expect((await Effect.runPromise(r.chats.get(ID))).context).toEqual({ tokens: 1234, autoCompact: true })
+    writeFileSync(join(r.dir, 'settings.json'), JSON.stringify({ compaction: { enabled: false } }))
+    expect((await Effect.runPromise(r.chats.get(ID))).context.autoCompact).toBe(false)
+    await r.close()
+  })
+
+  it('limits: newest reading across files wins', async () => {
+    const r = rig()
+    r.chatFile('c-old', user('u1', null, 'hi') + withLimit('2026-01-01T10:00:02.000Z', 0.1))
+    r.chatFile('c-new', user('u1', null, 'hi') + withLimit('2026-01-02T10:00:02.000Z', 0.7))
+    const l = await Effect.runPromise(r.chats.limits())
+    expect(l).toMatchObject({ at: Date.parse('2026-01-02T10:00:02.000Z'), fiveHour: { pct: 70, resetsAt: 1_000_000 } })
+    await r.close()
   })
 })

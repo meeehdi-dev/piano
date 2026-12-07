@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -148,6 +148,27 @@ describe('Pi pool', () => {
     expect(existsSync(join(dir, 'log.jsonl'))).toBe(false) // fake pi logs on start
   })
 
+  it('autoTitle: title + icon, names the session', async () => {
+    const { pi, cwd } = rig({ idleMs: 10_000 })
+    const file = '/tmp/t1/s.jsonl'
+    await pi.send(file, cwd, 'hi')
+    expect(await pi.autoTitle({ file, cwd, user: 'a', reply: 'b' })).toEqual({ title: 'Fake Title', icon: 'rocket' })
+    expect((await pi.state(file, cwd)).sessionName).toBe('Fake Title')
+    await pi.closeAll()
+  })
+
+  it('autoTitle: named meanwhile → icon only, name untouched', async () => {
+    const { pi, cwd } = rig({ env: { ...process.env, FAKE_PI_PRINT_DELAY: '1000' } })
+    const file = '/tmp/t2/s.jsonl'
+    await pi.send(file, cwd, 'hold') // a running turn keeps the process from idle-closing
+    const p = pi.autoTitle({ file, cwd, user: 'a', reply: 'b' })
+    await sleep(100)
+    await pi.setName(file, cwd, 'mine')
+    expect(await p).toEqual({ icon: 'rocket' })
+    expect((await pi.state(file, cwd)).sessionName).toBe('mine')
+    await pi.closeAll()
+  })
+
   it('crash → error status', async () => {
     const { pi, cwd } = rig()
     const file = '/tmp/c/s.jsonl'
@@ -172,5 +193,29 @@ describe('Pi pool', () => {
     await expect(pi.send('/x.jsonl', '/nonexistent/zzz', 'a')).rejects.toThrow(/folder missing/)
     await expect(pi.send('/x.jsonl', cwd, 'a')).rejects.toMatchObject({ _tag: 'TrustRequired' })
     expect(() => log()).toThrow() // no child was ever started
+  })
+
+  it('fork: pi --fork in the target cwd, new session file, process closed', async () => {
+    const { pi, dir, log } = rig()
+    const target = join(dir, 'wt'); mkdirSync(target)
+    const src = join(dir, 'src.jsonl')
+    writeFileSync(src, '{"type":"session","id":"old","cwd":"/old"}\n{"type":"message","id":"m1"}\n')
+    const r = await pi.fork({ cwd: target, source: src })
+    const start = log().find((l) => l.kind === 'start')
+    expect(start.argv).toEqual(['--mode', 'rpc', '--fork', src])
+    expect(start.cwd).toBe(target)
+    expect(r.sessionFile).not.toBe(src)
+    expect(r.sessionId).not.toBe('old')
+    const [h, m] = readFileSync(r.sessionFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(h).toMatchObject({ id: r.sessionId, cwd: target, parentSession: src })
+    expect(m).toEqual({ type: 'message', id: 'm1' })
+    expect(pi.has(r.sessionFile)).toBe(false)
+    await until(() => !!log().find((l) => l.kind === 'cmd' && l.type === 'get_state'))
+  })
+
+  it('fork: trust_required spawns nothing', async () => {
+    const { pi, cwd, log } = rig({ trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
+    await expect(pi.fork({ cwd, source: '/x.jsonl' })).rejects.toMatchObject({ _tag: 'TrustRequired' })
+    expect(() => log()).toThrow()
   })
 })

@@ -1,0 +1,19 @@
+import type { ChatMessage, ChatPart } from '#shared/types/chat'
+
+type Tool = Extract<ChatPart, { type: 'tool' }>
+
+/** A tool call can be in a persisted message and in live state at once. Persisted tool parts
+ *  with a live copy are replaced by it (it gets the result first); `rest` = live tools in no message. */
+export const mergeLiveTools = <M extends Pick<ChatMessage, 'parts'>>(messages: M[], liveTools: Tool[] = []) => {
+  const byId = new Map(liveTools.map(t => [t.id, t]))
+  const seen = new Set<string>()
+  const merged = messages.map(m => ({
+    ...m,
+    parts: m.parts.map((p) => {
+      if (p.type !== 'tool' || !byId.has(p.id)) return p
+      seen.add(p.id)
+      return byId.get(p.id)!
+    }),
+  }))
+  return { messages: merged, rest: liveTools.filter(t => !seen.has(t.id)) }
+}

@@ -19,10 +19,10 @@ const pending = computed(() => !!props.running && props.tool.result === undefine
 </script>
 
 <template>
-  <UChatTool :text="tool.name" :suffix="short.length > 80 ? `${short.slice(0, 80)}…` : short" icon="i-lucide-wrench" :loading="pending" :error="!!tool.isError">
+  <UChatTool class="rounded-lg bg-(--ui-bg-base) px-3 py-2" :text="tool.name" :suffix="short.length > 80 ? `${short.slice(0, 80)}…` : short" icon="i-lucide-wrench" :loading="pending" :error="!!tool.isError">
     <div class="space-y-2 pb-2 ps-6 text-xs">
-      <pre v-if="full && full !== '{}'" class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-base) p-2 text-muted">{{ full }}</pre>
-      <pre v-if="tool.result" class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-base) p-2" :class="tool.isError ? 'text-error' : 'text-toned'">{{ tool.result }}</pre>
+      <pre v-if="full && full !== '{}'" class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted">{{ full }}</pre>
+      <pre v-if="tool.result" class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2" :class="tool.isError ? 'text-error' : 'text-toned'">{{ tool.result }}</pre>
     </div>
   </UChatTool>
 </template>

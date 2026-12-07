@@ -47,23 +47,31 @@ export type ChatStatus = 'idle' | 'running' | 'blocked' | 'done'
 /** A chat's model; `thinkingLevel` absent = the model's default. */
 export interface ChatModel { provider: string; modelId: string; thinkingLevel?: string }
 /** GET /api/models item. */
-export interface ModelOption { provider: string; modelId: string; name: string; reasoning: boolean; thinkingLevels: string[] }
+export interface ModelOption { provider: string; modelId: string; name: string; reasoning: boolean; thinkingLevels: string[]; contextWindow?: number }
 
 /** GET /api/models */
 export interface ModelsResponse { models: ModelOption[]; defaults: ChatModel | null }
 
-export interface ChatSummary { id: string; title: string; createdAt: number; updatedAt: number; status: ChatStatus }
+export interface ChatSummary {
+  id: string; title: string; createdAt: number; updatedAt: number; status: ChatStatus; icon?: string
+  cwd: string
+  /** Main repo path when the chat runs in a project repo or one of its worktrees; absent for the Chats bucket. */
+  repo?: string
+  /** Worktree branch (worktree chats only). */
+  branch?: string
+  /** The worktree folder no longer exists. */
+  missing?: true
+}
 
-/** `owner`: who holds the session file right now (null = nobody). */
 export interface ChatDetail {
   id: string
   title: string
   cwd: string
   model: ChatModel | null
-  owner: 'piano' | 'terminal' | null
-  terminal?: { workspaceId: string; paneId: string }
+  /** Context tokens used (null = unknown, e.g. just compacted) and whether pi auto-compacts. */
+  context: { tokens: number | null; autoCompact: boolean }
   /** Project this chat's cwd belongs to, if any. */
-  project?: { id: string; name: string }
+  project?: { id: string; name: string; icon: string | null }
 }
 
 /** GET /api/chats/:id/entries */
@@ -84,9 +92,6 @@ export interface ChatUpdate {
   cursor: number
   /** True on branch change / file rewrite: replace local messages with `messages`. */
   reset?: true
-  /** Who holds the session file (null = nobody). Sent on every frame. */
-  owner?: 'piano' | 'terminal' | null
-  terminal?: { workspaceId: string; paneId: string }
   /** Same status as the sidebar list. */
   status?: ChatStatus
   /** Texts queued behind the running turn (steer + follow-up), piano-owned only. */

@@ -3,18 +3,14 @@ import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
-import type { Project, ProjectRepo, Worktree } from '../../shared/types/project'
+import type { Project, ProjectRepo } from '../../shared/types/project'
 import { Db, type DbError } from './Db'
 import { BadRequest, NotFound } from './Errors'
-import { Herdr, type HerdrError, type HerdrOffline } from './Herdr'
+import { isLucide } from '../utils/icons'
+import { listWorktrees } from '../utils/git'
 
-interface ProjectRow { id: string; name: string; created_at: number; updated_at: number }
+interface ProjectRow { id: string; name: string; created_at: number; updated_at: number; icon?: string | null }
 interface RepoRow { project_id: string; path: string }
-
-const SAFE_REF = /^[A-Za-z0-9_][A-Za-z0-9._/-]*$/
-/** Conservative subset of git ref rules; herdr/git still have the last word. */
-export const validRef = (v: unknown): v is string =>
-  typeof v === 'string' && v.length <= 200 && SAFE_REF.test(v) && !v.includes('..') && !v.endsWith('/') && !v.endsWith('.lock')
 
 const validName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && n.trim().length <= 100
 
@@ -33,9 +29,7 @@ export const validateRepoPath = (p: unknown): Effect.Effect<string, BadRequest> 
     return real
   })
 
-export type HerdrState = 'online' | 'offline'
-
-export const makeProjects = (db: Context.Service.Shape<typeof Db>, herdr: Context.Service.Shape<typeof Herdr>) => {
+export const makeProjects = (db: Context.Service.Shape<typeof Db>) => {
   const rows = (id?: string) =>
     Effect.gen(function*() {
       const ps = yield* (id
@@ -47,68 +41,98 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, herdr: Contex
       return { ps, repos }
     })
 
-  const build = (p: ProjectRow, repos: RepoRow[], wts: Map<string, Worktree[]>): Project => ({
+  const build = (p: ProjectRow, repos: RepoRow[]): Project => ({
     id: p.id,
     name: p.name,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
-    repos: repos.filter((r) => r.project_id === p.id).map((r): ProjectRepo => ({ path: r.path, name: basename(r.path), worktrees: wts.get(r.path) ?? [] })),
+    icon: p.icon ?? null,
+    repos: repos.filter((r) => r.project_id === p.id).map((r): ProjectRepo => ({ path: r.path, name: basename(r.path) })),
   })
 
-  /** Offline / failing herdr just means no worktrees to show. */
-  const worktreesOf = (path: string) => herdr.listWorktrees(path).pipe(Effect.orElseSucceed((): Worktree[] => []))
-
-  const get = (id: string, withWorktrees = true): Effect.Effect<Project, NotFound | DbError> =>
+  const get = (id: string): Effect.Effect<Project, NotFound | DbError> =>
     Effect.gen(function*() {
       const { ps, repos } = yield* rows(id)
       if (!ps[0]) return yield* new NotFound({ message: 'Project not found' })
-      const wts = new Map<string, Worktree[]>()
-      if (withWorktrees) {
-        yield* Effect.forEach(repos, (r) => worktreesOf(r.path).pipe(Effect.tap((w) => Effect.sync(() => wts.set(r.path, w)))), { concurrency: 4 })
-      }
-      return build(ps[0], repos, wts)
+      return build(ps[0], repos)
     })
 
   const touch = (id: string) => db.run('UPDATE project SET updated_at = ? WHERE id = ?', Date.now(), id)
 
+  const rememberWorktree = (repo: string, path: string, branch: string) =>
+    db.run('INSERT OR IGNORE INTO repo_worktree (repo, path, branch) VALUES (?, ?, ?)', repo, path, branch)
+
+  // shortcut: 10 s cache, drop if lists feel stale
+  const wtCache = new Map<string, { at: number; list: { path: string; branch: string }[] }>()
+  const worktreesOf = (repo: string) =>
+    Effect.gen(function*() {
+      const hit = wtCache.get(repo)
+      let live = hit && Date.now() - hit.at < 10_000 ? hit.list : undefined
+      if (!live) {
+        // failures are cached too (empty list) so a broken repo isn't re-spawned on every poll
+        live = yield* listWorktrees(repo).pipe(Effect.orElseSucceed(() => []))
+        wtCache.set(repo, { at: Date.now(), list: live })
+        for (const w of live) yield* rememberWorktree(repo, w.path, w.branch)
+      }
+      const saved = yield* db.all<{ path: string; branch: string }>('SELECT path, branch FROM repo_worktree WHERE repo = ? ORDER BY rowid', repo)
+      const seen = new Set<string>()
+      return [...(live ?? []), ...saved].filter((w) => !seen.has(w.path) && !!seen.add(w.path))
+    })
+
+  const cwds = (): Effect.Effect<{ cwd: string; repo: string; branch?: string; missing?: true; projectId: string }[], DbError> =>
+    Effect.gen(function*() {
+      const { repos } = yield* rows()
+      const per = yield* Effect.forEach(repos, (r) =>
+        worktreesOf(r.path).pipe(Effect.map((ws) => [
+          { cwd: r.path, repo: r.path, projectId: r.project_id } as { cwd: string; repo: string; branch?: string; missing?: true; projectId: string },
+          ...ws.map((w) => ({ cwd: w.path, repo: r.path, branch: w.branch, ...(existsSync(w.path) ? {} : { missing: true as const }), projectId: r.project_id })),
+        ])), { concurrency: 4 })
+      const out = per.flat()
+      return out
+    })
+
   return {
-    /** Project owning `cwd` as one of its repos or herdr worktrees (worktrees need herdr online). */
-    byCwd: (cwdIn: string): Effect.Effect<{ project: Project; repo: string; worktree?: Worktree } | undefined, DbError> =>
+    rememberWorktree,
+    cwds,
+
+    /** Project owning `cwd` as a repo or one of its worktrees; `branch` set for worktrees. */
+    byCwd: (cwdIn: string): Effect.Effect<{ project: Project; repo: string; branch?: string } | undefined, DbError> =>
       Effect.gen(function*() {
         const cwd = resolve(cwdIn)
         const { ps, repos } = yield* rows()
-        const projectOf = (r: RepoRow) => build(ps.find((p) => p.id === r.project_id)!, repos, new Map())
         const direct = repos.find((r) => r.path === cwd)
-        if (direct) return { project: projectOf(direct), repo: direct.path }
-        for (const r of repos) {
-          const worktree = (yield* worktreesOf(r.path)).find((w) => resolve(w.path) === cwd)
-          if (worktree) return { project: projectOf(r), repo: r.path, worktree }
-        }
-        return undefined
+        if (direct) return { project: build(ps.find((p) => p.id === direct.project_id)!, repos), repo: direct.path }
+        const wt = (yield* cwds()).find((c) => c.cwd === cwd && c.branch)
+        return wt ? { project: build(ps.find((p) => p.id === wt.projectId)!, repos), repo: wt.repo, branch: wt.branch } : undefined
       }),
 
-    /** No worktrees here (one herdr call per repo is too much for a sidebar list). */
-    list: () => rows().pipe(Effect.map(({ ps, repos }) => ps.map((p) => build(p, repos, new Map())))),
+    list: () => rows().pipe(Effect.map(({ ps, repos }) => ps.map((p) => build(p, repos)))),
 
     get,
 
-    create: (name: unknown) =>
+    create: (name: unknown, icon?: unknown) =>
       Effect.gen(function*() {
         if (!validName(name)) return yield* new BadRequest({ message: 'Project name is required (max 100 characters)' })
+        if (icon != null && !isLucide(icon)) return yield* new BadRequest({ message: 'Unknown icon' })
         const id = randomUUID(); const now = Date.now()
-        yield* db.run('INSERT INTO project (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', id, name.trim(), now, now)
-        return yield* get(id, false)
+        yield* db.run('INSERT INTO project (id, name, created_at, updated_at, icon) VALUES (?, ?, ?, ?, ?)', id, name.trim(), now, now, icon ?? null)
+        return yield* get(id)
       }),
 
-    rename: (id: string, name: unknown) =>
+    /** Patch name and/or icon; only provided fields are validated; icon null resets. */
+    update: (id: string, patch: { name?: unknown; icon?: unknown }) =>
       Effect.gen(function*() {
-        if (!validName(name)) return yield* new BadRequest({ message: 'Project name is required (max 100 characters)' })
-        const r = yield* db.run('UPDATE project SET name = ?, updated_at = ? WHERE id = ?', name.trim(), Date.now(), id)
+        const hasName = patch.name !== undefined; const hasIcon = patch.icon !== undefined
+        if (!hasName && !hasIcon) return yield* new BadRequest({ message: 'Nothing to update' })
+        if (hasName && !validName(patch.name)) return yield* new BadRequest({ message: 'Project name is required (max 100 characters)' })
+        if (hasIcon && patch.icon !== null && !isLucide(patch.icon)) return yield* new BadRequest({ message: 'Unknown icon' })
+        const r = yield* db.run(
+          'UPDATE project SET name = CASE WHEN ? THEN ? ELSE name END, icon = CASE WHEN ? THEN ? ELSE icon END, updated_at = ? WHERE id = ?',
+          hasName ? 1 : 0, hasName ? (patch.name as string).trim() : null, hasIcon ? 1 : 0, (patch.icon as string | null | undefined) ?? null, Date.now(), id)
         if (r.changes === 0) return yield* new NotFound({ message: 'Project not found' })
         return yield* get(id)
       }),
 
-    /** Piano rows only; never touches herdr. */
     remove: (id: string) =>
       Effect.gen(function*() {
         const r = yield* db.run('DELETE FROM project WHERE id = ?', id)
@@ -116,22 +140,16 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, herdr: Contex
         return { ok: true as const }
       }),
 
-    /** Saves the repo, then mirrors it into herdr when online. Offline still saves. */
     addRepo: (id: string, pathIn: unknown) =>
       Effect.gen(function*() {
-        yield* get(id, false)
+        yield* get(id)
         const path = yield* validateRepoPath(pathIn)
         const dup = yield* db.get('SELECT 1 AS x FROM project_repo WHERE project_id = ? AND path = ?', id, path)
         if (dup) return yield* new BadRequest({ message: 'Repo is already in this project' })
         const pos = yield* db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM project_repo WHERE project_id = ?', id)
         yield* db.run('INSERT INTO project_repo (project_id, path, position) VALUES (?, ?, ?)', id, path, pos?.n ?? 0)
         yield* touch(id)
-        // Any herdr failure (down, error, unparsable) is reported as offline; the repo is saved either way.
-        const state: HerdrState = yield* herdr.ensureWorkspace(path, basename(path)).pipe(
-          Effect.as('online' as HerdrState),
-          Effect.orElseSucceed((): HerdrState => 'offline'),
-        )
-        return { project: yield* get(id), herdr: state }
+        return yield* get(id)
       }),
 
     removeRepo: (id: string, pathIn: unknown) =>
@@ -139,26 +157,11 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, herdr: Contex
         if (typeof pathIn !== 'string') return yield* new BadRequest({ message: 'path is required' })
         const r = yield* db.run('DELETE FROM project_repo WHERE project_id = ? AND path = ?', id, pathIn)
         if (r.changes === 0) return yield* new NotFound({ message: 'Repo not found in project' })
+        yield* db.run('DELETE FROM repo_worktree WHERE repo = ?', pathIn)
+        wtCache.delete(pathIn)
         yield* touch(id)
         return yield* get(id)
       }),
-
-    createWorktree: (id: string, repo: unknown, branch: unknown, base: unknown): Effect.Effect<Worktree, BadRequest | NotFound | DbError | HerdrOffline | HerdrError> =>
-      Effect.gen(function*() {
-        if (typeof repo !== 'string') return yield* new BadRequest({ message: 'repo is required' })
-        if (!validRef(branch)) return yield* new BadRequest({ message: 'Invalid branch name' })
-        if (!validRef(base)) return yield* new BadRequest({ message: 'Invalid base ref' })
-        const hit = yield* db.get('SELECT 1 AS x FROM project_repo WHERE project_id = ? AND path = ?', id, repo)
-        if (!hit) return yield* new BadRequest({ message: 'Repo is not part of this project' })
-        return yield* herdr.createWorktree(repo, branch, base, branch)
-      }),
-
-    /** Primary checkouts herdr already knows (`workspace list` repo_root, unique, non-linked). Offline → []. */
-    suggest: () =>
-      herdr.repoRoots().pipe(
-        Effect.map((roots) => roots.map((path) => ({ path, name: basename(path) })).sort((a, b) => a.name.localeCompare(b.name))),
-        Effect.orElseSucceed(() => [] as Array<{ path: string; name: string }>),
-      ),
   }
 }
 
@@ -166,7 +169,7 @@ export class Projects extends Context.Service<Projects, ReturnType<typeof makePr
   static readonly layer = Layer.effect(
     Projects,
     Effect.gen(function*() {
-      return Projects.of(makeProjects(yield* Db, yield* Herdr))
+      return Projects.of(makeProjects(yield* Db))
     }),
   )
 }

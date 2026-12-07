@@ -2,7 +2,7 @@ import { Effect } from 'effect'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { AppConfig } from '../services/Config'
-import { Herdr } from '../services/Herdr'
+import { Chats } from '../services/Chats'
 
 // `pi --version` boots node: cache it (the launcher follows `pi update`, so refresh every minute).
 let cached: { bin: string; at: number; version: string } | undefined
@@ -23,7 +23,8 @@ export default defineEventHandler(async (event) => {
   return await run(Effect.gen(function*() {
     const { piBin, chatsCwd } = yield* AppConfig
     const found = existsSync(piBin)
-    const [version, herdr] = yield* Effect.all([found ? piVersion(piBin) : Effect.succeed(''), Herdr.use((h) => h.status())], { concurrency: 2 })
-    return { pi: { version, found }, herdr, chatsCwd }
+    const version = found ? yield* piVersion(piBin) : ''
+    const limits = yield* (yield* Chats).limits().pipe(Effect.orElseSucceed(() => undefined))
+    return { pi: { version, found }, chatsCwd, ...(limits ? { limits } : {}) }
   }), event)
 })

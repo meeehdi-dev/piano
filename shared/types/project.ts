@@ -1,11 +1,15 @@
 /** DTOs shared by the projects API (server/api/projects/**) and the UI. */
 
-/** A herdr worktree of a repo (herdr owns the path). */
-export interface Worktree { path: string; branch: string; workspaceId?: string }
+export interface ProjectRepo { path: string; name: string }
 
-export interface ProjectRepo { path: string; name: string; worktrees: Worktree[] }
-
-export interface Project { id: string; name: string; createdAt: number; updatedAt: number; repos: ProjectRepo[] }
+export interface Project { id: string; name: string; createdAt: number; updatedAt: number; icon: string | null; repos: ProjectRepo[] }
 
 /** GET /api/status */
-export interface PianoStatus { pi: { version: string }; herdr: 'online' | 'offline' }
+export interface PianoStatus { pi: { version: string; found?: boolean }; chatsCwd?: string
+  /** Newest Claude rate-limit reading across piano's chats. `pct` 0-100, times in epoch ms. */
+  limits?: { at: number; fiveHour?: { pct: number; resetsAt: number }; sevenDay?: { pct: number; resetsAt: number } }
+}
+
+/** GET /api/fs/list */
+export interface DirEntry { name: string; path: string; isRepo: boolean }
+export interface DirListing { path: string; parent: string | null; isRepo: boolean; entries: DirEntry[]; truncated: boolean }

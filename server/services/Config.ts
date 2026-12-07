@@ -12,8 +12,6 @@ export interface AppConfigShape {
   readonly dataDir: string
   /** Absolute path of the pi launcher. */
   readonly piBin: string
-  /** Absolute path of the herdr binary. */
-  readonly herdrBin: string
   /** Tailscale login allowed in by `access.ts`. */
   readonly owner: string
   /** Allowed `Host` / `Origin` hosts (lowercase, with port if non-default). */
@@ -34,10 +32,9 @@ const opt = (name: string) => Config.option(Config.String(name))
 
 /** Reads the current ConfigProvider (process.env by default). Tests provide `ConfigProvider.fromEnvRecord`. */
 export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.gen(function*() {
-  const [dataDir, piBin, herdrBin, owner, hosts, chatsCwd] = yield* Config.all([
+  const [dataDir, piBin, owner, hosts, chatsCwd] = yield* Config.all([
     opt('DATA_DIR'),
     opt('PI_BIN'),
-    opt('HERDR_BIN'),
     opt('PIANO_OWNER'),
     opt('PIANO_HOSTS'),
     opt('PIANO_CHATS_CWD'),
@@ -51,10 +48,9 @@ export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.g
   return {
     dataDir: expandPath(get(dataDir, '~/.piano')),
     piBin: expandPath(get(piBin, '~/.pi/agent/bin/pi')),
-    herdrBin: expandPath(get(herdrBin, '~/.local/bin/herdr')),
     owner: get(owner, 'meeehdi-dev@github'),
     hosts: hostList,
-    chatsCwd: expandPath(get(chatsCwd, '~/code/chats')),
+    chatsCwd: expandPath(get(chatsCwd, '~/.piano/chats')),
   }
 })
 

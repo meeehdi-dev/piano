@@ -159,3 +159,47 @@ describe('Sessions service', () => {
     expect(out.followed.changed).toHaveLength(3)
   })
 })
+
+describe('context tokens + rate limit', () => {
+  const L = (o: object) => JSON.stringify(o) + '\n'
+  const hdr = L({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' })
+  let n = 0
+  const a = (parent: string | null, message: object, id = `e${n}`) =>
+    L({ type: 'message', id, parentId: parent, timestamp: `2026-01-01T10:00:${String(++n).padStart(2, '0')}.000Z`, message: { role: 'assistant', ...message } })
+  const info = (text: string) => viewOf(parseSession(hdr + text)).info!
+
+  it('skips aborted/error/zero usage; sums parts when totalTokens is missing', () => {
+    n = 0
+    const t = a(null, { usage: { totalTokens: 500 } }, 'a') + a('a', { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } }, 'b')
+    expect(info(t).contextTokens).toBe(10)
+    expect(info(t + a('b', { stopReason: 'aborted', usage: { totalTokens: 999 } }, 'c')
+      + a('c', { stopReason: 'error', usage: { totalTokens: 999 } }, 'd') + a('d', { usage: { totalTokens: 0 } }, 'e')).contextTokens).toBe(10)
+  })
+
+  it('uses the active branch only', () => {
+    n = 0
+    const t = a(null, { usage: { totalTokens: 100 } }, 'a') + a('a', { usage: { totalTokens: 900 } }, 'x') + a('a', { usage: { totalTokens: 200 } }, 'b')
+    expect(info(t).contextTokens).toBe(200)
+  })
+
+  it('compaction without a later reply is null; a reply after it wins', () => {
+    n = 0
+    const k = L({ type: 'compaction', id: 'k', parentId: 'a', timestamp: '2026-01-01T10:00:09.000Z', summary: 's', firstKeptEntryId: 'a', tokensBefore: 1 })
+    const t = a(null, { usage: { totalTokens: 100 } }, 'a') + k
+    expect(info(t).contextTokens).toBeNull()
+    expect(info(t + a('k', { stopReason: 'error', usage: { totalTokens: 5 } }, 'b')).contextTokens).toBeNull()
+    expect(info(t + a('k', { usage: { totalTokens: 42 } }, 'b')).contextTokens).toBe(42)
+  })
+
+  it('parses the newest rate-limit diagnostic', () => {
+    n = 0
+    const d = (u5: number, u7: number) => [{ type: 'other' }, { type: 'claude-code.rate-limit', details: { unifiedWindows: {
+      five_hour: { utilization: u5, resetsAt: 1000, status: 'allowed' }, seven_day: { utilization: u7, resetsAt: 2000, status: 'allowed' } } } }]
+    const t = a(null, { diagnostics: d(0.1, 0.2) }, 'a') + a('a', { diagnostics: d(0.5, 0.25) }, 'b') + a('b', {}, 'c')
+    const r = info(t).rateLimit!
+    expect(r.at).toBe(Date.parse('2026-01-01T10:00:02.000Z'))
+    expect(r.fiveHour).toEqual({ pct: 50, resetsAt: 1_000_000 })
+    expect(r.sevenDay).toEqual({ pct: 25, resetsAt: 2_000_000 })
+    expect(info(a(null, {}, 'z')).rateLimit).toBeUndefined()
+  })
+})

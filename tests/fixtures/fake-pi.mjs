@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fake `pi --mode rpc` for tests. Logs argv, env and every received record to $FAKE_PI_LOG (JSONL).
-import { appendFileSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 const log = (o) => process.env.FAKE_PI_LOG && appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify(o) + '\n')
 const argv = process.argv.slice(2)
@@ -10,7 +10,21 @@ log({ kind: 'start', argv, env: Object.keys(process.env), cwd: process.cwd() })
 const dir = process.env.FAKE_PI_DIR || process.cwd()
 mkdirSync(dir, { recursive: true })
 const si = argv.indexOf('--session')
-const sessionFile = si >= 0 ? argv[si + 1] : join(dir, `s-${process.pid}.jsonl`)
+let sessionFile = si >= 0 ? argv[si + 1] : join(dir, `s-${process.pid}.jsonl`)
+let sessionId = 'sid-1'
+// `--fork <src>`: copy src into $FAKE_PI_SESSIONS/<dir for cwd>/ with a new header (like pi's SessionManager.forkFrom).
+const fi = argv.indexOf('--fork')
+if (fi >= 0) {
+  const src = argv[fi + 1]
+  const [header, ...entries] = readFileSync(src, 'utf8').split('\n').filter(Boolean)
+  sessionId = `fork-${process.pid}`
+  const cwd = process.cwd()
+  const d = join(process.env.FAKE_PI_SESSIONS || dir, `--${resolve(cwd).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`)
+  mkdirSync(d, { recursive: true })
+  sessionFile = join(d, `${new Date().toISOString().replace(/[:.]/g, '-')}_${sessionId}.jsonl`)
+  const h = { ...JSON.parse(header), id: sessionId, timestamp: new Date().toISOString(), cwd, parentSession: src }
+  writeFileSync(sessionFile, [JSON.stringify(h), ...entries].join('\n') + '\n')
+}
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const res = (c, data) => out({ id: c.id, type: 'response', command: c.type, success: true, ...(data === undefined ? {} : { data }) })
 let running = false
@@ -18,7 +32,10 @@ let queue = []
 let sessionName
 const dialogs = new Map()
 
-if (process.env.FAKE_PI_CRASH_ON_START) { process.stderr.write('boom\n'); process.exit(3) }
+// One-shot title run (`pi -p ...`): print "title\nicon" and exit, optionally after a delay.
+if (argv.includes('-p')) {
+  setTimeout(() => { process.stdout.write('Fake Title\nrocket\n'); process.exit(0) }, Number(process.env.FAKE_PI_PRINT_DELAY || 0))
+} else if (process.env.FAKE_PI_CRASH_ON_START) { process.stderr.write('boom\n'); process.exit(3) }
 
 const run = async (message) => {
   await new Promise((r) => setTimeout(r, 60)) // lets tests subscribe after the prompt response
@@ -45,7 +62,7 @@ const run = async (message) => {
 const handle = (c) => {
   log({ kind: 'cmd', ...c })
   switch (c.type) {
-    case 'get_state': return res(c, { sessionFile, sessionId: 'sid-1', isStreaming: running, ...(sessionName ? { sessionName } : {}) })
+    case 'get_state': return res(c, { sessionFile, sessionId, isStreaming: running, ...(sessionName ? { sessionName } : {}) })
     case 'prompt':
       if (running) {
         if (!c.streamingBehavior) return out({ id: c.id, type: 'response', command: 'prompt', success: false, error: 'Agent is streaming' })
@@ -82,4 +99,4 @@ process.stdin.on('data', (d) => {
   let i
   while ((i = buf.indexOf('\n')) !== -1) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) handle(JSON.parse(l)) }
 })
-process.stdin.on('end', () => process.exit(0))
+process.stdin.on('end', () => { if (!argv.includes('-p')) process.exit(0) }) // -p stdin is /dev/null: stay for the delayed print

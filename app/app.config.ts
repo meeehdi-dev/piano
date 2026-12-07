@@ -88,6 +88,8 @@ export default defineAppConfig({
       variants: { variant: { outline: field } },
       compoundVariants: [{ variant: 'outline', class: `${focus} data-[state=open]:bg-elevated` }],
     },
+    // Checkbox: no ring, field background; the checked indicator (bg-primary) and focus outline stay.
+    checkbox: { slots: { base: 'ring-0 bg-(--ui-bg-field,var(--ui-bg-panel))' } },
     // piano: chat, dashboard shell and tabs.
     chatPrompt: {
       slots: { queue: 'border-0 bg-(--ui-bg-base)' },
@@ -96,13 +98,16 @@ export default defineAppConfig({
         { color: ['neutral', 'primary', 'secondary', 'success', 'info', 'warning', 'error'], variant: ['outline', 'subtle', 'soft'], class: { root: 'has-[textarea:focus-visible]:ring-0 has-[textarea:focus-visible]:outline-0 has-[[contenteditable]:focus-visible]:ring-0 has-[[contenteditable]:focus-visible]:outline-0' } },
       ],
     },
+    // Thinking is rendered as markdown (ChatText), so drop the pre-wrap.
+    chatReasoning: { slots: { body: 'whitespace-normal' } },
     chatMessage: {
       variants: {
         variant: {
           outline: { content: 'bg-(--ui-bg-panel) ring-0' },
           subtle: { content: 'bg-(--ui-bg-panel) ring-0' },
         },
-        compact: { false: { container: 'pb-0' } },
+        // One 8px rhythm between text, reasoning and tool blocks (default 16px).
+        compact: { false: { container: 'pb-0', content: 'space-y-2' } },
       },
       // User bubble (soft) takes the sidebar color.
       compoundVariants: [{ variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } }],
@@ -110,7 +115,8 @@ export default defineAppConfig({
     // Animate collapse/expand, but not while drag-resizing.
     dashboardSidebar: { slots: { root: 'overflow-x-clip transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none' }, variants: { side: { left: { root: 'border-e-0' } } } },
     dashboardPanel: { slots: { root: 'bg-(--ui-bg-base) lg:not-last:border-e-0', body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg [--ui-bg-field:var(--ui-bg-base)]' } },
-    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base)' } },
+    // Desktop: the collapse toggle sits flush against the sidebar.
+    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) lg:ps-0' } },
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
     // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.

@@ -33,24 +33,27 @@ export const useChats = () => {
   const remove = async (id: string) => {
     await $fetch(`/api/chats/${id}`, { method: 'DELETE' })
     chats.value = chats.value.filter(c => c.id !== id)
+    dropDraft(`chat:${id}`)
   }
+  const moveToWorktree = async (id: string, branch: string) =>
+    (await $fetch<{ id: string }>(`/api/chats/${id}/worktree`, { method: 'POST', body: { branch } })).id
   /** Marks a chat's reply as seen on the server; the list updates optimistically. */
   const markSeen = async (id: string) => {
     seenAt.set(id, Date.now())
     chats.value = chats.value.map(c => c.id === id && c.status === 'done' ? { ...c, status: 'idle' } : c)
     await $fetch(`/api/chats/${id}/seen`, { method: 'POST' }).catch(() => {})
   }
-  return { chats, loaded, refresh, create, remove, markSeen }
+  return { chats, loaded, refresh, create, remove, moveToWorktree, markSeen }
 }
 
-/** Runs `fn` now and every `ms` while the tab is visible. Call from setup; stops on unmount. */
-export const usePoll = (fn: () => unknown, ms: number) => {
+/** Runs `fn` now and every `ms` while the tab is visible (or always, with `whileHidden`). Call from setup; stops on unmount. */
+export const usePoll = (fn: () => unknown, ms: number, whileHidden = false) => {
   onMounted(() => {
     let timer: ReturnType<typeof setInterval> | undefined
     const stop = () => { clearInterval(timer); timer = undefined }
     const sync = () => {
       stop()
-      if (document.visibilityState !== 'visible') return
+      if (!whileHidden && document.visibilityState !== 'visible') return
       void fn()
       timer = setInterval(fn, ms)
     }
@@ -60,5 +63,5 @@ export const usePoll = (fn: () => unknown, ms: number) => {
   })
 }
 
-/** Polls the chat list every 4 s while the tab is visible. Call once (the layout). */
-export const useChatsPolling = () => usePoll(useChats().refresh, 4000)
+/** Polls the chat list every 4 s, also while the tab is hidden (the done chime). Call once (the layout). */
+export const useChatsPolling = () => usePoll(useChats().refresh, 4000, true)

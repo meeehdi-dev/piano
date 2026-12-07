@@ -10,10 +10,8 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   const live = ref<ChatLive>(IDLE)
   const connection = ref<'connecting' | 'open' | 'reconnecting'>('connecting')
   const hasMore = ref(true)
-  /** Server-reported owner / queued steer texts / terminal pane; undefined until the server sends them. */
-  const owner = ref<'piano' | 'terminal' | null>()
+  /** Server-reported queued steer texts; undefined until the server sends them. */
   const queued = ref<string[]>()
-  const terminal = ref<ChatUpdate['terminal']>()
   const loadingOlder = ref(false)
   let cursor = 0
   let es: EventSource | undefined
@@ -38,8 +36,6 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
       if (u.reset) { messages.value = []; hasMore.value = true }
       merge(u.messages)
       live.value = u.live
-      if (u.owner !== undefined) owner.value = u.owner
-      terminal.value = u.terminal
       queued.value = u.queued
       for (const n of u.notify ?? []) onNotify?.({ message: n.message, color: n.notifyType === 'error' ? 'error' : n.notifyType })
       cursor = Math.max(cursor, u.cursor)
@@ -66,7 +62,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   }
 
   watch(id, () => {
-    messages.value = []; live.value = IDLE; owner.value = undefined; queued.value = undefined; terminal.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
+    messages.value = []; live.value = IDLE; queued.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
     connection.value = 'connecting'
     if (enabled.value) open()
   })
@@ -74,5 +70,5 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   onMounted(() => { if (enabled.value) open() })
   onBeforeUnmount(close)
 
-  return { messages, live, owner, terminal, queued, connection, hasMore, loadingOlder, loadOlder }
+  return { messages, live, queued, connection, hasMore, loadingOlder, loadOlder }
 }

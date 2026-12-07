@@ -3,7 +3,6 @@ import type { H3Event } from 'h3'
 import { AppConfig } from '../services/Config'
 import { Chats } from '../services/Chats'
 import { Db } from '../services/Db'
-import { Herdr } from '../services/Herdr'
 import { Pi } from '../services/Pi'
 import { Projects } from '../services/Projects'
 import { Sessions } from '../services/Sessions'
@@ -11,10 +10,10 @@ import { Trust } from '../services/Trust'
 
 /**
  * THE one place to add layers. Build bottom-up; each tier is provided by the one below.
- * Core = Config → Db; Base = Sessions, Trust, Herdr (need Config at most); Mid = Pi (Trust), Projects (Db, Herdr); Top = Chats (all of the above).
+ * Core = Config → Db; Base = Sessions, Trust (need Config at most); Mid = Pi (Trust), Projects (Db); Top = Chats (all of the above).
  */
 const Core = Db.layer.pipe(Layer.provideMerge(AppConfig.layer))
-const Base = Layer.mergeAll(Sessions.layer, Trust.layer, Herdr.layer).pipe(Layer.provideMerge(Core))
+const Base = Layer.mergeAll(Sessions.layer, Trust.layer).pipe(Layer.provideMerge(Core))
 const Mid = Layer.mergeAll(Pi.layer, Projects.layer).pipe(Layer.provideMerge(Base))
 const Top = Chats.layer.pipe(Layer.provideMerge(Mid))
 
@@ -32,8 +31,8 @@ export const disposeRuntime = async () => {
   await rt?.dispose()
 }
 
-// Messages of these reach the client (herdr ones are our own short strings; TrustRequired is the `trust_required` code).
-const STATUS: Record<string, number> = { NotFound: 404, BadRequest: 400, TrustRequired: 409, Conflict: 409, PiError: 502, HerdrOffline: 503, HerdrError: 502 }
+// Messages of these reach the client (our own short strings; TrustRequired is the `trust_required` code).
+const STATUS: Record<string, number> = { NotFound: 404, BadRequest: 400, TrustRequired: 409, Conflict: 409, PiError: 502 }
 
 /** Typed errors → HTTP. Only the `STATUS` errors' messages reach the client. */
 export const toHttpError = (cause: Cause.Cause<unknown>, where = '') => {
