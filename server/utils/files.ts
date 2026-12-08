@@ -10,11 +10,11 @@ const MAX_PATHS = 200
 const MAX_PATH_LEN = 4096
 
 export interface FileText { path: string; size: number; text?: string; binary?: boolean; truncated?: boolean }
-interface Opts { root?: string; home?: string }
+interface Opts { roots?: string[]; home?: string }
 
 const notFound = () => new NotFound({ message: 'File not found' })
 
-/** Real path of a regular file inside `root` (default: home). Every failure is the same NotFound. */
+/** Real path of a regular file inside one of `roots` (default: home and /tmp). Every failure is the same NotFound. */
 export const resolveFile = (path: unknown, cwd?: unknown, opts: Opts = {}): Effect.Effect<string, NotFound> =>
   Effect.try({
     try: () => {
@@ -26,7 +26,11 @@ export const resolveFile = (path: unknown, cwd?: unknown, opts: Opts = {}): Effe
         if (typeof cwd !== 'string' || !isAbsolute(cwd)) throw 0
         p = resolve(cwd, p)
       }
-      const real = resolveUnderRoot(p, opts.root ?? home)
+      const real = (opts.roots ?? [home, '/tmp']).reduce<string | undefined>((hit, r) => {
+        if (hit) return hit
+        try { return resolveUnderRoot(p, r) } catch { return undefined }
+      }, undefined)
+      if (!real) throw 0
       if (!statSync(real).isFile()) throw 0
       return real
     },
@@ -62,3 +66,12 @@ export const checkFiles = (paths: string[], cwd?: unknown, opts: Opts = {}): Eff
   paths.length > MAX_PATHS || paths.some((p) => typeof p !== 'string' || p.length > MAX_PATH_LEN)
     ? Effect.fail(new BadRequest({ message: 'Too many or too long paths' }))
     : Effect.forEach(paths, (p) => resolveFile(p, cwd, opts).pipe(Effect.as(true), Effect.orElseSucceed(() => false)))
+
+/** Single `bytes=` range → inclusive offsets; null = whole file, 'bad' = 416. Multi-range is served whole. */
+export const parseRange = (h: string | undefined, size: number): { start: number; end: number } | null | 'bad' => {
+  const m = h && /^bytes=(\d*)-(\d*)$/.exec(h.trim())
+  if (!m || (!m[1] && !m[2])) return null
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1
+  return start > end || start >= size ? 'bad' : { start, end }
+}

@@ -4,6 +4,8 @@ const open = computed({ get: () => !!view.value, set: (v) => { if (!v) view.valu
 const name = computed(() => view.value?.path.split('/').pop() ?? '')
 const isMd = computed(() => /\.(md|markdown)$/i.test(name.value))
 const raw = ref(false)
+const media = computed(() => view.value ? mediaOf(view.value.path) : null)
+const rawUrl = computed(() => view.value && `/api/files/raw?${new URLSearchParams({ path: view.value.path, ...(view.value.cwd ? { cwd: view.value.cwd } : {}) })}`)
 
 interface FileRes { path: string; size: number; text?: string; binary?: boolean; truncated?: boolean }
 const file = ref<FileRes>()
@@ -34,7 +36,7 @@ function jump() {
 let seq = 0
 watch(view, async (v) => {
   file.value = undefined; error.value = ''; html.value = ''; raw.value = false
-  if (!v) return
+  if (!v || media.value) return
   const id = ++seq
   loading.value = true
   try {
@@ -60,8 +62,17 @@ watch(raw, async (r) => {
 
 <template>
   <UModal v-model:open="open" :title="name" :description="file?.path ?? view?.path" :ui="{ overlay: 'z-60', content: 'z-60 sm:max-w-5xl' }">
+    <template #actions>
+      <UButton v-if="media && rawUrl" :to="rawUrl" target="_blank" icon="i-lucide-external-link" label="Open in new tab" color="neutral" variant="ghost" size="sm" />
+    </template>
     <template #body>
-      <p v-if="loading" class="text-sm text-muted">Loading…</p>
+      <div v-if="media && rawUrl" class="flex h-[70vh] items-center justify-center overflow-hidden rounded-md bg-black">
+        <img v-if="media.kind === 'image'" :src="rawUrl" :alt="name" class="max-h-full max-w-full object-contain">
+        <video v-else-if="media.kind === 'video'" :src="rawUrl" controls autoplay playsinline class="max-h-full max-w-full" />
+        <audio v-else-if="media.kind === 'audio'" :src="rawUrl" controls autoplay class="w-full max-w-lg" />
+        <iframe v-else :src="rawUrl" :title="name" class="size-full bg-white" />
+      </div>
+      <p v-else-if="loading" class="text-sm text-muted">Loading…</p>
       <p v-else-if="error" class="text-sm text-error">{{ error }}</p>
       <p v-else-if="file?.binary" class="text-sm text-muted">Binary file, not shown</p>
       <template v-else-if="file?.text !== undefined">
