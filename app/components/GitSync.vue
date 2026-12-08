@@ -10,10 +10,11 @@ const error = ref('')
 
 const behind = computed(() => props.stat?.behind ?? 0)
 const ahead = computed(() => props.stat?.ahead ?? 0)
+const merged = computed(() => !!props.stat?.merged)
 const plural = (n: number) => `${n} ${n === 1 ? 'commit' : 'commits'}`
 const label = computed(() => {
   const parts = [behind.value && `${behind.value} behind`, ahead.value && `${ahead.value} ahead`].filter(Boolean)
-  return `${[props.branch && `branch ${props.branch}`, ...parts].filter(Boolean).join(', ')} of upstream. Sync`
+  return `${[props.branch && `branch ${props.branch}${merged.value ? ', merged' : ''}`, ...parts].filter(Boolean).join(', ')} of upstream. Sync`
 })
 const pill = 'min-w-0 shrink-999 rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs tabular-nums text-muted'
 const summary = computed(() => {
@@ -44,7 +45,7 @@ async function sync() {
   <UPopover v-if="behind || ahead" v-model:open="open" :content="{ side: 'right', align: 'start' }" :dismissible="!busy">
     <button type="button" :title="label" :aria-label="label" :class="pill" class="cursor-pointer" @click.stop.prevent>
       <span aria-hidden="true" class="inline-flex max-w-full items-center gap-1">
-        <UIcon v-if="branch" name="i-lucide-git-branch" class="size-3 shrink-0" /><span v-if="branch && !iconOnly" class="max-w-24 truncate">{{ branch }}</span>
+        <UIcon v-if="branch" name="i-lucide-git-branch" class="size-3 shrink-0" :class="merged && 'text-primary'" /><span v-if="branch && !iconOnly" class="max-w-24 truncate">{{ branch }}</span>
         <span v-if="behind" class="inline-flex shrink-0 items-center gap-0.5 text-warning"><UIcon name="i-lucide-arrow-down" class="size-3" />{{ behind }}</span>
         <span v-if="ahead" class="inline-flex shrink-0 items-center gap-0.5 text-info"><UIcon name="i-lucide-arrow-up" class="size-3" />{{ ahead }}</span>
       </span>
@@ -60,7 +61,7 @@ async function sync() {
       </div>
     </template>
   </UPopover>
-  <span v-else-if="branch" :title="`branch ${branch}`" :aria-label="`branch ${branch}`" :class="pill">
-    <span aria-hidden="true" class="inline-flex max-w-full items-center gap-1"><UIcon name="i-lucide-git-branch" class="size-3 shrink-0" /><span v-if="!iconOnly" class="max-w-24 truncate">{{ branch }}</span></span>
+  <span v-else-if="branch" :title="`branch ${branch}${merged ? ', merged' : ''}`" :aria-label="`branch ${branch}${merged ? ', merged' : ''}`" :class="pill">
+    <span aria-hidden="true" class="inline-flex max-w-full items-center gap-1"><UIcon name="i-lucide-git-branch" class="size-3 shrink-0" :class="merged && 'text-primary'" /><span v-if="!iconOnly" class="max-w-24 truncate">{{ branch }}</span></span>
   </span>
 </template>

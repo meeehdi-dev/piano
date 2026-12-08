@@ -22,7 +22,9 @@ export interface GitStat { files: number; added: number; removed: number; untrac
   /** Commits vs the local upstream ref; present only when the branch has an upstream. */
   ahead?: number; behind?: number
   /** Checked-out branch (or `detached`). */
-  branch?: string }
+  branch?: string
+  /** Worktree branch fully merged into the repo's main-checkout branch (display only). */
+  merged?: true }
 /** POST /api/git-status/sync */
 export interface GitSyncResult { pulled: number; pushed: number }
 /** GET /api/git-status/files: one changed file vs HEAD (display only). */

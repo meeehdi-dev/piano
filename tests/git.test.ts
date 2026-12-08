@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { makeProjects } from '../server/services/Projects'
-import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees, syncRepo } from '../server/utils/git'
+import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isMerged, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees, syncRepo } from '../server/utils/git'
 import { fakeGit } from './fake-git'
 
 const fake = () => {
@@ -151,6 +151,27 @@ describe('diffFiles', () => {
   it('undefined on git failure', async () => {
     const { g, go } = fake(); g.on('diff HEAD', fail()); g.on('ls-files', ok()); g.on('rev-list', fail())
     expect(await go(diffFiles('/r'))).toBeUndefined()
+  })
+})
+
+describe('isMerged', () => {
+  it('skips git when base/branch unusable', async () => {
+    const { g, go } = fake()
+    for (const [b, base] of [['f', undefined], ['f', 'detached'], ['f', 'f'], ['detached', 'main']] as const)
+      expect(await go(isMerged('/w', b, base))).toBe(false)
+    expect(g.calls).toEqual([])
+  })
+  it('false when not an ancestor (one call)', async () => {
+    const { g, go } = fake(); g.on('merge-base', fail())
+    expect(await go(isMerged('/w', 'f', 'main'))).toBe(false)
+    expect(g.calls).toHaveLength(1)
+  })
+  it('needs reflog > 1 entry', async () => {
+    const { g, go } = fake(); g.on('merge-base', ok()); g.on('reflog', ok('a\n'), ok('a\nb\n'))
+    expect(await go(isMerged('/w', 'f', 'main'))).toBe(false)
+    expect(await go(isMerged('/w', 'f', 'main'))).toBe(true)
+    expect(g.calls[0]!.args).toEqual(['--no-optional-locks', '-C', '/w', 'merge-base', '--is-ancestor', 'HEAD', 'refs/heads/main'])
+    expect(g.calls[1]!.args).toEqual(['--no-optional-locks', '-C', '/w', 'reflog', 'show', '--format=%H', 'refs/heads/f'])
   })
 })
 

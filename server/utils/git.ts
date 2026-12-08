@@ -133,6 +133,16 @@ export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined>
     ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true })),
   ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))))
 
+/** Display only: `branch` has commits since creation (reflog > 1) and they're all in `base`. Squash merges aren't detected. */
+export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>
+  Effect.gen(function*() {
+    if (!base || base === 'detached' || branch === 'detached' || base === branch) return false
+    const a = yield* git(['--no-optional-locks', '-C', cwd, 'merge-base', '--is-ancestor', 'HEAD', `refs/heads/${base}`], undefined, 5000)
+    if (!a.ok) return false
+    const r = yield* git(['--no-optional-locks', '-C', cwd, 'reflog', 'show', '--format=%H', `refs/heads/${branch}`], undefined, 5000)
+    return r.ok && r.out.split('\n').filter(Boolean).length > 1
+  })
+
 /** `git fetch --quiet` per cwd (non-interactive, 30 s, concurrency 4); failures are ignored. */
 export const fetchAll = (cwds: string[]): Effect.Effect<void> =>
   Effect.forEach(cwds, (c) => git(['-C', c, 'fetch', '--quiet'], undefined, 30000, NET_ENV), { concurrency: 4, discard: true })
