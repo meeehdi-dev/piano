@@ -27,8 +27,8 @@ const windows = computed(() => {
   const l = status.value?.limits
   if (!l) return []
   const now = Date.now()
-  return [{ label: '5h', w: l.fiveHour }, { label: '7d', w: l.sevenDay }]
-    .flatMap(({ label, w }) => w && w.resetsAt >= now ? [{ label, left: Math.round(remaining(w.pct)), until: timeLeft(w.resetsAt, now), resetsAt: w.resetsAt }] : [])
+  return [{ label: '5h', icon: 'i-lucide-clock', w: l.fiveHour }, { label: '7d', icon: 'i-lucide-calendar', w: l.sevenDay }]
+    .flatMap(({ label, icon, w }) => w && w.resetsAt >= now ? [{ label, icon, left: Math.round(remaining(w.pct)), until: timeLeft(w.resetsAt, now), resetsAt: w.resetsAt }] : [])
 })
 const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`).join(''))
 const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
@@ -231,9 +231,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               </UTooltip>
               <UTooltip v-else>
                 <span class="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted">
-                  <span v-for="w in windows" :key="w.label" class="flex min-w-20 flex-col gap-0.5 text-center" :aria-label="`${w.label}: ${w.left}% left, resets in ${w.until}`">
-                    <span class="whitespace-nowrap" aria-hidden="true">{{ w.until }} · {{ w.left }}%</span>
-                    <UProgress :model-value="w.left" size="xs" :color="remainingColor(w.left)" :aria-label="`${w.label} remaining`" :ui="{ base: 'bg-accented' }" />
+                  <span v-for="w in windows" :key="w.label" class="flex items-center gap-1" :aria-label="`${w.label}: ${w.left}% left, resets in ${w.until}`">
+                    <UIcon :name="w.icon" class="size-5 shrink-0" aria-hidden="true" />
+                    <span class="flex min-w-20 flex-col gap-0.5 text-center">
+                      <span class="whitespace-nowrap" aria-hidden="true">{{ w.until }} · {{ w.left }}%</span>
+                      <UProgress :model-value="w.left" size="xs" :color="remainingColor(w.left)" :aria-label="`${w.label} remaining`" :ui="{ base: 'bg-accented' }" />
+                    </span>
                   </span>
                 </span>
                 <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
