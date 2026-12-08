@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
-import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
+import { fakeGit } from './fake-git'
 import { makeProjects } from '../server/services/Projects'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
@@ -16,10 +16,11 @@ const setup = () => {
   const raw = new DatabaseSync(':memory:')
   raw.exec('PRAGMA foreign_keys = ON')
   migrate(raw)
-  const p = makeProjects(makeDb(raw))
+  const fake = fakeGit()
+  const p = makeProjects(makeDb(raw), undefined, fake.exec)
   const repo = (name = 'repo') => {
     const r = join(dir, name); mkdirSync(r)
-    execFileSync('git', ['init', '-q', r])
+    fake.repos.add(r)
     return r
   }
   return { dir, raw, p, repo }

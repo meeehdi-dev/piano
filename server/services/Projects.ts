@@ -1,5 +1,4 @@
 import { Context, Effect, Layer } from 'effect'
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
@@ -7,7 +6,7 @@ import type { Project, ProjectRepo } from '../../shared/types/project'
 import { Db, type DbError } from './Db'
 import { BadRequest, NotFound } from './Errors'
 import { isLucide } from '../utils/icons'
-import { canon, listWorktrees } from '../utils/git'
+import { canon, type Exec, GitExec, listWorktrees, toplevel } from '../utils/git'
 import { AppConfig, expandPath } from './Config'
 
 interface ProjectRow { id: string; name: string; created_at: number; updated_at: number; icon?: string | null }
@@ -15,22 +14,21 @@ interface RepoRow { project_id: string; path: string }
 
 const validName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && n.trim().length <= 100
 
-const gitToplevel = (p: string) =>
-  new Promise<string>((ok, fail) =>
-    execFile('git', ['-C', p, 'rev-parse', '--show-toplevel'], { timeout: 5000 }, (err, out) => (err ? fail(err) : ok(out.trim()))))
-
 /** Absolute, existing, and exactly a git top-level. Returns the canonical path. */
 export const validateRepoPath = (p: unknown): Effect.Effect<string, BadRequest> =>
   Effect.gen(function*() {
     if (typeof p !== 'string' || !p.startsWith('/')) return yield* new BadRequest({ message: 'Repo path must be absolute' })
     if (!existsSync(p) || !statSync(p).isDirectory()) return yield* new BadRequest({ message: 'Repo path does not exist' })
     const real = realpathSync(resolve(p))
-    const top = yield* Effect.tryPromise({ try: () => gitToplevel(real), catch: () => new BadRequest({ message: 'Not a git repository' }) })
+    const top = yield* toplevel(real)
+    if (!top) return yield* new BadRequest({ message: 'Not a git repository' })
     if (realpathSync(top) !== real) return yield* new BadRequest({ message: 'Path is not the top level of its git repository' })
     return real
   })
 
-export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = expandPath('~/.piano')) => {
+export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = expandPath('~/.piano'), gitExec?: Exec) => {
+  const withGit = <A, E>(e: Effect.Effect<A, E>) => (gitExec ? Effect.provideService(e, GitExec, gitExec) : e)
+
   /** The project's own folder; project-level chats run here. */
   const folderOf = (id: string) => join(canon(dataDir), 'projects', id)
 
@@ -75,7 +73,7 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = exp
       let live = hit && Date.now() - hit.at < 10_000 ? hit.list : undefined
       if (!live) {
         // failures are cached too (empty list) so a broken repo isn't re-spawned on every poll
-        live = yield* listWorktrees(repo).pipe(Effect.orElseSucceed(() => []))
+        live = yield* withGit(listWorktrees(repo)).pipe(Effect.orElseSucceed(() => []))
         wtCache.set(repo, { at: Date.now(), list: live })
         for (const w of live) yield* rememberWorktree(repo, w.path, w.branch)
       }
@@ -151,7 +149,7 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = exp
     addRepo: (id: string, pathIn: unknown) =>
       Effect.gen(function*() {
         yield* get(id)
-        const path = yield* validateRepoPath(pathIn)
+        const path = yield* withGit(validateRepoPath(pathIn))
         const dup = yield* db.get('SELECT 1 AS x FROM project_repo WHERE project_id = ? AND path = ?', id, path)
         if (dup) return yield* new BadRequest({ message: 'Repo is already in this project' })
         const pos = yield* db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM project_repo WHERE project_id = ?', id)

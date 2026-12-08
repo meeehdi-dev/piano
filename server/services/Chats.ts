@@ -13,7 +13,7 @@ import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
 import { Projects } from './Projects'
 import { isLucide } from '../utils/icons'
-import { addWorktree, canon, checkBranch, isWorktreeOf } from '../utils/git'
+import { addWorktree, canon, checkBranch, type Exec, GitExec, isWorktreeOf } from '../utils/git'
 import { Sessions } from './Sessions'
 
 
@@ -58,6 +58,8 @@ export interface MakeChatsDeps {
   dataDir: string
   /** Defaults to macOS `/usr/bin/trash` (what pi's /resume uses). */
   trashBin?: string
+  /** Git runner (tests inject a fake). */
+  gitExec?: Exec
 }
 
 const UPSERT_ACTIVE = 'INSERT INTO chat_active (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET at = excluded.at'
@@ -67,6 +69,7 @@ export const makeChats = (d: MakeChatsDeps) => {
   const { db, sessions, pi, projects } = d
   const chatsCwd = resolve(d.chatsCwd)
   const trashBin = d.trashBin ?? '/usr/bin/trash'
+  const withGit = <A, E>(e: Effect.Effect<A, E>) => (d.gitExec ? Effect.provideService(e, GitExec, d.gitExec) : e)
 
   const pending = new Map<string, Pending>()
   const located = new Map<string, Loc>()
@@ -500,14 +503,14 @@ export const makeChats = (d: MakeChatsDeps) => {
         const path = join(canon(d.dataDir), 'worktrees', basename(repo), branch.replaceAll('/', '-'))
         if (existsSync(path)) {
           // Reuse only for an idempotent retry of this chat's own move (e.g. after trust was granted).
-          if (!(yield* isWorktreeOf(repo, path, branch))) return yield* new Conflict({ message: `Folder ${path} already exists` })
+          if (!(yield* withGit(isWorktreeOf(repo, path, branch)))) return yield* new Conflict({ message: `Folder ${path} already exists` })
           // After a restart the retry map is empty: a recorded worktree with no sessions yet is also ours to reuse.
           const recorded = (yield* db.all<{ path: string }>('SELECT path FROM repo_worktree WHERE repo = ? AND path = ?', repo, path).pipe(Effect.orElseSucceed(() => []))).length > 0
           const unused = recorded && (yield* sessions.list(path).pipe(Effect.orElseSucceed(() => [{}]))).length === 0
           if (retry.get(id) !== path && !unused) return yield* new BadRequest({ message: `Branch ${branch} already exists` })
         } else {
-          yield* checkBranch(repo, branch)
-          yield* addWorktree(repo, path, branch)
+          yield* withGit(checkBranch(repo, branch))
+          yield* withGit(addWorktree(repo, path, branch))
           retry.set(id, path)
         }
         yield* projects.rememberWorktree(repo, path, branch)

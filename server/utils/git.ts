@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -6,14 +6,25 @@ import { dirname, join, resolve } from 'node:path'
 import type { GitFileStat, GitStat } from '#shared/types/project'
 import { BadRequest, Conflict } from '../services/Errors'
 
-interface GitResult { ok: boolean; out: string; err: string; killed?: boolean }
+export interface ExecResult { ok: boolean; out: string; err: string; killed?: boolean }
+export type Exec = (cmd: string, args: string[], o: { cwd?: string; timeout: number; env?: Record<string, string> }) => Effect.Effect<ExecResult>
 
 /** execFile only (no shell). Never rejects; callers read `ok`. `env` is merged over process.env. */
-const git = (args: string[], cwd?: string, timeout = 15000, env?: Record<string, string>): Effect.Effect<GitResult> =>
+export const execFileRunner: Exec = (cmd, args, { cwd, timeout, env }) =>
   Effect.promise(() =>
-    new Promise<GitResult>((done) =>
-      execFile('git', args, { cwd, timeout, env: env && { ...process.env, ...env } }, (e, out, err) =>
+    new Promise<ExecResult>((done) =>
+      execFile(cmd, args, { cwd, timeout, env: env && { ...process.env, ...env } }, (e, out, err) =>
         done({ ok: !e, out: String(out), err: String(err || e?.message || '').trim(), killed: e?.killed }))))
+
+/** The one place git (and the creds check) is started; tests provide a fake. */
+export const GitExec = Context.Reference<Exec>('piano/utils/GitExec', { defaultValue: () => execFileRunner })
+
+const git = (args: string[], cwd?: string, timeout = 15000, env?: Record<string, string>): Effect.Effect<ExecResult> =>
+  Effect.gen(function*() { return yield* (yield* GitExec)('git', args, { cwd, timeout, env }) })
+
+/** `git rev-parse --show-toplevel` of `p`; undefined when it is not in a repo. */
+export const toplevel = (p: string): Effect.Effect<string | undefined> =>
+  git(['-C', p, 'rev-parse', '--show-toplevel'], undefined, 5000).pipe(Effect.map((r) => (r.ok ? r.out.trim() : undefined)))
 
 /** Never prompt: network ops must fail fast instead of hanging on a TTY/GUI prompt. */
 const NET_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', GCM_INTERACTIVE: 'never' }
@@ -123,19 +134,16 @@ export const findCredsCheck = (): string | undefined =>
     .find((p) => existsSync(p))
 
 const runCreds = (cmd: string): Effect.Effect<void, BadRequest> =>
-  Effect.promise(() =>
-    new Promise<string | undefined>((done) =>
-      execFile(cmd, [], { timeout: 15000 }, (e, out, err) =>
-        done(e ? (`${out}${err}`.trim() || e.message) : undefined)))).pipe(
-    Effect.flatMap((m) => (m === undefined ? Effect.void : Effect.fail(new BadRequest({ message: `${redact(m)} Unlock your credentials, then retry.` })))))
+  Effect.gen(function*() { return yield* (yield* GitExec)(cmd, [], { timeout: 15000 }) }).pipe(
+    Effect.flatMap((r) => (r.ok ? Effect.void : Effect.fail(new BadRequest({ message: `${redact(`${r.out}${r.err}`.trim() || r.err)} Unlock your credentials, then retry.` })))))
 
 const syncing = new Set<string>()
 
 /**
  * Deliberate write+network exception: creds check, fetch, `pull --rebase` when behind, `push` when ahead. Never forces;
- * aborts a conflicted rebase. `creds` = creds-check executable (undefined skips; injectable for tests).
+ * aborts a conflicted rebase. `creds` = creds-check executable (undefined skips).
  */
-export const syncRepo = (cwd: string, creds: string | undefined = findCredsCheck()): Effect.Effect<{ pulled: number; pushed: number }, BadRequest | Conflict> =>
+export const syncRepo = (cwd: string, creds: string | undefined): Effect.Effect<{ pulled: number; pushed: number }, BadRequest | Conflict> =>
   Effect.gen(function*() {
     if (syncing.has(cwd)) return yield* new Conflict({ message: 'Sync already running' })
     syncing.add(cwd)

@@ -1,5 +1,4 @@
 import { Effect, Fiber, Stream } from 'effect'
-import { execFileSync } from 'node:child_process'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -9,6 +8,7 @@ import type { ChatUpdate } from '../shared/types/chat'
 import { computeStatus, makeChats } from '../server/services/Chats'
 import { makeDb, migrate } from '../server/services/Db'
 import { makePi, type PiApi } from '../server/services/Pi'
+import { fakeGit } from './fake-git'
 import { makeProjects } from '../server/services/Projects'
 import { Sessions } from '../server/services/Sessions'
 import { sessionDirName } from '../server/utils/sessionFile'
@@ -39,12 +39,13 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
     trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
   })
   if (opts.spyPi) pi = opts.spyPi(pi)
-  const projects = makeProjects(db, join(dir, 'data'))
+  const fake = fakeGit()
+  const projects = makeProjects(db, join(dir, 'data'), fake.exec)
   const trash = join(dir, 'trash'); mkdirSync(trash)
   const trashBin = join(dir, 'trash.sh')
   writeFileSync(trashBin, `#!/bin/sh\nmv "$1" "${trash}/"\n`); chmodSync(trashBin, 0o755)
   const sessions = Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(root))))
-  const chats = makeChats({ db, sessions, pi, projects, chatsCwd, dataDir: join(dir, 'data'), trashBin })
+  const chats = makeChats({ db, sessions, pi, projects, chatsCwd, dataDir: join(dir, 'data'), trashBin, gitExec: fake.exec })
 
   const chatFile = (id: string, body: string, cwd = chatsCwd) => {
     const d = join(root, sessionDirName(cwd)); mkdirSync(d, { recursive: true })
@@ -53,7 +54,7 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
     return f
   }
   const piLogs = () => readFileSync(piLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
-  return { dir, root, db, sessions, trashBin, trustState, projects, chatsCwd, other, raw, pi, chats, chatFile, piLogs, trash, close: () => pi.closeAll() }
+  return { fake, dir, root, db, sessions, trashBin, trustState, projects, chatsCwd, other, raw, pi, chats, chatFile, piLogs, trash, close: () => pi.closeAll() }
 }
 const ID = 'chat-1'
 const BASIC = user('u1', null, 'hello') + asst('a1', 'u1', 'hi there')
@@ -107,7 +108,7 @@ describe('Chats: create', () => {
   it('trust needed → TrustRequired (409 code), nothing spawned', async () => {
     const r = rig()
     const p = makePi({ piBin: FAKE_PI, agentDir: r.dir, env: { ...process.env, FAKE_PI_LOG: join(r.dir, 'pi.log') }, trust: { check: async (c) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
-    const chats = makeChats({ db: makeDb(r.raw), sessions: Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(join(r.dir, 'sessions'))))), pi: p, projects: makeProjects(makeDb(r.raw)), chatsCwd: r.chatsCwd })
+    const chats = makeChats({ db: makeDb(r.raw), sessions: Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(join(r.dir, 'sessions'))))), pi: p, projects: makeProjects(makeDb(r.raw), undefined, r.fake.exec), chatsCwd: r.chatsCwd, gitExec: r.fake.exec })
     const e = await fail(chats.create({ text: 'hi' }))
     expect(e).toMatchObject({ _tag: 'TrustRequired', cwd: r.chatsCwd })
     expect(r.piLogs()).toEqual([])
@@ -350,13 +351,9 @@ describe('Chats: stream', () => {
   })
 })
 
-const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-const mkRepo = (dir: string) => {
+const mkRepo = (dir: string, fake: ReturnType<typeof fakeGit>) => {
   const repo = join(dir, 'repo')
-  execFileSync('git', ['init', '-q', '-b', 'main', repo])
-  writeFileSync(join(repo, 'a.txt'), 'a')
-  execFileSync('git', ['add', '.'], { cwd: repo, env: gitEnv })
-  execFileSync('git', ['commit', '-qm', 'init'], { cwd: repo, env: gitEnv })
+  mkdirSync(repo); fake.repos.add(repo); fake.branches.add('main')
   return repo
 }
 const go = <A, E>(e: Effect.Effect<A, E, never>) => Effect.runPromise(e)
@@ -364,7 +361,7 @@ const go = <A, E>(e: Effect.Effect<A, E, never>) => Effect.runPromise(e)
 describe('Chats: repo groups and move to worktree', () => {
   const setup = async (opts: Parameters<typeof rig>[0] = {}) => {
     const r = rig(opts)
-    const repo = mkRepo(r.dir)
+    const repo = mkRepo(r.dir, r.fake)
     const p = await go(r.projects.create('P'))
     await go(r.projects.addRepo(p.id, repo))
     const wt = join(r.dir, 'data', 'worktrees', 'repo', 'feat-x')
@@ -424,7 +421,7 @@ describe('Chats: repo groups and move to worktree', () => {
     expect(r.raw.prepare('SELECT 1 FROM chat_icon WHERE session_id = ?').get('r1')).toBeUndefined()
     // a second chat can't reuse the folder for an unrelated branch
     r.chatFile('r2', BASIC, r.repo)
-    execFileSync('git', ['branch', 'other'], { cwd: r.repo })
+    r.fake.branches.add('other')
     expect((await fail(r.chats.moveToWorktree('r2', { branch: 'other' })))._tag).toBe('BadRequest')
   })
 
@@ -457,12 +454,12 @@ describe('Chats: repo groups and move to worktree', () => {
     r.chatFile('r1', BASIC, r.repo)
     expect((await fail(r.chats.moveToWorktree('r1', { branch: 'feat/x' })))._tag).toBe('TrustRequired')
     r.trustState.required = false
-    const fresh = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin })
+    const fresh = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin, gitExec: r.fake.exec })
     const { id } = await go(fresh.moveToWorktree('r1', { branch: 'feat/x' }))
     expect((await go(fresh.get(id))).cwd).toBe(r.wt)
     // a worktree that already has a session is not reusable
     r.chatFile('r2', BASIC, r.repo)
-    const again = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin })
+    const again = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin, gitExec: r.fake.exec })
     expect(await fail(again.moveToWorktree('r2', { branch: 'feat/x' }))).toMatchObject({ _tag: 'BadRequest' })
   })
 
