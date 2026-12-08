@@ -18,6 +18,10 @@ export interface DirEntry { name: string; path: string; isRepo: boolean }
 export interface DirListing { path: string; parent: string | null; isRepo: boolean; entries: DirEntry[]; truncated: boolean }
 
 /** GET /api/git-status: uncommitted change counts per cwd (display only). */
-export interface GitStat { files: number; added: number; removed: number; untracked: number }
+export interface GitStat { files: number; added: number; removed: number; untracked: number
+  /** Commits vs the local upstream ref; present only when the branch has an upstream. */
+  ahead?: number; behind?: number }
+/** POST /api/git-status/sync */
+export interface GitSyncResult { pulled: number; pushed: number }
 /** GET /api/git-status/files: one changed file vs HEAD (display only). */
 export interface GitFileStat { path: string; added: number; removed: number; binary?: boolean; untracked?: boolean }

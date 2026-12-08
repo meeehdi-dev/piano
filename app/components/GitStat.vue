@@ -50,9 +50,9 @@ const split = (p: string) => { const i = p.lastIndexOf('/'); return { dir: p.sli
         <p v-else-if="loading && !files" class="p-2 text-muted">Loading…</p>
         <p v-else-if="files && !files.length" class="p-2 text-muted">No changes.</p>
         <ul v-else-if="files" class="flex flex-col">
-          <li v-for="f in files" :key="f.path" class="flex items-center gap-2 rounded-md px-2 py-1" :title="f.path">
+          <li v-for="f in files" :key="f.path" class="flex items-center gap-4 rounded-md px-2 py-1" :title="f.path">
             <span class="min-w-0 flex-1 truncate" dir="rtl">
-              <bdi class="text-muted">{{ split(f.path).dir }}</bdi><bdi class="font-medium text-highlighted">{{ split(f.path).name }}</bdi>
+              <bdi><span class="text-muted">{{ split(f.path).dir }}</span><span class="font-medium text-highlighted">{{ split(f.path).name }}</span></bdi>
             </span>
             <span v-if="f.untracked" class="shrink-0 text-muted">untracked</span>
             <span v-else-if="f.binary" class="shrink-0 text-muted">binary</span>

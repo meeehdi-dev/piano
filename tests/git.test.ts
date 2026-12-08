@@ -2,17 +2,20 @@ import { Effect } from 'effect'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { makeProjects } from '../server/services/Projects'
-import { addWorktree, checkBranch, diffFiles, diffStat, isWorktreeOf, listWorktrees, numstatFiles, parseNumstat, parseWorktrees } from '../server/utils/git'
+import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, isWorktreeOf, listWorktrees, numstatFiles, parseNumstat, parseWorktrees, syncRepo } from '../server/utils/git'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const bad = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(e))) as any
 const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
 const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, env })
+
+const gitc = (cwd: string, ...a: string[]) => git(cwd, ...a).toString().trim()
 
 const mk = () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'git-')))
@@ -129,5 +132,100 @@ describe('diffFiles', () => {
   })
   it('undefined for non-repo', async () => {
     expect(await go(diffFiles(mk().dir))).toBeUndefined()
+  })
+})
+
+/** Repo with a bare `origin` (pushed, upstream set) and a second clone `other` for remote-side commits. */
+const mkRemote = () => {
+  const { dir, repo } = mk()
+  const bare = join(dir, 'origin.git')
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare])
+  for (const [k, v] of [['commit.gpgsign', 'false'], ['user.name', 't'], ['user.email', 't@t']]) git(repo, 'config', k!, v!)
+  git(repo, 'remote', 'add', 'origin', bare)
+  git(repo, 'push', '-q', '-u', 'origin', 'main')
+  const other = join(dir, 'other')
+  execFileSync('git', ['clone', '-q', bare, other])
+  for (const [k, v] of [['commit.gpgsign', 'false'], ['user.name', 't'], ['user.email', 't@t']]) git(other, 'config', k!, v!)
+  const commit = (cwd: string, file: string, text: string) => {
+    writeFileSync(join(cwd, file), text); git(cwd, 'add', '.'); git(cwd, 'commit', '-qm', file)
+  }
+  return { dir, repo, bare, other, commit }
+}
+
+const script = (dir: string, body: string) => {
+  const p = join(dir, 'creds.sh')
+  writeFileSync(p, `#!/bin/sh\n${body}\n`); chmodSync(p, 0o755)
+  return p
+}
+
+describe('ahead/behind', () => {
+  it('omitted without upstream', async () => {
+    expect(await go(diffStat(mk().repo))).toEqual({ files: 0, added: 0, removed: 0, untracked: 0 })
+  })
+  it('counts ahead and behind', async () => {
+    const { repo, other, commit } = mkRemote()
+    commit(repo, 'l.txt', '1'); commit(other, 'r1.txt', '1'); commit(other, 'r2.txt', '1')
+    git(other, 'push', '-q'); git(repo, 'fetch', '-q')
+    expect(await go(diffStat(repo))).toMatchObject({ ahead: 1, behind: 2 })
+  })
+})
+
+describe('fetchAll', () => {
+  it('fetches and ignores failures', async () => {
+    const { repo, other, commit, dir } = mkRemote()
+    commit(other, 'r.txt', '1'); git(other, 'push', '-q')
+    await go(fetchAll([repo, dir]))
+    expect(await go(diffStat(repo))).toMatchObject({ ahead: 0, behind: 1 })
+  })
+})
+
+describe('syncRepo', () => {
+  it('fast-forwards when behind', async () => {
+    const { repo, other, commit } = mkRemote()
+    commit(other, 'r.txt', '1'); git(other, 'push', '-q')
+    expect(await go(syncRepo(repo, undefined))).toEqual({ pulled: 1, pushed: 0 })
+    expect(existsSync(join(repo, 'r.txt'))).toBe(true)
+  })
+  it('pushes when ahead', async () => {
+    const { repo, bare, commit } = mkRemote()
+    commit(repo, 'l.txt', '1')
+    expect(await go(syncRepo(repo, undefined))).toEqual({ pulled: 0, pushed: 1 })
+    expect(gitc(bare, 'log', '--format=%s', '-1', 'main')).toBe('l.txt')
+  })
+  it('rebases a diverged branch then pushes', async () => {
+    const { repo, bare, other, commit } = mkRemote()
+    commit(repo, 'l.txt', '1'); commit(other, 'r.txt', '1'); git(other, 'push', '-q')
+    expect(await go(syncRepo(repo, undefined))).toEqual({ pulled: 1, pushed: 1 })
+    expect(gitc(bare, 'log', '--format=%s', 'main')).toBe('l.txt\nr.txt\ninit')
+  })
+  it('aborts a conflicting rebase and keeps the local commit', async () => {
+    const { repo, other, commit } = mkRemote()
+    commit(repo, 'a.txt', 'local'); commit(other, 'a.txt', 'remote'); git(other, 'push', '-q')
+    expect((await bad(syncRepo(repo, undefined))).message).toBeTruthy()
+    expect(existsSync(join(repo, '.git/rebase-merge')) || existsSync(join(repo, '.git/rebase-apply'))).toBe(false)
+    expect(gitc(repo, 'log', '--format=%s', '-1')).toBe('a.txt')
+    expect(gitc(repo, 'status', '--porcelain')).toBe('')
+  })
+  it('400 without upstream and when detached', async () => {
+    expect((await bad(syncRepo(mk().repo, undefined))).message).toBe('No upstream branch')
+    const { repo } = mkRemote()
+    git(repo, 'checkout', '-q', '--detach')
+    expect((await bad(syncRepo(repo, undefined))).message).toBe('Detached HEAD')
+  })
+  it('second concurrent sync gets 409', async () => {
+    const { repo } = mkRemote()
+    const [a, b] = await Promise.all([
+      Effect.runPromise(Effect.result(syncRepo(repo, undefined))),
+      Effect.runPromise(Effect.result(syncRepo(repo, undefined))),
+    ])
+    const fails = [a, b].filter((r) => r._tag === 'Failure').map((r: any) => r.failure)
+    expect(fails.map((f) => f._tag)).toEqual(['Conflict'])
+    expect(fails[0].message).toBe('Sync already running')
+  })
+  it('failing creds check => 400 with its message', async () => {
+    const { repo, dir } = mkRemote()
+    const m = (await bad(syncRepo(repo, script(dir, 'echo "GPG locked." >&2; exit 1')))).message
+    expect(m).toBe('GPG locked. Unlock your credentials, then retry.')
+    await go(syncRepo(repo, script(dir, 'exit 0')))
   })
 })

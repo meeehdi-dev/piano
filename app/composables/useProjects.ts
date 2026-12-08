@@ -10,6 +10,10 @@ export const useProjects = () => {
   const refreshGit = async () => {
     try { gitStats.value = await $fetch<Record<string, GitStat>>('/api/git-status') } catch { /* keep the stale stats */ }
   }
+  const fetchGit = async () => {
+    await $fetch('/api/git-status/fetch', { method: 'POST' }).catch(() => {})
+    await refreshGit()
+  }
   const create = async (name: string, icon?: string | null) => {
     const p = await $fetch<Project>('/api/projects', { method: 'POST', body: { name, ...(icon ? { icon } : {}) } })
     void refresh()
@@ -20,5 +24,5 @@ export const useProjects = () => {
     void refresh()
     return p
   }
-  return { projects, refresh, gitStats, refreshGit, create, update }
+  return { projects, refresh, gitStats, refreshGit, fetchGit, create, update }
 }

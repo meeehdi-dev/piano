@@ -9,15 +9,13 @@ import type {
 import { firstLine, pageOf, type RateLimit, type SessionView } from '../utils/sessionFile'
 import { AppConfig } from './Config'
 import { Db } from './Db'
-import { BadRequest, NotFound } from './Errors'
+import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
 import { Projects } from './Projects'
 import { isLucide } from '../utils/icons'
 import { addWorktree, canon, checkBranch, isWorktreeOf } from '../utils/git'
 import { Sessions } from './Sessions'
 
-/** The request is valid but the session is held by someone else (a running piano process). */
-export class Conflict extends Schema.TaggedError<Conflict>()('Conflict', { message: Schema.String }) {}
 
 interface Loc { file: string; cwd: string }
 /** A chat piano just created whose file pi has not written yet. */

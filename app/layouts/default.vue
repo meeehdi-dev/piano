@@ -5,10 +5,11 @@ import type { PianoStatus } from '#shared/types/project'
 const { chats } = useChats()
 const nuxtApp = useNuxtApp()
 useChatsPolling()
-const { projects, refresh: refreshProjects, gitStats, refreshGit } = useProjects()
+const { projects, refresh: refreshProjects, gitStats, refreshGit, fetchGit } = useProjects()
 const { chatItems, projectItems, openProjectForm } = useRowActions()
 usePoll(refreshProjects, 15000)
 usePoll(refreshGit, 15000)
+onMounted(() => { void fetchGit() })
 
 const status = ref<PianoStatus>()
 const loadStatus = async () => { status.value = await $fetch<PianoStatus>('/api/status').catch(() => undefined) }
@@ -169,7 +170,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         class="flex items-center gap-2 rounded-md py-1.5 pe-2 ps-2 text-sm hover:bg-elevated"
                         :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
                         :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
-                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ r.name }}</span><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
+                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span><GitSync :stat="gitStats[r.path]" :cwd="r.path" /><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
                       <ul class="ml-7">
                         <ChatGroup :chats="repoChats(r.path)" :label="r.name" :level-class="tree2" />
                       </ul>
