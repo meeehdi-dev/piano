@@ -501,16 +501,16 @@ export const makePi = (o: MakePiOptions) => {
       try { return JSON.parse(readFileSync(join(o.agentDir, 'settings.json'), 'utf8')).compaction?.enabled ?? true } catch { return true }
     },
     /** Title + icon via `pi -p` (cheapest model). Writes nothing and never spawns an RPC process. */
-    async suggestTitle(a: { user: string; reply?: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string }> {
+    async suggestTitle(a: { user: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string }> {
       const model = pickCheapModel(await api.models(), a.current)
-      const prompt = `<conversation>\n<user>\n${a.user.slice(0, 2000)}\n</user>${a.reply ? `\n<assistant>\n${a.reply.slice(0, 2000)}\n</assistant>` : ''}\n</conversation>\n\nReply with the JSON object only.`
+      const prompt = `<conversation>\n<user>\n${a.user.slice(0, 2000)}\n</user>\n</conversation>\n\nReply with the JSON object only.`
       const out = await oneShot(['-p', '--no-session', '--no-tools', '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-mcp',
         '--system-prompt', TITLE_SYSTEM, '--thinking', 'off', ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []), prompt])
       const { title, icon } = parseTitleIcon(out)
       return { ...(title ? { title } : {}), ...(icon ? { icon } : {}) }
     },
     /** `suggestTitle`, then `set_session_name` only while still unnamed. Uses the live process only; never spawns. */
-    async autoTitle(a: { file: string; cwd: string; user: string; reply: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string } | undefined> {
+    async autoTitle(a: { file: string; cwd: string; user: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string } | undefined> {
       const named = async () => {
         const p = procs.get(a.file)
         return p ? !!(await p.client.request<PiState>({ type: 'get_state' })).sessionName : true // gone: give up

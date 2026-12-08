@@ -193,26 +193,31 @@ const readdirFile = (r: ReturnType<typeof rig>) =>
   join(r.dir, 'sessions', sessionDirName(r.chatsCwd), `2026-01-01T10-00-00-000Z_${ID}.jsonl`)
 
 describe('Chats: auto title', () => {
-  const run = async (body: string, second = false) => {
+  const rigT = () => {
     const calls: string[] = []
-    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return { title: 'T', icon: 'rocket' } } }) as PiApi })
-    r.chatFile(ID, body)
-    await Effect.runPromise(r.chats.send(ID, body_('go')))
-    await until(() => r.pi.live(readdirFile(r)).status === 'idle' && r.piLogs().length > 0); await sleep(300)
-    if (second) { await Effect.runPromise(r.chats.send(ID, body_('again'))); await sleep(500) }
-    const icons = (await Effect.runPromise(r.chats.list())).map((c) => c.icon)
-    await r.close()
-    return Object.assign(calls, { icons })
+    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user); return { title: 'T', icon: 'rocket' } } }) as PiApi })
+    return Object.assign(r, { calls })
   }
-  const body_ = (t: string) => body(t)
 
-  it('once after the first settled run; never again', async () => {
-    const calls = await run(BASIC, true)
-    expect([...calls]).toEqual(['hello|hi there'])
-    expect(calls.icons).toEqual(['rocket'])
+  it('create: one call with the first prompt; later sends make none', async () => {
+    const r = rigT()
+    const { id } = await Effect.runPromise(r.chats.create({ text: 'first message' }))
+    await until(() => r.calls.length > 0)
+    await until(() => r.raw.prepare('SELECT 1 FROM chat_icon').get() !== undefined)
+    expect((await Effect.runPromise(r.chats.list())).map((c) => c.icon)).toEqual(['rocket'])
+    await Effect.runPromise(r.chats.send(id!, body('again')))
+    await sleep(500)
+    expect(r.calls).toEqual(['first message'])
+    await r.close()
   })
-  it('never over a user name', async () => {
-    expect([...await run(BASIC + line({ type: 'session_info', id: 'n1', parentId: 'a1', timestamp: '2026-01-01T10:00:03.000Z', name: 'mine' }))]).toEqual([])
+
+  it('send to an existing unnamed chat makes no call', async () => {
+    const r = rigT()
+    r.chatFile(ID, BASIC)
+    await Effect.runPromise(r.chats.send(ID, body('go')))
+    await sleep(500)
+    expect(r.calls).toEqual([])
+    await r.close()
   })
 })
 
@@ -534,30 +539,6 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     const r = rig({ trust: { required: true } })
     r.chatFile(ID, BASIC)
     expect((await fail(r.chats.edit(ID, { name: 'n' })))._tag).toBe('TrustRequired')
-  })
-
-  it('maybeTitle keeps a manual icon and titles with 2 user messages (first user text + first reply)', async () => {
-    const calls: string[] = []
-    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return { title: 'T', icon: 'rocket' } } }) as PiApi })
-    const file = r.chatFile(ID, user('u1', null, 'first') + asst('a1', 'u1', 'reply one') + user('u2', 'a1', 'second') + asst('a2', 'u2', 'reply two'))
-    await go(r.chats.edit(ID, { icon: 'bug' }))
-    await go(r.chats.send(ID, body('go')))
-    await until(() => r.pi.live(file).status === 'idle' && calls.length > 0)
-    await sleep(200)
-    expect(calls).toEqual(['first|reply one'])
-    expect((await listed(r))[ID].icon).toBe('bug')
-    await r.close()
-  })
-
-  it('maybeTitle skips a tool-call-only first assistant message and uses the first one with text', async () => {
-    const calls: string[] = []
-    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return { title: 'T', icon: 'rocket' } } }) as PiApi })
-    const tool = line({ type: 'message', id: 'a1', parentId: 'u1', timestamp: '2026-01-01T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }, { type: 'toolCall', id: 'c1', name: 'ls', arguments: {} }], provider: 'p', model: 'm', stopReason: 'toolUse' } })
-    const file = r.chatFile(ID, user('u1', null, 'first') + tool + asst('a2', 'a1', 'final answer'))
-    await go(r.chats.send(ID, body('go')))
-    await until(() => r.pi.live(file).status === 'idle' && calls.length > 0)
-    expect(calls).toEqual(['first|final answer'])
-    await r.close()
   })
 
   it('suggest: parsed title/icon, writes nothing, no RPC process; no message → 400', async () => {

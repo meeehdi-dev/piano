@@ -185,7 +185,7 @@ describe('Pi pool', () => {
 
   it('autoTitle never spawns', async () => {
     const { pi, cwd, dir } = rig()
-    expect(await pi.autoTitle({ file: '/tmp/n/s.jsonl', cwd, user: 'a', reply: 'b' })).toBeUndefined()
+    expect(await pi.autoTitle({ file: '/tmp/n/s.jsonl', cwd, user: 'a' })).toBeUndefined()
     expect(existsSync(join(dir, 'log.jsonl'))).toBe(false) // fake pi logs on start
   })
 
@@ -193,7 +193,7 @@ describe('Pi pool', () => {
     const { pi, cwd } = rig({ idleMs: 10_000 })
     const file = '/tmp/t1/s.jsonl'
     await pi.send(file, cwd, 'hi')
-    expect(await pi.autoTitle({ file, cwd, user: 'a', reply: 'b' })).toEqual({ title: 'Fake Title', icon: 'rocket' })
+    expect(await pi.autoTitle({ file, cwd, user: 'a' })).toEqual({ title: 'Fake Title', icon: 'rocket' })
     expect((await pi.state(file, cwd)).sessionName).toBe('Fake Title')
     await pi.closeAll()
   })
@@ -202,7 +202,7 @@ describe('Pi pool', () => {
     const { pi, cwd } = rig({ env: { ...process.env, FAKE_PI_PRINT_DELAY: '1000' } })
     const file = '/tmp/t2/s.jsonl'
     await pi.send(file, cwd, 'hold') // a running turn keeps the process from idle-closing
-    const p = pi.autoTitle({ file, cwd, user: 'a', reply: 'b' })
+    const p = pi.autoTitle({ file, cwd, user: 'a' })
     await sleep(100)
     await pi.setName(file, cwd, 'mine')
     expect(await p).toEqual({ icon: 'rocket' })
@@ -264,8 +264,7 @@ describe('Pi pool', () => {
 describe('Pi.suggestTitle', () => {
   it('returns title + icon from a one-shot run and sends no session command', async () => {
     const { pi, log } = rig()
-    expect(await pi.suggestTitle({ user: 'hello', reply: 'hi' })).toEqual({ title: 'Fake Title', icon: 'rocket' })
-    expect(await pi.suggestTitle({ user: 'hello' })).toEqual({ title: 'Fake Title', icon: 'rocket' }) // no reply yet
+    expect(await pi.suggestTitle({ user: 'hello' })).toEqual({ title: 'Fake Title', icon: 'rocket' })
     expect(log().filter((l) => l.kind === 'cmd' && !['get_state', 'get_available_models'].includes(l.type))).toEqual([])
     await pi.closeAll()
   })

@@ -76,7 +76,6 @@ export const makeChats = (d: MakeChatsDeps) => {
   /** File size our process last left behind; a different size when idle = another writer appended. */
   const lastSize = new Map<string, number>()
   const tracked = new Set<string>()
-  const titled = new Set<string>()
   /** requestId → response: a retried POST must not prompt twice. */
   const answers = new Map<string, { disposition: string }>()
 
@@ -196,7 +195,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const have = new Set(out.map((c) => c.id))
       for (const [id, p] of pending) {
         if (have.has(id) || existsSync(p.file) || !cwds.some((c) => resolve(c) === p.cwd)) continue
-        out.push({ id, title: synthView(id, p).info!.title, createdAt: p.createdAt, updatedAt: p.createdAt, ...tag(p.cwd), status: statusFor(p.file), ...(active.has(id) ? { active: true as const } : {}) })
+        out.push({ id, title: synthView(id, p).info!.title, createdAt: p.createdAt, updatedAt: p.createdAt, ...tag(p.cwd), status: statusFor(p.file), ...(icons.has(id) ? { icon: icons.get(id) } : {}), ...(active.has(id) ? { active: true as const } : {}) })
       }
       return out.sort((a, b) => b.updatedAt - a.updatedAt)
     })
@@ -236,27 +235,7 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- run tracking: settled size + auto title -----------------------------------------------------
 
-  /** Once, after the first settled run, if unnamed. pi's `set_session_name` re-checks right before naming. */
-  const maybeTitle = (loc: Loc) =>
-    Effect.gen(function*() {
-      if (titled.has(loc.file)) return
-      const view = yield* sessions.read(loc.file)
-      if (!view.info || view.info.name) { titled.add(loc.file); return }
-      const textOf = (role: 'user' | 'assistant') =>
-        view.messages.filter((m) => m.role === role)
-          .map((m) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n'))
-          .find(Boolean) ?? ''
-      const reply = textOf('assistant')
-      if (!reply) return // not settled into an answer yet: try again after the next run
-      titled.add(loc.file)
-      const t = yield* piEffect(() => pi.autoTitle({ file: loc.file, cwd: loc.cwd, user: textOf('user'), reply, current: view.info!.model }))
-      yield* remember(loc.file) // our own `session_info` line is not a foreign append
-      if (t?.icon) {
-        yield* db.run('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING', view.info.id, t.icon)
-      }
-    }).pipe(Effect.ignore)
-
-  /** Per file, once: after each settled run remember the size, and title after the first. */
+  /** Per file, once: after each settled run remember the size `exclusive` compares against. */
   const track = (loc: Loc) => {
     if (tracked.has(loc.file)) return
     tracked.add(loc.file)
@@ -264,14 +243,21 @@ export const makeChats = (d: MakeChatsDeps) => {
     const off = pi.subscribe(loc.file, (e: PiEvent) => {
       if (e.type !== 'live') return
       // Process gone (idle close, crash, release): drop the subscription; the next send tracks again.
-      const gone = !pi.has(loc.file)
-      if (gone) { off(); tracked.delete(loc.file) }
+      if (!pi.has(loc.file)) { off(); tracked.delete(loc.file) }
       if (e.live.status === 'running') { ran = true; return }
       if (!ran) return
       ran = false
-      Effect.runFork(remember(loc.file).pipe(Effect.andThen(e.live.status === 'idle' && !gone ? maybeTitle(loc) : Effect.void), Effect.ignore))
+      Effect.runFork(remember(loc.file).pipe(Effect.ignore))
     })
   }
+
+  /** Title + icon from the first prompt, once, forked from `create`. Failure or empty writes nothing. */
+  const autoTitle = (loc: Loc, id: string, text: string, model: ChatModel | null) =>
+    Effect.gen(function*() {
+      const t = yield* piEffect(() => pi.autoTitle({ file: loc.file, cwd: loc.cwd, user: text, current: model }))
+      if (t?.title) yield* remember(loc.file) // our own `session_info` line is not a foreign append
+      if (t?.icon) yield* db.run('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING', id, t.icon)
+    }).pipe(Effect.ignore)
 
   // ---- mutations ----------------------------------------------------------------------------------------
 
@@ -307,6 +293,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       yield* db.run(UPSERT_SEEN, r.sessionId, Date.now())
       yield* db.run(UPSERT_ACTIVE, r.sessionId, Date.now())
       track(loc)
+      Effect.runFork(autoTitle(loc, r.sessionId, text, model ?? def))
       return { id: r.sessionId, disposition: r.disposition }
     })
 
@@ -386,7 +373,6 @@ export const makeChats = (d: MakeChatsDeps) => {
           yield* remember(loc.file) // our own session_info line
           track(loc)
         }
-        titled.add(loc.file)
       }
       if (b.icon === null) yield* db.run('DELETE FROM chat_icon WHERE session_id = ?', id)
       else if (typeof b.icon === 'string') {
@@ -406,8 +392,7 @@ export const makeChats = (d: MakeChatsDeps) => {
           .find(Boolean) ?? ''
       const user = textOf('user')
       if (!user.trim()) return yield* new BadRequest({ message: 'This chat has no message yet' })
-      const reply = textOf('assistant')
-      return yield* piEffect(() => pi.suggestTitle({ user, ...(reply ? { reply } : {}), current: view.info?.model }))
+      return yield* piEffect(() => pi.suggestTitle({ user, current: view.info?.model }))
     })
 
   /** Takes a chat out of the sidebar's active list. */
@@ -453,7 +438,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         try: () => new Promise<void>((ok, fail) => execFile(trashBin, [loc.file], { timeout: 10_000 }, (e) => (e ? fail(e) : ok()))),
         catch: () => new Conflict({ message: 'Could not move the chat to the trash' }),
       })
-      located.delete(id); pending.delete(id); lastSize.delete(loc.file); titled.delete(loc.file)
+      located.delete(id); pending.delete(id); lastSize.delete(loc.file)
       yield* db.run('DELETE FROM session_seen WHERE session_id = ?', id).pipe(Effect.ignore)
       yield* db.run('DELETE FROM chat_icon WHERE session_id = ?', id).pipe(Effect.ignore)
       yield* db.run('DELETE FROM chat_active WHERE session_id = ?', id).pipe(Effect.ignore)
