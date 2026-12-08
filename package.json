@@ -14,9 +14,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@comark/vue": "0.10.0",
     "@iconify-json/lucide": "1.2.164",
     "@nuxt/ui": "^4.13.1",
-    "@nuxtjs/mdc": "0.23.4",
+    "comark": "0.10.0",
     "effect": "4.2.0",
     "nuxt": "^4.7.1"
   },

@@ -1,87 +1,74 @@
-import type { MDCRoot } from '@nuxtjs/mdc'
+import { createMarkdownParser, createSerializedMarkdownParser, defineComarkPlugin, type MarkdownDocument, type Node } from 'comark'
+import externalLinks from 'comark/plugins/external-links'
+import footnotes from 'comark/plugins/footnotes'
+import linkify from 'comark/plugins/linkify'
+import security from 'comark/plugins/security'
+import taskList from 'comark/plugins/task-list'
 
-interface Node {
-  type: string
-  value?: string
-  children?: Node[]
-  position?: { start?: { offset?: number } }
-  [k: string]: unknown
+const fnv1a = (s: string) => {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return h >>> 0
 }
 
-/** remark plugin: raw HTML becomes literal text (mdc's rehype-raw would render it), images become links. */
-export function remarkPlain() {
-  const walk = (parent: Node) => {
-    if (!parent.children) return
-    parent.children = parent.children.map((c): Node => {
-      if (c.type === 'html') {
-        const t: Node = { type: 'text', value: c.value, position: c.position }
-        return ['root', 'blockquote', 'listItem'].includes(parent.type) ? { type: 'paragraph', children: [t] } : t
-      }
-      if (c.type === 'image') return { type: 'link', url: c.url, children: [{ type: 'text', value: String(c.alt || c.url) }] }
-      if (c.type === 'imageReference') return { type: 'linkReference', identifier: c.identifier, label: c.label, referenceType: c.referenceType, children: [{ type: 'text', value: String(c.alt || c.label || c.identifier) }] }
-      return c
-    })
-    parent.children.forEach(walk)
-  }
-  return (tree: Node) => walk(tree)
-}
+const isFn = (v: unknown): v is string => typeof v === 'string' && /^#?fn(ref)?-/.test(v)
 
-/** rehype plugin: every link opens in a new tab. */
-export function rehypeNewTab() {
-  const walk = (n: Node) => {
-    if (n.type === 'element' && n.tagName === 'a') n.properties = { ...(n.properties as object), target: '_blank', rel: 'noopener noreferrer' }
-    n.children?.forEach(walk)
-  }
-  return (tree: Node) => walk(tree)
-}
-
-/** rehype plugin: wraps text at or past source offset `file.data.shown` in `<span class="sf-N">`, N = `file.data.fade` (0|1). */
-export function rehypeStreamFade() {
-  return (tree: Node, file: { data?: { shown?: number; fade?: number } }) => {
-    const shown = file.data?.shown
-    if (shown == null) return
-    const cls = `sf-${file.data?.fade ? 1 : 0}`
-    const span = (value: string): Node => ({ type: 'element', tagName: 'span', properties: { className: [cls] }, children: [{ type: 'text', value }] })
-    const walk = (parent: Node) => {
-      if (!parent.children) return
-      const next: Node[] = []
-      for (const c of parent.children) {
-        const at = c.position?.start?.offset
-        if (c.type !== 'text' || at == null || !c.value) {
-          walk(c)
-          next.push(c)
-        } else if (at >= shown) next.push(span(c.value))
-        else if (at + c.value.length > shown) {
-          const cut = shown - at
-          next.push({ ...c, value: c.value.slice(0, cut) }, span(c.value.slice(cut)))
-        } else next.push(c)
-      }
-      parent.children = next
+/** Images become links; footnote ids/hrefs get a per-content prefix so two messages never collide. Replaces nodes, never mutates. */
+const chatLinks = defineComarkPlugin(() => ({
+  name: 'chat-links',
+  post(state) {
+    const nodes = state.tree.nodes
+    const skip = state.reusableNodes?.length ?? 0
+    const plain = (n: Node): Node => {
+      if (!Array.isArray(n)) return n
+      const [tag, attrs, ...kids] = n
+      if (tag === 'img') return ['a', { href: attrs.src }, String(attrs.alt || attrs.src)]
+      return [tag, attrs, ...kids.map(plain)] as Node
     }
-    walk(tree)
-  }
+    const section = nodes.slice(skip).find(n => Array.isArray(n) && n[0] === 'section' && n[1]?.class === 'footnotes')
+    // shortcut: identical footnote lists in two messages share ids, upgrade to a message-id prefix if that shows up
+    const p = section ? 'm' + fnv1a(JSON.stringify(section)).toString(36).slice(0, 6) : ''
+    const prefix = (n: Node): Node => {
+      if (!Array.isArray(n)) return n
+      const [tag, attrs, ...kids] = n
+      const a = { ...attrs }
+      if (isFn(a.id)) a.id = `${p}-${a.id}`
+      if (isFn(a.href)) a.href = `#${p}-${a.href.slice(1)}`
+      return [tag, a, ...kids.map(prefix)] as Node
+    }
+    for (let i = skip; i < nodes.length; i++) nodes[i] = section ? prefix(plain(nodes[i]!)) : plain(nodes[i]!)
+  },
+}))
+
+/** footnotes() expects `[^x]` as a span token that only components() emits (and components() also eats `[x]`, `:x`). This emits just that. */
+const footnoteRefs = defineComarkPlugin(() => ({
+  name: 'footnote-refs',
+  markdownItPlugins: [(md: any) => {
+    md.inline.ruler.before('link', 'footnote_ref', (state: any, silent: boolean) => {
+      const m = /^\[\^([^\s\]]+)\]/.exec(state.src.slice(state.pos))
+      if (!m) return false
+      if (!silent) {
+        state.push('mdc_inline_span_open', 'span', 1)
+        state.push('text', '', 0).content = '^' + m[1]
+        state.push('mdc_inline_span_close', 'span', -1)
+      }
+      state.pos += m[0].length
+      return true
+    })
+  }],
+}))
+
+const options = {
+  registerDefaultPlugins: false, // no html(): raw HTML stays literal text
+  plugins: [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), externalLinks({ target: '_blank' }), security()],
 }
 
-type Processor = { process: (f: { value: string; data?: object }) => Promise<{ result: { body: MDCRoot } }> }
-let processor: Promise<Processor> | undefined
-const cache = new Map<string, MDCRoot>()
-let lastLive: { text: string; tree: MDCRoot } | undefined
-
-const run = async (value: string, data?: object) => {
-  processor ??= import('@nuxtjs/mdc/runtime').then(
-    m =>
-      m.createParseProcessor({
-        remark: { plugins: { 'remark-mdc': false, plain: { instance: remarkPlain } } },
-        rehype: { plugins: { newTab: { instance: rehypeNewTab }, streamFade: { instance: rehypeStreamFade } } },
-        highlight: false,
-        toc: false,
-      }) as unknown as Promise<Processor>,
-  )
-  return (await (await processor).process({ value, data })).result.body
-}
+const parser = createMarkdownParser(options)
+const cache = new Map<string, MarkdownDocument>()
+let lastLive: { text: string; tree: MarkdownDocument } | undefined
 
 /** Cached tree for a finished text: from the cache, or from the last live parse of the same text. */
-export function peekMarkdown(text: string): MDCRoot | undefined {
+export function peekMarkdown(text: string): MarkdownDocument | undefined {
   const hit = cache.get(text)
   if (hit) {
     cache.delete(text) // LRU: refresh
@@ -92,18 +79,21 @@ export function peekMarkdown(text: string): MDCRoot | undefined {
 }
 
 /** Finished text: parsed once, cached (LRU 500). */
-export async function parseMarkdown(text: string): Promise<MDCRoot> {
+export async function parseMarkdown(text: string): Promise<MarkdownDocument> {
   const hit = peekMarkdown(text)
   if (hit) return hit
-  const tree = await run(text)
+  const tree = await parser(text)
   if (cache.size >= 500) cache.delete(cache.keys().next().value!)
   cache.set(text, tree)
   return tree
 }
 
-/** Streaming text: not cached; text past `shown` is wrapped for the fade. Remembered for the live -> saved handoff. */
-export async function parseLiveMarkdown(text: string, shown: number, fade: number): Promise<MDCRoot> {
-  const tree = await run(text, { shown, fade })
+/** One incremental parser per streaming message. */
+export const createLiveParser = () => createSerializedMarkdownParser(options)
+
+/** Streaming text: not cached. Remembered for the live -> saved handoff. */
+export async function parseLiveMarkdown(live: ReturnType<typeof createLiveParser>, text: string): Promise<MarkdownDocument> {
+  const tree = await live(text, { streaming: true })
   lastLive = { text, tree }
   return tree
 }

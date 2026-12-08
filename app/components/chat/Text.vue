@@ -1,46 +1,41 @@
 <script setup lang="ts">
-import type { MDCRoot } from '@nuxtjs/mdc'
-import { parseLiveMarkdown, parseMarkdown, peekMarkdown } from '~/composables/useMarkdown'
+import { fade } from 'comark/effects'
+import type { MarkdownDocument } from 'comark'
+import { createLiveParser, parseLiveMarkdown, parseMarkdown, peekMarkdown } from '~/composables/useMarkdown'
 
 const props = withDefaults(defineProps<{ text: string; streaming?: boolean }>(), { streaming: false })
 
-const tree = shallowRef<MDCRoot | undefined>(props.streaming ? undefined : peekMarkdown(props.text))
-let shown = 0 // text length at the previous live render
-let fade = 0
+const effects = [fade({ delay: 0, duration: 350, easing: 'ease-out' })]
+const live = createLiveParser()
+const tree = shallowRef<MarkdownDocument | undefined>(props.streaming ? undefined : peekMarkdown(props.text))
+let busy = false
+let dirty = false
+let dead = false
 let seq = 0
-let timer: ReturnType<typeof setTimeout> | undefined
-let lastRun = 0
 
+// One parse in flight, latest wins: every delta shows as soon as the previous parse is done.
 async function parse() {
-  timer = undefined
-  const id = ++seq
-  const text = props.text
-  let next: MDCRoot
+  if (busy) return void (dirty = true)
+  busy = true
   try {
-    if (props.streaming) {
-      fade ^= 1
-      const at = shown
-      shown = text.length
-      lastRun = Date.now()
-      next = await parseLiveMarkdown(text, at, fade)
-    } else next = await parseMarkdown(text)
-  } catch { return } // keep the last tree (raw text if none)
-  if (id === seq) tree.value = next
+    do {
+      dirty = false
+      const id = ++seq
+      const text = props.text
+      let next: MarkdownDocument
+      try { next = props.streaming ? await parseLiveMarkdown(live, text) : await parseMarkdown(text) }
+      catch { continue } // keep the last tree (raw text if none)
+      if (!dead && id === seq) tree.value = next
+    } while (dirty && !dead)
+  } finally { busy = false }
 }
 
-// Leading + trailing throttle (120 ms): the last chunk is always parsed.
-function schedule() {
-  if (!props.streaming) return void parse()
-  if (timer) return
-  timer = setTimeout(parse, Math.max(0, 120 - (Date.now() - lastRun)))
-}
-
-watch(() => [props.text, props.streaming] as const, schedule)
-if (!tree.value && props.text) schedule()
-onBeforeUnmount(() => clearTimeout(timer))
+watch(() => [props.text, props.streaming] as const, parse)
+if (!tree.value && props.text) parse()
+onBeforeUnmount(() => { dead = true })
 </script>
 
 <template>
-  <MDCRenderer v-if="tree" :body="tree" :data="{}" class="min-w-0 space-y-2 break-words" :class="{ streaming }" />
-  <p v-else class="min-w-0 whitespace-pre-wrap break-words" :class="{ streaming }">{{ text }}</p>
+  <MarkdownDocument v-if="tree" :value="tree" :streaming="streaming" :effects="effects" class="min-w-0 space-y-2 break-words" />
+  <p v-else class="min-w-0 whitespace-pre-wrap break-words">{{ text }}</p>
 </template>

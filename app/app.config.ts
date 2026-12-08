@@ -118,7 +118,7 @@ export default defineAppConfig({
     dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) px-2 sm:px-2' } }, // same padding as the sidebars
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
-    // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.
+    // Markdown in chat (Comark): code blocks and inline code take the base surface, no border.
     prose: {
       p: { base: 'my-0 not-first:mt-4' }, // no outer margin; keep spacing between paragraphs
       ul: { base: 'my-0' },
