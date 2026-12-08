@@ -4,7 +4,8 @@ const isOpen = computed({ get: () => !!open.value, set: (v) => { if (!v) answer(
 </script>
 
 <template>
-  <UModal v-model:open="isOpen" title="Trust this project?" :description="open?.cwd">
+  <!-- z-60: it opens on top of other dialogs (e.g. Move to worktree), which sit at the default z-index. -->
+  <UModal v-model:open="isOpen" title="Trust this project?" :description="open?.cwd" :ui="{ overlay: 'z-60', content: 'z-60' }">
     <template #body>
       <p class="whitespace-pre-wrap break-words text-sm text-toned">{{ open?.prompt }}</p>
     </template>
