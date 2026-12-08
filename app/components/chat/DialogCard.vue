@@ -21,10 +21,10 @@ watch(() => props.dialog.requestId, () => { text.value = props.dialog.prefill ??
       <UButton label="Yes" :disabled="busy" @click="emit('answer', { confirmed: true })" />
       <UButton label="No" color="neutral" variant="soft" :disabled="busy" @click="emit('answer', { confirmed: false })" />
     </div>
-    <form v-else class="space-y-2" @submit.prevent="emit('answer', { value: text })">
+    <form v-else class="flex items-end gap-2" @submit.prevent="emit('answer', { value: text })">
       <UTextarea v-if="dialog.method === 'editor'" v-model="text" :rows="6" :placeholder="dialog.placeholder" :aria-label="dialog.title" class="w-full" autofocus />
       <UInput v-else v-model="text" :placeholder="dialog.placeholder" :aria-label="dialog.title" class="w-full" autofocus />
-      <UButton type="submit" label="Submit" :loading="busy" />
+      <UButton type="submit" icon="i-lucide-arrow-up" aria-label="Submit" :loading="busy" />
     </form>
     <UButton label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
   </section>
