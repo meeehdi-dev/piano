@@ -37,13 +37,25 @@ export const useChats = () => {
   }
   const moveToWorktree = async (id: string, branch: string) =>
     (await $fetch<{ id: string }>(`/api/chats/${id}/worktree`, { method: 'POST', body: { branch } })).id
+  const editChat = async (id: string, body: { name?: string, icon?: string | null }) => {
+    await $fetch(`/api/chats/${id}`, { method: 'PATCH', body })
+  }
+  const moveTo = async (id: string, cwd: string) =>
+    (await $fetch<{ id: string }>(`/api/chats/${id}/move`, { method: 'POST', body: { cwd } })).id
+  /** Hides a chat from the sidebar (optimistic). */
+  const closeChat = async (id: string) => {
+    chats.value = chats.value.map(c => c.id === id ? { ...c, active: undefined } : c)
+    try { await $fetch(`/api/chats/${id}/active`, { method: 'DELETE' }) } catch (e) { await refresh(); throw e }
+    await refresh()
+  }
+  const suggestTitle = (id: string) => $fetch<{ title?: string, icon?: string }>(`/api/chats/${id}/title-suggestion`, { method: 'POST' })
   /** Marks a chat's reply as seen on the server; the list updates optimistically. */
   const markSeen = async (id: string) => {
     seenAt.set(id, Date.now())
     chats.value = chats.value.map(c => c.id === id && c.status === 'done' ? { ...c, status: 'idle' } : c)
     await $fetch(`/api/chats/${id}/seen`, { method: 'POST' }).catch(() => {})
   }
-  return { chats, loaded, refresh, create, remove, moveToWorktree, markSeen }
+  return { chats, loaded, refresh, create, remove, moveToWorktree, editChat, moveTo, closeChat, suggestTitle, markSeen }
 }
 
 /** Runs `fn` now and every `ms` while the tab is visible (or always, with `whileHidden`). Call from setup; stops on unmount. */

@@ -97,3 +97,15 @@ describe('repos', () => {
     expect((await fail(s.p.get(proj.id)))._tag).toBe('NotFound')
   })
 })
+
+describe('Projects: own folder', () => {
+  it('cwd is DATA_DIR/projects/<id>; cwds lists it without repo; byCwd resolves it', async () => {
+    const { p } = setup()
+    const proj = await go(p.create('A'))
+    expect(proj.cwd.endsWith(`/projects/${proj.id}`)).toBe(true)
+    expect(await go(p.cwds())).toEqual([{ cwd: proj.cwd, projectId: proj.id }])
+    const h = await go(p.byCwd(proj.cwd))
+    expect(h?.project.id).toBe(proj.id)
+    expect(h?.repo).toBeUndefined()
+  })
+})

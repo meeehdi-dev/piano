@@ -8,6 +8,31 @@ export const useChatMenu = () => {
   const moveError = useState('ra-move-error', () => '')
   const moveToken = useState('ra-move-token', () => 0) // bumps on each open
 
+  const editChat = useState<{ chat: ChatSummary, onDone?: () => unknown } | undefined>('ra-edit-chat')
+  const editName = useState('ra-edit-name', () => '')
+  const editIcon = useState<string | null>('ra-edit-icon', () => null)
+  const editError = useState('ra-edit-error', () => '')
+  const editToken = useState('ra-edit-token', () => 0)
+  const moveToChat = useState<{ chat: ChatSummary, onDone?: () => unknown } | undefined>('ra-moveto-chat')
+  const moveToTarget = useState('ra-moveto-target', () => '')
+  const moveToError = useState('ra-moveto-error', () => '')
+  const moveToToken = useState('ra-moveto-token', () => 0)
+  const chatsCwd = useState('ra-chats-cwd', () => '')
+
+  const askEditChat = (chat: ChatSummary, onDone?: () => unknown) => {
+    editChat.value = { chat, onDone }
+    editName.value = chat.title || ''
+    editIcon.value = chat.icon ?? null
+    editError.value = ''
+    editToken.value++
+  }
+  const askMoveTo = (chat: ChatSummary, onDone?: () => unknown) => {
+    moveToChat.value = { chat, onDone }
+    moveToTarget.value = ''
+    moveToError.value = ''
+    moveToToken.value++
+    if (!chatsCwd.value) void $fetch<{ chatsCwd?: string }>('/api/status').then(s => { chatsCwd.value = s.chatsCwd ?? '' }).catch(() => {})
+  }
   const askDeleteChat = (chat: ChatSummary, onDone?: () => unknown) => { chatPending.value = { chat, onDone } }
   const askMoveChat = (chat: ChatSummary, onDone?: () => unknown) => {
     moveChat.value = { chat, onDone }
@@ -17,9 +42,11 @@ export const useChatMenu = () => {
   }
   const { projects } = useProjects()
   const chatItems = (c: ChatSummary, onDone?: () => unknown) => [[
+    { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
+    { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
     ...(c.repo && !c.branch && projects.value.some(p => p.repos.some(r => r.path === c.repo)) ? [{ label: 'Move to worktree…', icon: 'i-lucide-git-fork', onSelect: () => askMoveChat(c, onDone) }] : []),
     { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteChat(c, onDone) },
   ]]
 
-  return { chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems }
+  return { editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems }
 }

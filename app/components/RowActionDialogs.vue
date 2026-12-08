@@ -36,6 +36,19 @@ const submit = async () => {
 const chatOpen = computed({ get: () => !!chatPending.value, set: (v) => { if (!v) chatPending.value = undefined } })
 const moveOpen = computed({ get: () => !!ra.moveChat.value, set: (v) => { if (!v) ra.moveChat.value = undefined } })
 const repoName = computed(() => ra.moveChat.value?.chat.repo?.split('/').filter(Boolean).pop() ?? 'the repo')
+const editOpen = computed({ get: () => !!ra.editChat.value, set: (v) => { if (!v) ra.editChat.value = undefined } })
+const moveToOpen = computed({ get: () => !!ra.moveToChat.value, set: (v) => { if (!v) ra.moveToChat.value = undefined } })
+const { projects } = useProjects()
+const targets = computed(() => {
+  const cur = ra.moveToChat.value?.chat.cwd
+  const bucket = ra.chatsCwd.value ? [{ label: 'Chats', value: ra.chatsCwd.value }] : []
+  const groups = projects.value.map(p => [
+    { label: `${p.name} (no repo)`, value: p.cwd },
+    ...p.repos.map(r => ({ label: `${p.name} / ${r.name}`, value: r.path })),
+  ])
+  return [bucket, ...groups].map(g => g.filter(t => t.value && t.value !== cur)).filter(g => g.length)
+})
+const targetLabel = computed(() => targets.value.flat().find(t => t.value === ra.moveToTarget.value)?.label ?? 'the target')
 const projectOpen = computed({ get: () => !!projectPending.value, set: (v) => { if (!v) projectPending.value = undefined } })
 const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? [])
 </script>
@@ -81,6 +94,45 @@ const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? []
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancel" color="neutral" variant="soft" :disabled="ra.moveBusy.value" @click="moveOpen = false" />
         <UButton type="submit" form="move-form" label="Move" :loading="ra.moveBusy.value" :disabled="!ra.moveBranch.value.trim()" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="editOpen" title="Edit chat" :dismissible="!ra.editSaving.value">
+    <template #body>
+      <form id="edit-chat-form" class="flex flex-col gap-2" @submit.prevent="ra.confirmEditChat">
+        <div class="flex items-center gap-2">
+          <IconPicker v-model="ra.editIcon.value" label="Chat icon" fallback="message-square" />
+          <UInput v-model="ra.editName.value" required placeholder="Chat name" aria-label="Chat name" class="flex-1" autofocus />
+        </div>
+        <div>
+          <UButton label="Regenerate" icon="i-lucide-sparkles" color="neutral" variant="soft" size="sm" :loading="ra.editSuggesting.value" :aria-busy="ra.editSuggesting.value" @click="ra.regenerate" />
+        </div>
+        <p v-if="ra.editError.value" role="alert" class="text-sm text-error">{{ ra.editError.value }}</p>
+      </form>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancel" color="neutral" variant="soft" :disabled="ra.editSaving.value" @click="editOpen = false" />
+        <UButton type="submit" form="edit-chat-form" label="Save" :loading="ra.editSaving.value" :disabled="!ra.editName.value.trim()" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="moveToOpen" title="Move to…" :dismissible="!ra.moveToBusy.value" :close="!ra.moveToBusy.value">
+    <template #body>
+      <form id="moveto-form" class="flex flex-col gap-2" @submit.prevent="ra.confirmMoveTo">
+        <USelectMenu v-model="ra.moveToTarget.value" :items="targets" value-key="value" placeholder="Choose a target" aria-label="Move target" class="w-full" />
+        <p class="text-sm text-muted">
+          Forks this chat into <b>{{ targetLabel }}</b> with pi's --fork: new chat id, full history kept, future tool calls run there. The old session file goes to the Trash.
+        </p>
+        <p v-if="ra.moveToError.value" role="alert" class="text-sm text-error">{{ ra.moveToError.value }}</p>
+      </form>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancel" color="neutral" variant="soft" :disabled="ra.moveToBusy.value" @click="moveToOpen = false" />
+        <UButton type="submit" form="moveto-form" label="Move" :loading="ra.moveToBusy.value" :disabled="!ra.moveToTarget.value" />
       </div>
     </template>
   </UModal>

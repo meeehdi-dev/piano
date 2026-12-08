@@ -58,7 +58,7 @@ watch(() => live.value.status, async (s, prev) => {
 
 const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
-  const text = input.value.trim()
+  const text = normalizeMessage(input.value)
   if (!text) return
   const p: Pending = { requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), queued: running.value }
   pending.value.push(p)
@@ -195,7 +195,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               </UChatReasoning>
               <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="!!rowById.get(message.id)?.live || (live.status === 'running' && liveIds.has(part.id))" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
-              <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
+              <ChatText v-else-if="part.type === 'text'" :text="message.role === 'user' ? hardBreaks(part.text) : part.text" :streaming="message.role === 'user' ? false : !!rowById.get(message.id)?.live" />
             </template>
             <p v-if="rowById.get(message.id)?.queued" class="mt-1 text-xs text-muted">Queued for the next turn</p>
             <p v-if="rowById.get(message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rowById.get(message.id)?.error }}</p>

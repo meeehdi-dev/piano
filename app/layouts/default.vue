@@ -29,11 +29,13 @@ const windows = computed(() => {
 const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} resets ${fmt(w.resetsAt)}`).join(''))
 const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
 const repoPaths = computed(() => new Set(projects.value.flatMap(p => p.repos.map(r => r.path))))
-const chatsByRepo = computed(() => {
-  const m = new Map<string, ChatSummary[]>()
-  for (const c of chats.value) if (c.repo) (m.get(c.repo) ?? m.set(c.repo, []).get(c.repo)!).push(c)
-  return m // server order (updatedAt desc) is kept
-})
+const projectIds = computed(() => new Set(projects.value.map(p => p.id)))
+const route = useRoute()
+const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
+// Server order (updatedAt desc) is kept in every list.
+const bucket = computed(() => chats.value.filter(c => c.project ? !projectIds.value.has(c.project) : !c.repo || !repoPaths.value.has(c.repo)))
+const projectChats = (id: string) => chats.value.filter(c => c.project === id)
+const repoChats = (path: string) => chats.value.filter(c => c.repo === path)
 const groups = computed(() => {
   const day = new Date().setHours(0, 0, 0, 0)
   const DAY = 86_400_000
@@ -43,8 +45,7 @@ const groups = computed(() => {
     { label: 'Previous 7 days', items: [] as ChatSummary[] },
     { label: 'Older', items: [] as ChatSummary[] },
   ]
-  for (const c of chats.value) {
-    if (c.repo && repoPaths.value.has(c.repo)) continue // shown under its project repo; orphans stay here
+  for (const c of visibleChats(bucket.value, openId.value).shown) {
     const g = c.updatedAt >= day ? 0 : c.updatedAt >= day - DAY ? 1 : c.updatedAt >= day - 7 * DAY ? 2 : 3
     out[g]!.items.push(c)
   }
@@ -87,13 +88,14 @@ const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-
               </UTooltip>
             </div>
             <nav aria-label="Chats" class="space-y-2 py-1">
-              <p v-if="!groups.length" class="px-2 text-sm text-muted">No chats yet</p>
+              <p v-if="!bucket.length" class="px-2 text-sm text-muted">No chats yet</p>
               <div v-for="g in groups" :key="g.label">
                 <h3 class="px-2 pb-1 text-xs font-medium text-muted">{{ g.label }}</h3>
                 <ul>
                   <li v-for="c in g.items" :key="c.id"><ChatRow :chat="c" /></li>
                 </ul>
               </div>
+              <ul v-if="bucket.length"><ChatGroup :chats="bucket" label="Chats" level-class="" search-only /></ul>
             </nav>
           </section>
           <section aria-labelledby="projects-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
@@ -111,33 +113,42 @@ const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-
                     <div class="group relative">
                       <NuxtLink
                         :to="`/project/${p.id}`"
-                        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-elevated"
+                        class="flex items-center gap-2 rounded-md py-1.5 pe-16 ps-2 text-sm text-toned hover:bg-elevated"
                         active-class="bg-primary/10 font-medium text-highlighted"
                       ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
-                      <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
-                        <UButton
-                          icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${p.name}`"
-                          class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
-                        />
-                      </UDropdownMenu>
+                      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                        <UTooltip :text="`New chat in ${p.name}`">
+                          <UButton
+                            :to="`/?project=${p.id}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${p.name}`"
+                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
+                          />
+                        </UTooltip>
+                        <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
+                          <UButton
+                            icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${p.name}`"
+                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                          />
+                        </UDropdownMenu>
+                      </div>
                     </div>
                   </UContextMenu>
                   <ul class="ml-7">
+                    <ChatGroup :chats="projectChats(p.id)" :label="p.name" :level-class="tree1" />
                     <li v-for="r in p.repos" :key="r.path" :class="tree1">
                       <div class="group relative">
                         <NuxtLink
-                          :to="`/project/${p.id}?cwd=${encodeURIComponent(r.path)}`"
+                          :to="`/?cwd=${encodeURIComponent(r.path)}`"
                           class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-muted hover:bg-elevated"
                         ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ r.name }}</span></NuxtLink>
                         <UTooltip :text="`New chat in ${r.name}`">
                           <UButton
-                            :to="`/project/${p.id}?cwd=${encodeURIComponent(r.path)}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${r.name}`"
+                            :to="`/?cwd=${encodeURIComponent(r.path)}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${r.name}`"
                             class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
                           />
                         </UTooltip>
                       </div>
                       <ul class="ml-7">
-                        <li v-for="c in chatsByRepo.get(r.path) ?? []" :key="c.id" :class="tree2"><ChatRow :chat="c" /></li>
+                        <ChatGroup :chats="repoChats(r.path)" :label="r.name" :level-class="tree2" />
                       </ul>
                     </li>
                   </ul>

@@ -5,11 +5,11 @@ import type { Project } from '#shared/types/project'
 export const useRowActions = () => {
   const toast = useToast()
   const route = useRoute()
-  const { remove: removeChat, moveToWorktree, refresh: refreshChats } = useChats()
+  const { remove: removeChat, moveToWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
   const { guard } = useTrust()
   const { refresh: refreshProjects } = useProjects()
 
-  const { chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
+  const { editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
   const chatDeleting = useState('ra-chat-deleting', () => false)
   const projectPending = useState<Project | undefined>('ra-project-delete')
   const projectDeleting = useState('ra-project-deleting', () => false)
@@ -21,6 +21,9 @@ export const useRowActions = () => {
   const pickerBusy = useState('ra-picker-busy', () => false)
 
   const moveBusy = useState('ra-move-busy', () => false)
+  const editSaving = useState('ra-edit-saving', () => false)
+  const editSuggesting = useState('ra-edit-suggesting', () => false)
+  const moveToBusy = useState('ra-moveto-busy', () => false)
 
   const fail = (e: unknown, fallback: string) => {
     const m = apiError(e, fallback)
@@ -54,6 +57,7 @@ export const useRowActions = () => {
     try {
       const newId = await guard(() => moveToWorktree(pending.chat.id, branch))
       if (moveToken.value === token) moveChat.value = undefined
+      if (newId) moveDraft(`chat:${pending.chat.id}`, `chat:${newId}`)
       if (newId && route.path === `/chat/${pending.chat.id}`) await navigateTo(`/chat/${newId}`)
       await refreshChats()
       await pending.onDone?.()
@@ -61,6 +65,64 @@ export const useRowActions = () => {
       const m = apiError(e, 'Could not move the chat.')
       if (m.code !== 'cancelled' && moveToken.value === token) moveError.value = m.message
     } finally { moveBusy.value = false }
+  }
+
+  const regenerate = async () => {
+    const pending = editChat.value
+    if (!pending || editSuggesting.value) return
+    const token = editToken.value
+    editSuggesting.value = true
+    editError.value = ''
+    try {
+      const s = await suggestTitle(pending.chat.id)
+      if (editToken.value !== token) return
+      if (s.title) editName.value = s.title
+      if (s.icon) editIcon.value = s.icon
+    } catch (e) {
+      const m = apiError(e, 'Could not suggest a title.')
+      if (m.code !== 'cancelled' && editToken.value === token) editError.value = m.message
+    } finally { if (editToken.value === token) editSuggesting.value = false }
+  }
+
+  const confirmEditChat = async () => {
+    const pending = editChat.value
+    const name = editName.value.trim()
+    if (!pending || !name || editSaving.value) return
+    const body: { name?: string, icon?: string | null } = {}
+    if (name !== (pending.chat.title || '')) body.name = name
+    if (editIcon.value !== (pending.chat.icon ?? null)) body.icon = editIcon.value
+    editSaving.value = true
+    editError.value = ''
+    const token = editToken.value
+    try {
+      if (Object.keys(body).length) await guard(() => patchChat(pending.chat.id, body))
+      if (editToken.value === token) editChat.value = undefined
+      await refreshChats()
+      await pending.onDone?.()
+    } catch (e) {
+      const m = apiError(e, 'Could not save the chat.')
+      if (m.code !== 'cancelled' && editToken.value === token) editError.value = m.message
+    } finally { editSaving.value = false }
+  }
+
+  const confirmMoveTo = async () => {
+    const pending = moveToChat.value
+    const cwd = moveToTarget.value
+    if (!pending || !cwd || moveToBusy.value) return
+    moveToBusy.value = true
+    moveToError.value = ''
+    const token = moveToToken.value
+    try {
+      const newId = await guard(() => moveTo(pending.chat.id, cwd))
+      if (moveToToken.value === token) moveToChat.value = undefined
+      if (newId) moveDraft(`chat:${pending.chat.id}`, `chat:${newId}`)
+      if (newId && route.path === `/chat/${pending.chat.id}`) await navigateTo(`/chat/${newId}`)
+      await refreshChats()
+      await pending.onDone?.()
+    } catch (e) {
+      const m = apiError(e, 'Could not move the chat.')
+      if (m.code !== 'cancelled' && moveToToken.value === token) moveToError.value = m.message
+    } finally { moveToBusy.value = false }
   }
 
   const confirmDeleteProject = async () => {
@@ -93,6 +155,8 @@ export const useRowActions = () => {
   ]]
 
   return {
+    editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
+    moveToChat, moveToTarget, moveToError, moveToBusy, chatsCwd, askMoveTo, confirmMoveTo,
     chatItems, projectItems, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm, openRepoPicker, addPickedRepo,
     confirmDeleteChat, confirmDeleteProject,
     chatPending, chatDeleting, projectPending, projectDeleting, formOpen, formToken, formProject, pickerProject, pickerOpen, pickerBusy,

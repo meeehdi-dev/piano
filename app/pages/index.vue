@@ -4,19 +4,31 @@ const { guard } = useTrust()
 const { defaultModel, load } = useModels()
 await load()
 const model = ref(defaultModel.value)
-const text = useDraft('new')
+const route = useRoute()
+const { projects } = useProjects()
+const target = computed(() => {
+  const q = (v: unknown) => typeof v === 'string' ? v : ''
+  const repo = q(route.query.cwd), pid = q(route.query.project)
+  if (repo) {
+    for (const p of projects.value) { const r = p.repos.find(r => r.path === repo); if (r) return { cwd: repo, label: `${p.name} · ${r.name}`, name: p.name } }
+  }
+  const p = pid ? projects.value.find(p => p.id === pid) : undefined
+  return p ? { cwd: p.cwd, label: p.name, name: p.name } : undefined
+})
+const cwd = computed(() => target.value?.cwd)
+const text = useDraft(() => `new:${cwd.value ?? ''}`)
 const busy = ref(false)
 const error = ref('')
 const hour = new Date().getHours()
 const greeting = hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
 const start = async () => {
-  const t = text.value
-  if (busy.value || !t.trim()) return
+  const t = normalizeMessage(text.value)
+  if (busy.value || !t) return
   busy.value = true
   error.value = ''
   try {
-    const chatId = await guard(() => create(t, model.value))
+    const chatId = await guard(() => create(t, model.value, cwd.value))
     if (!chatId) { text.value = ''; busy.value = false; return }
     text.value = '' // removes the stored draft
     await navigateTo(`/chat/${chatId}`)
@@ -35,7 +47,7 @@ const start = async () => {
       <div class="flex w-full max-w-2xl flex-col items-center gap-6 text-center">
         <span class="grid size-11 place-items-center rounded-xl bg-primary text-inverted"><UIcon name="i-lucide-piano" class="size-6" /></span>
         <div>
-          <p class="text-sm text-muted">{{ greeting }}</p>
+          <p class="text-sm text-muted">{{ target ? `New chat in ${target.label}` : greeting }}</p>
           <h1 class="text-2xl font-semibold">What are we working on?</h1>
         </div>
         <ChatComposer v-model="text" v-model:model="model" class="text-left" :status="busy ? 'submitted' : 'ready'" :disabled="busy" :error="error" @submit="start()" />

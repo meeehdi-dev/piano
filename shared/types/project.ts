@@ -2,7 +2,10 @@
 
 export interface ProjectRepo { path: string; name: string }
 
-export interface Project { id: string; name: string; createdAt: number; updatedAt: number; icon: string | null; repos: ProjectRepo[] }
+export interface Project { id: string; name: string; createdAt: number; updatedAt: number; icon: string | null; repos: ProjectRepo[]
+  /** The project's own folder `<DATA_DIR>/projects/<id>` (project-level chats run here; created on first use). */
+  cwd: string
+}
 
 /** GET /api/status */
 export interface PianoStatus { pi: { version: string; found?: boolean }; chatsCwd?: string

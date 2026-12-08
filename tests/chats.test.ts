@@ -1,6 +1,6 @@
 import { Effect, Fiber, Stream } from 'effect'
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -39,7 +39,7 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
     trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
   })
   if (opts.spyPi) pi = opts.spyPi(pi)
-  const projects = makeProjects(db)
+  const projects = makeProjects(db, join(dir, 'data'))
   const trash = join(dir, 'trash'); mkdirSync(trash)
   const trashBin = join(dir, 'trash.sh')
   writeFileSync(trashBin, `#!/bin/sh\nmv "$1" "${trash}/"\n`); chmodSync(trashBin, 0o755)
@@ -457,7 +457,7 @@ describe('Chats: repo groups and move to worktree', () => {
     const file = r.chatFile('r1', BASIC, r.repo)
     const mv = go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
     await sleep(150)
-    expect(await fail(r.chats.remove('r1', { external: true }))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving to a worktree' })
+    expect(await fail(r.chats.remove('r1', { external: true }))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving' })
     await mv
     expect(existsSync(file)).toBe(false)
   })
@@ -467,7 +467,7 @@ describe('Chats: repo groups and move to worktree', () => {
     r.chatFile('r1', BASIC, r.repo)
     const mv = go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
     await sleep(150)
-    expect(await fail(r.chats.send('r1', { text: 'hi', requestId: 'q1' }))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving to a worktree' })
+    expect(await fail(r.chats.send('r1', { text: 'hi', requestId: 'q1' }))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving' })
     expect(await fail(r.chats.patch('r1', { provider: 'p', modelId: 'm' }))).toMatchObject({ _tag: 'Conflict' })
     expect(await fail(r.chats.answerUi('r1', { requestId: 'x' }))).toMatchObject({ _tag: 'Conflict' })
     await mv
@@ -494,5 +494,159 @@ describe('Chats: context + limits', () => {
     const l = await Effect.runPromise(r.chats.limits())
     expect(l).toMatchObject({ at: Date.parse('2026-01-02T10:00:02.000Z'), fiveHour: { pct: 70, resetsAt: 1_000_000 } })
     await r.close()
+  })
+})
+
+describe('Chats: edit, suggest, move, active, project folders', () => {
+  const listed = async (r: ReturnType<typeof rig>) => Object.fromEntries((await go(r.chats.list())).map((c) => [c.id, c]))
+  const cmds = (r: ReturnType<typeof rig>, type: string) => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === type)
+  const drop = async (r: ReturnType<typeof rig>, id: string, file: string) => { await go(r.chats.abort(id)); await r.pi.release(file); await until(() => !r.pi.has(file)) }
+
+  it('edit: rename sends set_session_name; icon-only spawns nothing; validation; icon null deletes', async () => {
+    const r = rig()
+    r.chatFile(ID, BASIC)
+    expect((await fail(r.chats.edit(ID, { name: '   ' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.edit(ID, { name: 'x'.repeat(201) })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.edit(ID, { icon: 'not-an-icon' })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.edit(ID, {})))._tag).toBe('BadRequest')
+    await go(r.chats.edit(ID, { icon: 'rocket' }))
+    expect(r.piLogs()).toEqual([])
+    expect((await listed(r))[ID].icon).toBe('rocket')
+    await go(r.chats.edit(ID, { icon: null }))
+    expect(r.raw.prepare('SELECT 1 FROM chat_icon WHERE session_id = ?').get(ID)).toBeUndefined()
+    await go(r.chats.edit(ID, { name: '  New name ' }))
+    expect(cmds(r, 'set_session_name')).toMatchObject([{ name: 'New name' }])
+    await r.close()
+  })
+
+  it('edit: a rename needing trust → TrustRequired', async () => {
+    const r = rig({ trust: { required: true } })
+    r.chatFile(ID, BASIC)
+    expect((await fail(r.chats.edit(ID, { name: 'n' })))._tag).toBe('TrustRequired')
+  })
+
+  it('maybeTitle keeps a manual icon and titles with 2 user messages (first user text + first reply)', async () => {
+    const calls: string[] = []
+    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return { title: 'T', icon: 'rocket' } } }) as PiApi })
+    const file = r.chatFile(ID, user('u1', null, 'first') + asst('a1', 'u1', 'reply one') + user('u2', 'a1', 'second') + asst('a2', 'u2', 'reply two'))
+    await go(r.chats.edit(ID, { icon: 'bug' }))
+    await go(r.chats.send(ID, body('go')))
+    await until(() => r.pi.live(file).status === 'idle' && calls.length > 0)
+    await sleep(200)
+    expect(calls).toEqual(['first|reply one'])
+    expect((await listed(r))[ID].icon).toBe('bug')
+    await r.close()
+  })
+
+  it('suggest: parsed title/icon, writes nothing, no RPC process; no message → 400', async () => {
+    const r = rig()
+    const file = r.chatFile(ID, BASIC)
+    const size = statSync(file).size
+    expect(await go(r.chats.suggest(ID))).toEqual({ title: 'Fake Title', icon: 'rocket' })
+    expect(statSync(file).size).toBe(size)
+    expect(r.raw.prepare('SELECT 1 FROM chat_icon').get()).toBeUndefined()
+    expect(r.piLogs().filter((l) => l.kind === 'cmd' && l.type !== 'get_state' && l.type !== 'get_available_models')).toEqual([]) // only the models lookup ran
+    r.chatFile('empty', '')
+    expect(await fail(r.chats.suggest('empty'))).toMatchObject({ _tag: 'BadRequest', message: 'This chat has no message yet' })
+    await r.close()
+  })
+
+  it('pending multi-line chat shows its first line', async () => {
+    const r = rig()
+    const { id } = await go(r.chats.create({ text: '\n\n  first line  \nsecond' }))
+    expect((await listed(r))[id!].title).toBe('first line')
+    await r.close()
+  })
+
+  it('project folder: create mkdirs, tags project, ?project= lists it, detail has project; untagged after project delete', async () => {
+    const r = rig()
+    const p = await go(r.projects.create('P'))
+    expect(p.cwd).toBe(join(r.dir, 'data', 'projects', p.id))
+    expect(existsSync(p.cwd)).toBe(false)
+    const { id } = await go(r.chats.create({ text: 'hi', cwd: p.cwd }))
+    expect(existsSync(p.cwd)).toBe(true)
+    expect(r.piLogs().find((l) => l.kind === 'start').cwd).toBe(p.cwd)
+    expect((await listed(r))[id!]).toMatchObject({ project: p.id, cwd: p.cwd })
+    expect((await go(r.chats.list(p.id))).map((c) => c.id)).toEqual([id])
+    expect((await go(r.chats.get(id!))).project).toEqual({ id: p.id, name: 'P', icon: null })
+    await go(r.projects.remove(p.id))
+    const after = (await listed(r))[id!]
+    expect(after).toBeDefined()
+    expect(after.project).toBeUndefined()
+    await r.close()
+  })
+
+  it('move: bucket → project folder → bucket keeps name, icon, seen, active; old chat trashed', async () => {
+    const r = rig()
+    const p = await go(r.projects.create('P'))
+    const file = r.chatFile(ID, BASIC + line({ type: 'session_info', id: 'n1', parentId: 'a1', timestamp: '2026-01-01T10:00:03.000Z', name: 'mine' }))
+    r.raw.prepare('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?)').run(ID, 'rocket')
+    r.raw.prepare('INSERT INTO chat_active (session_id, at) VALUES (?, 5)').run(ID)
+    await go(r.chats.seen(ID))
+    const { id } = await go(r.chats.moveTo(ID, { cwd: p.cwd }))
+    expect(existsSync(file)).toBe(false)
+    expect(existsSync(join(r.trash, file.split('/').pop()!))).toBe(true)
+    expect((await listed(r))[id]).toMatchObject({ title: 'mine', cwd: p.cwd, project: p.id, icon: 'rocket', active: true })
+    expect(r.raw.prepare('SELECT 1 FROM session_seen WHERE session_id = ?').get(id)).toBeDefined()
+    expect(r.raw.prepare('SELECT 1 FROM chat_active WHERE session_id = ?').get(ID)).toBeUndefined()
+    const header = JSON.parse(readFileSync(await go(r.sessions.find(p.cwd, id)), 'utf8').split('\n')[0])
+    expect(header).toMatchObject({ cwd: p.cwd, parentSession: file })
+    const back = await go(r.chats.moveTo(id, { cwd: r.chatsCwd }))
+    expect((await listed(r))[back.id].cwd).toBe(r.chatsCwd)
+    await r.close()
+  })
+
+  it('move to a project repo and back; same / worktree / unknown / relative cwd → 400', async () => {
+    const r = rig()
+    const p = await go(r.projects.create('P'))
+    r.raw.prepare('INSERT INTO project_repo (project_id, path, position) VALUES (?, ?, 0)').run(p.id, r.other)
+    r.chatFile(ID, BASIC)
+    for (const cwd of [r.chatsCwd, join(r.dir, 'nowhere'), 'rel']) expect((await fail(r.chats.moveTo(ID, { cwd })))._tag).toBe('BadRequest')
+    await go(r.projects.rememberWorktree(r.other, join(r.dir, 'wt'), 'b'))
+    expect((await fail(r.chats.moveTo(ID, { cwd: join(r.dir, 'wt') })))._tag).toBe('BadRequest')
+    const { id } = await go(r.chats.moveTo(ID, { cwd: r.other }))
+    expect((await listed(r))[id]).toMatchObject({ cwd: r.other, repo: r.other })
+    const back = await go(r.chats.moveTo(id, { cwd: p.cwd }))
+    expect((await listed(r))[back.id]).toMatchObject({ project: p.id })
+    await r.close()
+  })
+
+  it('move: running chat → 409; send/edit refused while moving', async () => {
+    const r = rig({ spyPi: (pi) => ({ ...pi, fork: async (a: any) => { await sleep(300); return pi.fork(a) } }) })
+    const p = await go(r.projects.create('P'))
+    const f2 = r.chatFile('c2', BASIC); r.chatFile(ID, BASIC)
+    await go(r.chats.send('c2', body('hold')))
+    expect((await fail(r.chats.moveTo('c2', { cwd: p.cwd })))._tag).toBe('Conflict')
+    const mv = go(r.chats.moveTo(ID, { cwd: p.cwd }))
+    await sleep(100)
+    expect(await fail(r.chats.send(ID, body('x')))).toMatchObject({ _tag: 'Conflict', message: 'This chat is moving' })
+    expect(await fail(r.chats.edit(ID, { name: 'n' }))).toMatchObject({ _tag: 'Conflict' })
+    await mv
+    await drop(r, 'c2', f2)
+    await r.close()
+  })
+
+  it('active: create/send mark, list tags, close clears, delete clears', async () => {
+    const r = rig()
+    const file = r.chatFile(ID, BASIC)
+    expect((await listed(r))[ID].active).toBeUndefined()
+    await go(r.chats.send(ID, body('hi')))
+    expect((await listed(r))[ID].active).toBe(true)
+    const { id } = await go(r.chats.create({ text: 'new' }))
+    expect((await listed(r))[id!].active).toBe(true)
+    await go(r.chats.close(ID))
+    expect((await listed(r))[ID].active).toBeUndefined()
+    expect((await fail(r.chats.close('nope')))._tag).toBe('NotFound')
+    await go(r.chats.send(ID, body('again')))
+    expect((await listed(r))[ID].active).toBe(true)
+    await drop(r, ID, file)
+    await go(r.chats.remove(ID))
+    expect(r.raw.prepare('SELECT 1 FROM chat_active WHERE session_id = ?').get(ID)).toBeUndefined()
+    await r.close()
+  })
+
+  it('migrate twice is safe with chat_active', () => {
+    const raw = new DatabaseSync(':memory:'); migrate(raw); migrate(raw)
+    expect(raw.prepare('SELECT COUNT(*) AS n FROM chat_active').get()).toEqual({ n: 0 })
   })
 })

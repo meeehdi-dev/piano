@@ -219,3 +219,13 @@ describe('Pi pool', () => {
     expect(() => log()).toThrow()
   })
 })
+
+describe('Pi.suggestTitle', () => {
+  it('returns title + icon from a one-shot run and sends no session command', async () => {
+    const { pi, log } = rig()
+    expect(await pi.suggestTitle({ user: 'hello', reply: 'hi' })).toEqual({ title: 'Fake Title', icon: 'rocket' })
+    expect(await pi.suggestTitle({ user: 'hello' })).toEqual({ title: 'Fake Title', icon: 'rocket' }) // no reply yet
+    expect(log().filter((l) => l.kind === 'cmd' && !['get_state', 'get_available_models'].includes(l.type))).toEqual([])
+    await pi.closeAll()
+  })
+})

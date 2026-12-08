@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Sessions } from '../server/services/Sessions'
-import { diffViews, pageOf, parseSession, refreshIndex, sessionDirName, viewOf } from '../server/utils/sessionFile'
+import { diffViews, firstLine, pageOf, parseSession, refreshIndex, sessionDirName, viewOf } from '../server/utils/sessionFile'
 
 const fx = (n: string) => join(__dirname, 'fixtures/sessions', `${n}.jsonl`)
 const load = (n: string) => viewOf(parseSession(readFileSync(fx(n), 'utf8')))
@@ -201,5 +201,13 @@ describe('context tokens + rate limit', () => {
     expect(r.fiveHour).toEqual({ pct: 50, resetsAt: 1_000_000 })
     expect(r.sevenDay).toEqual({ pct: 25, resetsAt: 2_000_000 })
     expect(info(a(null, {}, 'z')).rateLimit).toBeUndefined()
+  })
+})
+
+describe('firstLine', () => {
+  it('first non-blank line, trimmed, cut at 80', () => {
+    expect(firstLine('\n  \n  hello  \nworld')).toBe('hello')
+    expect(firstLine('x'.repeat(100))).toHaveLength(80)
+    expect(firstLine(' \n ')).toBe('')
   })
 })

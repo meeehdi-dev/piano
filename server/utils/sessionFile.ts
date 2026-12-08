@@ -8,6 +8,9 @@ import type { ChatMessage, ChatModel, ChatPart } from '../../shared/types/chat'
 type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
 type ToolPart = Extract<ChatPart, { type: 'tool' }>
 
+/** First non-blank line, trimmed, max 80 chars: the placeholder title of an unnamed chat. */
+export const firstLine = (t: string) => t.split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 80) ?? ''
+
 export interface SessionEntry extends Json { type: string; id: string; parentId: string | null; timestamp: string }
 export interface SessionHeader { id: string; cwd: string; timestamp: string; /** The whole first line, to detect a rewrite. */ raw: string }
 
@@ -229,7 +232,7 @@ const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage
   }
   model ??= fallback
   const first = messages.find((m) => m.role === 'user')?.parts[0]
-  const firstText = first?.type === 'text' ? first.text.replace(/\s+/g, ' ').trim().slice(0, 80) : ''
+  const firstText = first?.type === 'text' ? firstLine(first.text) : ''
   const rateLimit = rateLimitOf(index.entries)
   return {
     id: h.id,

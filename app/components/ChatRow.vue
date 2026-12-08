@@ -2,11 +2,12 @@
 import type { ChatSummary } from '#shared/types/chat'
 
 const props = defineProps<{ chat: ChatSummary, onDone?: () => unknown, indent?: string }>()
-const { chatItems, askDeleteChat } = useChatMenu()
+const { chatItems } = useChatMenu()
+const { closeChat } = useChats()
 const items = computed(() => chatItems(props.chat, props.onDone))
-const flat = computed(() => items.value.flat())
 const title = computed(() => props.chat.title || 'New chat')
-const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100'
+// hover-only on desktop; always visible on touch
+const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 </script>
 
 <template>
@@ -14,7 +15,7 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opaci
     <div class="group relative" :class="indent">
       <NuxtLink
         :to="`/chat/${chat.id}`"
-        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-toned hover:bg-elevated"
+        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm text-toned hover:bg-elevated" :class="chat.active ? 'pe-16' : 'pe-9'"
         active-class="bg-primary/10 font-medium text-highlighted"
       >
         <ChatStatusDot :status="chat.status" :icon="chat.icon" />
@@ -24,19 +25,17 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opaci
         </span>
         <span v-if="chat.missing" class="shrink-0 text-xs text-muted">(removed)</span>
       </NuxtLink>
-      <UDropdownMenu v-if="flat.length > 1" :items="items" :content="{ align: 'end' }">
-        <UButton
-          icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${title}`"
-          class="absolute end-1 top-1/2 -translate-y-1/2 lg:data-[state=open]:opacity-100" :class="revealed"
-        />
-      </UDropdownMenu>
-      <UTooltip v-else :text="`Delete ${title}`">
-        <UButton
-          icon="i-lucide-trash-2" color="neutral" variant="ghost" size="xs" :aria-label="`Delete ${title}`"
-          class="absolute end-1 top-1/2 -translate-y-1/2" :class="revealed"
-          @click="askDeleteChat(chat, onDone)"
-        />
-      </UTooltip>
+      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
+        <UTooltip v-if="chat.active" text="Close">
+          <UButton
+            icon="i-lucide-x" color="neutral" variant="ghost" size="xs" :aria-label="`Close ${title}`"
+            @click="closeChat(chat.id)"
+          />
+        </UTooltip>
+        <UDropdownMenu :items="items" :content="{ align: 'end' }">
+          <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${title}`" />
+        </UDropdownMenu>
+      </div>
     </div>
   </UContextMenu>
 </template>

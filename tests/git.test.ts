@@ -67,7 +67,7 @@ describe('Projects worktrees', () => {
     expect([h?.project.id, h?.repo, h?.branch]).toEqual([proj.id, repo, 'feat'])
     git(repo, 'worktree', 'remove', wt)
     const p2 = makeProjects(makeDb(raw)) // fresh cache
-    expect(await go(p2.cwds())).toEqual([
+    expect((await go(p2.cwds())).filter((c) => c.repo)).toEqual([
       { cwd: repo, repo, projectId: proj.id },
       { cwd: wt, repo, branch: 'feat', missing: true, projectId: proj.id },
     ])

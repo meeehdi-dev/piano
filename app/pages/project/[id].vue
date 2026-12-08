@@ -7,10 +7,6 @@ const id = computed(() => String(route.params.id))
 const toast = useToast()
 const { projects, refresh: refreshProjects } = useProjects()
 const { projectItems, openRepoPicker } = useRowActions()
-const { create } = useChats()
-const { guard } = useTrust()
-const { defaultModel, load } = useModels()
-await load()
 
 const { data: project, error, refresh } = await useAsyncData(() => `project-${id.value}`, () => $fetch<Project>(`/api/projects/${id.value}`), { watch: [id] })
 const notFound = computed(() => (error.value as { statusCode?: number } | undefined)?.statusCode === 404)
@@ -46,33 +42,6 @@ const removeRepo = async (path: string) => {
   } catch (e) { fail(e, 'Could not remove the repo.') }
 }
 
-// --- new chat
-const cwdItems = computed(() => project.value?.repos.map(r => ({ label: r.name, description: r.path, value: r.path })) ?? [])
-const cwd = ref('')
-const wanted = ref(typeof route.query.cwd === 'string' ? route.query.cwd : '') // applied once the repos have loaded
-watch(() => route.query.cwd, (q) => { wanted.value = typeof q === 'string' ? q : '' })
-watchEffect(() => {
-  const items = cwdItems.value
-  if (!items.length) return
-  // A ?cwd= that matches no repo is dropped, so the first-repo default still applies.
-  if (wanted.value) { if (items.some(i => i.value === wanted.value)) cwd.value = wanted.value; wanted.value = '' }
-  if (!cwd.value || !items.some(i => i.value === cwd.value)) cwd.value = items[0]!.value
-})
-const model = ref(defaultModel.value)
-const text = useDraft(() => cwd.value ? `project:${id.value}:${cwd.value}` : undefined)
-const busy = ref(false)
-const start = async () => {
-  const t = text.value.trim()
-  if (!t || !cwd.value || busy.value) return
-  busy.value = true
-  try {
-    const chatId = await guard(() => create(t, model.value, cwd.value))
-    if (!chatId) { text.value = ''; busy.value = false; return }
-    text.value = '' // removes the stored draft
-    await navigateTo(`/chat/${chatId}`)
-  } catch (e) { fail(e, 'Could not start the chat. Try again.'); busy.value = false }
-}
-
 // Edits/repo adds from the shared dialogs bump updatedAt in the shared list.
 watch(() => [id.value, projects.value.find(p => p.id === id.value)?.updatedAt] as const, ([i, t], [oi, ot]) => { if (i === oi && ot !== undefined && t !== ot) void refresh() })
 </script>
@@ -86,6 +55,7 @@ watch(() => [id.value, projects.value.find(p => p.id === id.value)?.updatedAt] a
           <UIcon v-if="project" :name="`i-lucide-${project.icon ?? 'folder'}`" class="size-5 shrink-0 text-toned" aria-hidden="true" />
         </template>
         <template v-if="project" #right>
+          <UButton :to="`/?project=${id}`" label="New chat" icon="i-lucide-plus" />
           <UDropdownMenu :items="projectItems(project)" :content="{ align: 'end' }">
             <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" aria-label="Project options" />
           </UDropdownMenu>
@@ -103,17 +73,6 @@ watch(() => [id.value, projects.value.find(p => p.id === id.value)?.updatedAt] a
       </div>
 
       <div v-else class="mx-auto w-full max-w-3xl space-y-8">
-        <section aria-labelledby="new-chat" class="space-y-2">
-          <h2 id="new-chat" class="text-sm font-medium text-muted">New chat</h2>
-          <template v-if="cwdItems.length">
-            <USelectMenu v-model="cwd" :items="cwdItems" value-key="value" :search-input="false" class="w-full" aria-label="Folder for the chat">
-              <template #item-description="{ item }"><span class="truncate">{{ item.description }}</span></template>
-            </USelectMenu>
-            <ChatComposer v-model="text" v-model:model="model" :status="busy ? 'submitted' : 'ready'" :disabled="busy" @submit="start" />
-          </template>
-          <p v-else class="text-sm text-muted">Add a repo to start a chat here.</p>
-        </section>
-
         <section aria-labelledby="chats" class="space-y-2">
           <h2 id="chats" class="text-sm font-medium text-muted">Chats</h2>
           <p v-if="!chats.length" class="text-sm text-muted">No chats in this project yet.</p>

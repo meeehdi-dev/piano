@@ -61,6 +61,10 @@ export interface ChatSummary {
   branch?: string
   /** The worktree folder no longer exists. */
   missing?: true
+  /** Project id; set for project-level chats (run in the project's own folder, no repo). */
+  project?: string
+  /** In the active list (piano UI state: set on create/send, cleared by `DELETE /api/chats/:id/active`). */
+  active?: true
 }
 
 export interface ChatDetail {

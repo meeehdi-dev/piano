@@ -26,3 +26,10 @@ export const createDraftWriter = (ms = 300) => {
   }
   return { set, flush }
 }
+
+/** Copies a draft to another key and drops the old one (a chat that got a new id). */
+export const moveDraft = (from: string, to: string) => {
+  const text = readDraft(from)
+  if (text) writeDraft(to, text)
+  dropDraft(from)
+}

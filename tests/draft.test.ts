@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createDraftWriter, dropDraft, readDraft, writeDraft } from '../app/utils/draft'
+import { createDraftWriter, dropDraft, moveDraft, readDraft, writeDraft } from '../app/utils/draft'
 
 const data = new Map<string, string>()
 beforeEach(() => {
@@ -46,4 +46,13 @@ it('dropDraft removes; no storage is harmless', () => {
   vi.stubGlobal('localStorage', undefined)
   expect(() => { writeDraft('a', 'x'); dropDraft('a') }).not.toThrow()
   expect(readDraft('a')).toBe('')
+})
+
+it('moveDraft copies to the new key and drops the old one', () => {
+  writeDraft('a', 'x')
+  moveDraft('a', 'b')
+  expect(readDraft('b')).toBe('x')
+  expect(readDraft('a')).toBe('')
+  moveDraft('none', 'c')
+  expect(readDraft('c')).toBe('')
 })

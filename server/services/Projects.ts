@@ -2,12 +2,13 @@ import { Context, Effect, Layer } from 'effect'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
-import { basename, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { Project, ProjectRepo } from '../../shared/types/project'
 import { Db, type DbError } from './Db'
 import { BadRequest, NotFound } from './Errors'
 import { isLucide } from '../utils/icons'
-import { listWorktrees } from '../utils/git'
+import { canon, listWorktrees } from '../utils/git'
+import { AppConfig, expandPath } from './Config'
 
 interface ProjectRow { id: string; name: string; created_at: number; updated_at: number; icon?: string | null }
 interface RepoRow { project_id: string; path: string }
@@ -29,7 +30,10 @@ export const validateRepoPath = (p: unknown): Effect.Effect<string, BadRequest> 
     return real
   })
 
-export const makeProjects = (db: Context.Service.Shape<typeof Db>) => {
+export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = expandPath('~/.piano')) => {
+  /** The project's own folder; project-level chats run here. */
+  const folderOf = (id: string) => join(canon(dataDir), 'projects', id)
+
   const rows = (id?: string) =>
     Effect.gen(function*() {
       const ps = yield* (id
@@ -47,6 +51,7 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>) => {
     createdAt: p.created_at,
     updatedAt: p.updated_at,
     icon: p.icon ?? null,
+    cwd: folderOf(p.id),
     repos: repos.filter((r) => r.project_id === p.id).map((r): ProjectRepo => ({ path: r.path, name: basename(r.path) })),
   })
 
@@ -79,27 +84,30 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>) => {
       return [...(live ?? []), ...saved].filter((w) => !seen.has(w.path) && !!seen.add(w.path))
     })
 
-  const cwds = (): Effect.Effect<{ cwd: string; repo: string; branch?: string; missing?: true; projectId: string }[], DbError> =>
+  type Cwd = { cwd: string; repo?: string; branch?: string; missing?: true; projectId: string }
+  /** Every project folder, repo and worktree (`repo` absent for the project's own folder). */
+  const cwds = (): Effect.Effect<Cwd[], DbError> =>
     Effect.gen(function*() {
-      const { repos } = yield* rows()
+      const { ps, repos } = yield* rows()
       const per = yield* Effect.forEach(repos, (r) =>
-        worktreesOf(r.path).pipe(Effect.map((ws) => [
-          { cwd: r.path, repo: r.path, projectId: r.project_id } as { cwd: string; repo: string; branch?: string; missing?: true; projectId: string },
+        worktreesOf(r.path).pipe(Effect.map((ws): Cwd[] => [
+          { cwd: r.path, repo: r.path, projectId: r.project_id },
           ...ws.map((w) => ({ cwd: w.path, repo: r.path, branch: w.branch, ...(existsSync(w.path) ? {} : { missing: true as const }), projectId: r.project_id })),
         ])), { concurrency: 4 })
-      const out = per.flat()
-      return out
+      return [...ps.map((p): Cwd => ({ cwd: folderOf(p.id), projectId: p.id })), ...per.flat()]
     })
 
   return {
     rememberWorktree,
     cwds,
 
-    /** Project owning `cwd` as a repo or one of its worktrees; `branch` set for worktrees. */
-    byCwd: (cwdIn: string): Effect.Effect<{ project: Project; repo: string; branch?: string } | undefined, DbError> =>
+    /** Project owning `cwd` as its folder (no `repo`), a repo or one of its worktrees (`branch` set). */
+    byCwd: (cwdIn: string): Effect.Effect<{ project: Project; repo?: string; branch?: string } | undefined, DbError> =>
       Effect.gen(function*() {
         const cwd = resolve(cwdIn)
         const { ps, repos } = yield* rows()
+        const own = ps.find((p) => folderOf(p.id) === cwd)
+        if (own) return { project: build(own, repos) }
         const direct = repos.find((r) => r.path === cwd)
         if (direct) return { project: build(ps.find((p) => p.id === direct.project_id)!, repos), repo: direct.path }
         const wt = (yield* cwds()).find((c) => c.cwd === cwd && c.branch)
@@ -169,7 +177,8 @@ export class Projects extends Context.Service<Projects, ReturnType<typeof makePr
   static readonly layer = Layer.effect(
     Projects,
     Effect.gen(function*() {
-      return Projects.of(makeProjects(yield* Db))
+      const { dataDir } = yield* AppConfig
+      return Projects.of(makeProjects(yield* Db, dataDir))
     }),
   )
 }
