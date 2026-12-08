@@ -27,13 +27,13 @@ const groups = computed(() => [{
 
 <template>
   <li v-for="c in searchOnly ? [] : vis.shown" :key="c.id" :class="levelClass"><ChatRow :chat="c" /></li>
-  <li v-if="searchOnly ? chats.length : vis.hidden > 0" :class="levelClass">
+  <li v-if="vis.hidden > 0" :class="levelClass">
     <button
       type="button" class="flex w-full items-center gap-2 rounded-md py-1.5 ps-2 text-xs text-muted hover:bg-elevated"
       @click="open = true"
     >
       <UIcon name="i-lucide-search" class="size-4 shrink-0" aria-hidden="true" />
-      {{ vis.hidden > 0 ? `${vis.hidden} more ${vis.hidden === 1 ? 'chat' : 'chats'}` : 'Search chats' }}
+      {{ vis.hidden }} more {{ vis.hidden === 1 ? 'chat' : 'chats' }}
     </button>
     <!-- UModal teleports its content, so nothing renders inside the list -->
     <UModal v-model:open="open" :title="label">
