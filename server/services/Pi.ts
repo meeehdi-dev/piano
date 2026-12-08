@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatDialog, ChatLive, ChatModel, ModelOption } from '../../shared/types/chat'
+import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, type HostClient, type HostOptions } from '../utils/piHost'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
 import { normIcon } from '../utils/icons'
 import { thinkingLevels } from '../utils/thinking'
@@ -37,6 +38,8 @@ export interface MakePiOptions {
   agentDir: string
   /** Base env for children (see childEnv). */
   env?: NodeJS.ProcessEnv
+  /** Pooled processes live in a detached pi host (survives server reloads). Without it: direct child processes. */
+  host?: HostOptions
   idleMs?: number
   modelsTtlMs?: number
   trust: {
@@ -86,6 +89,10 @@ interface Proc {
   timer?: NodeJS.Timeout
   dialogTimer?: NodeJS.Timeout
   closing: boolean
+  /** Set when backed by the pi host. */
+  host?: HostChild
+  /** Left running in the host on shutdown: its exit is not ours to report. */
+  detached?: boolean
   /** `agent_start` events seen since the last prompt was sent. */
   agentStarts: number
 }
@@ -97,6 +104,7 @@ export const makePi = (o: MakePiOptions) => {
   /** Last live state of sessions whose process crashed, until the next send. */
   const crashed = new Map<string, ChatLive>()
   const subs = new Map<string, Set<(e: PiEvent) => void>>()
+  let host: HostClient | undefined
   let modelCache: { at: number; models: ModelOption[] } | undefined
 
   const emit = (key: string | undefined, e: PiEvent) => {
@@ -185,6 +193,7 @@ export const makePi = (o: MakePiOptions) => {
   }
 
   const onExit = (p: Proc) => {
+    if (p.detached) return
     clearTimeout(p.timer)
     clearTimeout(p.dialogTimer)
     if (p.key && procs.get(p.key) === p) procs.delete(p.key)
@@ -201,21 +210,30 @@ export const makePi = (o: MakePiOptions) => {
   }
 
   /** Spawns `pi --mode rpc [--session file] [...extra]` in `cwd`, after the trust check. Not yet in the pool. */
-  const spawnProc = async (cwd: string, file?: string, extra: string[] = []): Promise<Proc> => {
+  const spawnProc = async (cwd: string, file?: string, extra: string[] = [], direct = false): Promise<Proc> => {
     if (!existsSync(cwd)) throw new PiError({ message: 'folder missing' })
     const trust = await o.trust.check(cwd)
     if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
     const args = ['--mode', 'rpc', ...(file ? ['--session', file] : []), ...extra]
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
-    return startChild(args, cwd, file)
+    return startChild(args, cwd, file, direct)
   }
 
-  const startChild = async (args: string[], cwd: string, key?: string): Promise<Proc> => {
-    const child = spawn(o.piBin, args, { cwd, env: childEnv(o.env ?? process.env), stdio: ['pipe', 'pipe', 'pipe'] })
+  const newProc = (child: ConstructorParameters<typeof RpcClient>[0], cwd: string, key?: string): Proc => {
     const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, closing: false, agentStarts: 0 }
+    if (child instanceof HostChildClass) p.host = child
     p.client.on((r) => onEvent(p, r))
     void p.client.exited.then(() => onExit(p))
+    return p
+  }
+
+  /** `direct`: always a plain child (short-lived helpers: models, fork); else through the host when in use. */
+  const startChild = async (args: string[], cwd: string, key?: string, direct = false): Promise<Proc> => {
+    await ready
+    const p = host && !direct
+      ? newProc(await host.spawn({ args, cwd, env: childEnv(o.env ?? process.env), meta: { ...(key ? { key } : {}), cwd } }), cwd, key)
+      : newProc(spawn(o.piBin, args, { cwd, env: childEnv(o.env ?? process.env), stdio: ['pipe', 'pipe', 'pipe'] }), cwd, key)
     try {
       const st = await p.client.request<PiState>({ type: 'get_state' })
       if (st?.sessionFile) p.key = st.sessionFile
@@ -235,6 +253,7 @@ export const makePi = (o: MakePiOptions) => {
 
   /** The process for `file`, spawned (resuming the session in `cwd`) if none runs. */
   const ensure = async (file: string, cwd: string): Promise<Proc> => {
+    await ready // adopted host children must be in the pool first
     const cur = procs.get(file)
     if (cur) return cur
     let s = spawning.get(file)
@@ -245,6 +264,28 @@ export const makePi = (o: MakePiOptions) => {
     return s
   }
 
+  /** Resolves true when pooled processes go through the host (adopting its running children), false when falling back to direct spawns. Never rejects. */
+  const ready: Promise<boolean> = o.host ? (async () => {
+    const h = await ensureHost(o.host!)
+    const hello = await h.hello()
+    if (hello.version !== hostVersion(o.host!.script)) {
+      await h.retire() // the stale host exits once idle; this server lifetime spawns directly
+      throw new Error('pi host is outdated; retired it')
+    }
+    host = h
+    for (const c of hello.children) {
+      const key = c.meta?.key
+      if (!key || procs.has(key)) continue
+      try {
+        const child = await h.attach(c.id)
+        const p = newProc(child, String(c.meta?.cwd ?? ''), key)
+        await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
+        if (c.running && p.live.status === 'idle' && !p.live.dialog) p.live.status = 'running'
+        adopt(p)
+      } catch (e) { console.error('[piano] pi host: could not attach', c.id, e) }
+    }
+    return true
+  })().catch((e) => { host = undefined; console.error('[piano] pi host unavailable, spawning directly:', e instanceof Error ? e.message : e); return false }) : Promise.resolve(false)
   const prompt = async (p: Proc, message: string): Promise<Disposition> => {
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
@@ -281,6 +322,7 @@ export const makePi = (o: MakePiOptions) => {
         const st = await p.client.request<PiState>({ type: 'get_state' })
         if (!st.sessionFile || !st.sessionId) throw new Error('pi returned no session')
         p.key = st.sessionFile
+        p.host?.meta({ key: st.sessionFile, cwd: a.cwd })
         adopt(p)
         return { sessionFile: st.sessionFile, sessionId: st.sessionId, disposition }
       } catch (e) {
@@ -290,7 +332,7 @@ export const makePi = (o: MakePiOptions) => {
     },
     /** Fork `source` into a new session owned by `cwd` (`pi --fork`; header cwd = `cwd`). The process is closed afterwards, never pooled. */
     async fork(a: { cwd: string; source: string }): Promise<{ sessionFile: string; sessionId: string }> {
-      const p = await spawnProc(a.cwd, undefined, ['--fork', a.source])
+      const p = await spawnProc(a.cwd, undefined, ['--fork', a.source], true)
       try {
         const st = await p.client.request<PiState>({ type: 'get_state' })
         if (!st?.sessionFile || !st.sessionId) throw new Error('pi returned no session')
@@ -355,13 +397,26 @@ export const makePi = (o: MakePiOptions) => {
       const p = procs.get(file)
       if (p) await closeProc(p)
     },
+    /** Resolves true when the pi host is in use. */
+    ready,
+    hostActive: () => !!host,
+    /** Shutdown with the host in use: drop the connections, the children keep running in the host. */
+    detachAll() {
+      for (const p of [...procs.values()]) {
+        if (!p.host) continue
+        p.detached = true
+        clearTimeout(p.timer); clearTimeout(p.dialogTimer)
+        procs.delete(p.key!)
+        p.host.detach()
+      }
+    },
     async closeAll() {
       await Promise.all([...procs.values()].map(closeProc))
     },
     /** `get_available_models`, cached from a short-lived `--no-session` process. */
     async models(): Promise<ModelOption[]> {
       if (modelCache && Date.now() - modelCache.at < (o.modelsTtlMs ?? 600_000)) return modelCache.models
-      const p = await startChild(['--mode', 'rpc', '--no-session'], tmpdir())
+      const p = await startChild(['--mode', 'rpc', '--no-session'], tmpdir(), undefined, true)
       try {
         const d = await p.client.request<{ models: any[] }>({ type: 'get_available_models' })
         const models = (d?.models ?? []).map((m): ModelOption => ({
@@ -432,14 +487,18 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
   static readonly layer = Layer.effect(
     Pi,
     Effect.gen(function*() {
-      const { piBin } = yield* AppConfig
+      const { piBin, dataDir } = yield* AppConfig
       const trust = yield* Trust
+      const script = join(process.cwd(), 'pi-host', 'host.mjs')
       const pi = makePi({
         piBin,
+        ...(existsSync(script) ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } } : {}),
         agentDir: defaultAgentDir(),
         trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
       })
-      yield* Effect.addFinalizer(() => Effect.promise(() => pi.closeAll()))
+      const ok = yield* Effect.promise(() => Promise.race([pi.ready, new Promise<undefined>((r) => setTimeout(r, 3000, undefined))]))
+      if (ok === undefined) console.error('[piano] pi host is slow to start; requests wait for it')
+      yield* Effect.addFinalizer(() => Effect.promise(async () => { pi.detachAll(); await pi.closeAll() }))
       return Pi.of(pi)
     }),
   )

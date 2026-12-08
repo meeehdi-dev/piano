@@ -1,4 +1,4 @@
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 
 /** One decoded stdout record (response or event). */
 export type RpcRecord = { type: string } & Record<string, any>
@@ -20,6 +20,17 @@ export class LineSplitter {
   }
 }
 
+/** What RpcClient needs from a child: a ChildProcess satisfies it, so does the pi-host socket adapter. */
+export interface RpcChild {
+  readonly pid?: number
+  stdin: { write(s: string): boolean; end(): unknown; on(e: 'error', f: (err: Error) => void): unknown; once(e: 'drain', f: () => void): unknown }
+  stdout: { on(e: 'data', f: (c: Buffer) => void): unknown }
+  stderr: { on(e: 'data', f: (c: Buffer) => void): unknown }
+  kill(signal?: NodeJS.Signals): unknown
+  once(e: 'error', f: (err: Error) => void): unknown
+  once(e: 'close', f: (code: number | null, signal: NodeJS.Signals | null) => void): unknown
+}
+
 export interface RpcExit { code: number | null; signal: NodeJS.Signals | null }
 
 /** Minimal JSONL client over a pi `--mode rpc` child: id correlation, event fan-out, exit handling. */
@@ -28,11 +39,13 @@ export class RpcClient {
   readonly exited: Promise<RpcExit>
   stderrTail = ''
   private seq = 0
+  /** Random per client: a late response of an old client must not resolve a new client's request. */
+  private readonly prefix = `${randomBytes(4).toString('hex')}-`
   private done = false
   private readonly pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
   private readonly listeners = new Set<(r: RpcRecord) => void>()
 
-  constructor(private readonly child: ChildProcessWithoutNullStreams) {
+  constructor(private readonly child: RpcChild) {
     const split = new LineSplitter()
     child.stdout.on('data', (chunk: Buffer) => {
       for (const line of split.push(chunk)) this.onLine(line)
@@ -91,7 +104,7 @@ export class RpcClient {
   /** Sends a command and resolves with the response `data`; rejects on `success:false`, timeout or exit. */
   request<T = any>(command: { type: string } & Record<string, unknown>, timeoutMs = 30_000): Promise<T> {
     if (this.done) return Promise.reject(new Error('pi is not running'))
-    const id = `p${++this.seq}`
+    const id = `${this.prefix}${++this.seq}`
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)

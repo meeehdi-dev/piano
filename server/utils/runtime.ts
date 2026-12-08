@@ -22,7 +22,7 @@ export type AppServices = Layer.Success<typeof AppLayer>
 
 const g = globalThis as { __pianoRuntime?: ManagedRuntime.ManagedRuntime<AppServices, unknown> }
 
-/** Lazily built, kept on globalThis so dev HMR reuses it (and the single SQLite handle). */
+/** Lazily built, kept on globalThis within one worker. Dev: Nitro starts a fresh worker on every server/shared edit (nothing survives), so pooled pi processes live in the detached pi host (see Pi.layer). */
 export const getRuntime = () => (g.__pianoRuntime ??= ManagedRuntime.make(AppLayer))
 
 export const disposeRuntime = async () => {

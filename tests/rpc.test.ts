@@ -1,8 +1,9 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
+import { ensureHost } from '../server/utils/piHost'
 import { makePi } from '../server/services/Pi'
 import { LineSplitter, RpcClient } from '../server/utils/rpc'
 import { thinkingLevels } from '../server/utils/thinking'
@@ -227,5 +228,52 @@ describe('Pi.suggestTitle', () => {
     expect(await pi.suggestTitle({ user: 'hello' })).toEqual({ title: 'Fake Title', icon: 'rocket' }) // no reply yet
     expect(log().filter((l) => l.kind === 'cmd' && !['get_state', 'get_available_models'].includes(l.type))).toEqual([])
     await pi.closeAll()
+  })
+})
+
+describe('RpcClient ids', () => {
+  it('are unique across clients', async () => {
+    const { cwd } = rig()
+    const ids: string[] = []
+    for (let i = 0; i < 2; i++) {
+      const c = new RpcClient(spawn(FAKE, [], { cwd, stdio: 'pipe' }))
+      const orig = c.send.bind(c)
+      c.send = (r) => { ids.push(String(r.id)); return orig(r) }
+      await c.request({ type: 'fast' })
+      await c.close()
+    }
+    expect(ids[0]).not.toBe(ids[1])
+  })
+})
+
+describe('pi host', () => {
+  const hostDir = realpathSync(mkdtempSync(join('/tmp', 'ph-')))
+  const hostOpts = { socket: join(hostDir, 'h.sock'), script: join(__dirname, '../pi-host/host.mjs'), piBin: FAKE, log: join(hostDir, 'h.log') }
+  afterAll(() => { spawnSync('pkill', ['-f', hostOpts.socket]) })
+
+  it('survives a client reload: reattach, abort, idle close, no duplicate spawn', async () => {
+    const a = rig({ host: hostOpts })
+    expect(await a.pi.ready).toBe(true)
+    const file = '/tmp/hh/s.jsonl'
+    await a.pi.send(file, a.cwd, 'hold')
+    await until(() => a.pi.live(file).text !== '') // pi is really streaming (fake pi starts 60 ms after the prompt)
+    a.pi.detachAll()
+    expect(a.pi.has(file)).toBe(false)
+
+    const b = rig({ host: hostOpts })
+    // a send racing the boot must reuse the adopted child, not spawn a second one
+    const early = b.pi.send(file, b.cwd, 'more')
+    expect(await b.pi.ready).toBe(true)
+    expect((await early).disposition).toBe('queued')
+    expect(b.pi.has(file)).toBe(true)
+    expect(b.pi.live(file).status).toBe('running')
+    expect(a.log().filter((l) => l.kind === 'start')).toHaveLength(1) // only a's spawn: b adopted it
+
+    await b.pi.abort(file)
+    await until(() => b.pi.live(file).status === 'idle')
+    await until(() => !b.pi.has(file)) // idle close (150 ms)
+    expect((await (await ensureHost(hostOpts)).hello()).proto).toBe(1)
+    await sleep(300)
+    expect((await (await ensureHost(hostOpts)).hello()).children).toEqual([])
   })
 })
