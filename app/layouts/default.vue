@@ -89,7 +89,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       :default-size="288"
       :collapsed-size="64"
       class="bg-(--ui-bg-base)"
-      :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center', content: 'bg-(--ui-bg-base)' }"
+      :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center px-2', content: 'bg-(--ui-bg-base)' }"
     >
       <template #resize-handle="{ onMouseDown, onTouchStart, onDoubleClick, ui }">
         <UDashboardResizeHandle
@@ -123,7 +123,10 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               </UTooltip>
             </div>
             <nav aria-label="Chats" class="space-y-2 py-1">
-              <p v-if="!bucket.length" class="px-2 text-sm text-muted">No chats yet</p>
+              <div v-if="!bucket.length" class="flex items-center justify-center gap-1.5 px-2 text-center text-sm text-muted">
+                <UIcon name="i-lucide-message-square-dashed" class="size-4 shrink-0" aria-hidden="true" />
+                <p>No chats yet</p>
+              </div>
               <div v-for="g in groups" :key="g.label">
                 <h3 class="px-2 pb-1 text-xs font-medium text-muted">{{ g.label }}</h3>
                 <ul>

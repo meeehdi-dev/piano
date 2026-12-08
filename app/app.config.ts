@@ -115,7 +115,7 @@ export default defineAppConfig({
     // Animate collapse/expand, but not while drag-resizing.
     dashboardSidebar: { slots: { root: 'overflow-x-clip transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none' }, variants: { side: { left: { root: 'border-e-0' } } } },
     dashboardPanel: { slots: { root: 'bg-(--ui-bg-base) lg:not-last:border-e-0', body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg [--ui-bg-field:var(--ui-bg-base)]' } },
-    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base)' } },
+    dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) px-2 sm:px-2' } }, // same padding as the sidebars
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
     // Markdown in chat (@nuxtjs/mdc): code blocks and inline code take the base surface, no border.

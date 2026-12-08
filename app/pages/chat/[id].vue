@@ -63,7 +63,7 @@ watch([connection, chatStatus, alive], () => {
 }, { immediate: true })
 onBeforeUnmount(() => { conn.value = null })
 
-// --- tools sidebar: every tool since the last sent user message; opens at the first tool, closes when the user sends
+// --- tools sidebar: every tool since the last sent user message; mobile slide-over closes when the user sends
 // shortcut: after a reload subagent cards fall back to the result text, persist details if that matters
 const agentCache = new Map<string, SubagentView[]>()
 watch(() => live.value.tools, (ts) => { for (const t of ts ?? []) if (t.agents) agentCache.set(t.id, t.agents) }, { deep: true, immediate: true })
@@ -82,14 +82,7 @@ watch(thinking, (on) => {
 })
 watch(id, () => { agentCache.clear(); thoughtFor.clear(); t0 = undefined; lastText = '' })
 const tools = computed(() => toolsSinceLastUser(rows.value).map(t => t.agents ? t : { ...t, agents: agentCache.get(t.id) }))
-// Chat → chat remounts the page; keep the sidebar open until the new chat's first frame to avoid a collapse/expand
-const toolsHold = useState('chat-tools-shown', () => false)
-const held = toolsHold.value
-const toolsShown = computed(() => tools.value.length > 0 || (held && !loaded.value && connection.value !== 'reconnecting'))
-watch(toolsShown, (v) => { toolsHold.value = v })
-onBeforeRouteLeave(() => { toolsHold.value = false })
-const toolsRunning = computed(() => running.value ? tools.value.filter(t => t.result === undefined).length : 0)
-const toolsOpen = ref(false)
+const { collapsed: toolsCollapsed, lg, open: toolsOpen, expanded: toolsExpanded, toggle: toggleTools } = useToolsSidebar()
 watch(id, () => { toolsOpen.value = false })
 watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
@@ -197,22 +190,20 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
 <template>
   <div class="flex min-w-0 flex-1">
-  <UDashboardPanel :ui="{ body: ['p-0 sm:p-0 gap-0', toolsShown && 'lg:rounded-tr-lg'] }">
+  <UDashboardPanel :ui="{ body: ['p-0 sm:p-0 gap-0', !toolsCollapsed && 'lg:rounded-tr-lg'] }">
     <template #header>
       <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
           <UIcon :name="chatIcon" class="size-5 shrink-0 text-toned" aria-hidden="true" />
         </template>
         <template v-if="found" #right>
-          <UButton v-if="tools.length" class="relative lg:hidden" icon="i-lucide-list-checks" color="neutral" variant="ghost" aria-label="Tools" @click="toolsOpen = true">
-            <template v-if="toolsRunning" #trailing><UBadge :label="toolsRunning" size="sm" color="warning" /></template>
-          </UButton>
           <UTooltip :text="`Context usage ${usage.text}`">
             <span class="flex min-w-28 flex-col items-center gap-0.5 px-2" role="group" :aria-label="`Context usage ${usage.text}`">
               <span :class="['whitespace-nowrap text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']">{{ usage.text }}</span>
               <UProgress v-if="usage.pct !== undefined" class="w-full" size="xs" :model-value="usage.pct" :color="usage.color ?? 'primary'" :ui="{ base: 'bg-accented' }" aria-hidden="true" />
             </span>
           </UTooltip>
+          <ChatToolsToggle :expanded="toolsExpanded" @click="toggleTools" />
         </template>
       </UDashboardNavbar>
     </template>
@@ -272,26 +263,8 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
     </template>
   </UDashboardPanel>
 
-  <UDashboardSidebar
-    v-if="found"
-    id="tools"
-    side="right"
-    resizable
-    :min-size="240"
-    :max-size="640"
-    :default-size="360"
-    :toggle="false"
-    :auto-close="false"
-    :menu="{ side: 'right' }"
-    :open="toolsOpen"
-    class="min-w-0 bg-(--ui-bg-base)"
-    :class="!toolsShown && 'lg:w-0!'"
-    :inert="!toolsShown"
-    :ui="{ content: 'bg-(--ui-bg-base)', body: 'lg:min-w-(--width)', handle: toolsShown ? '' : 'lg:hidden' }"
-    @update:open="v => { if (!v) toolsOpen = false }"
-  >
-    <template #header><h2 class="text-sm font-semibold text-muted">Tools</h2></template>
+  <ChatToolsSidebar v-if="found" v-model:open="toolsOpen" :collapsed="toolsCollapsed" :lg="lg">
     <ChatToolsPanel :tools="tools" :running="live.status === 'running'" />
-  </UDashboardSidebar>
+  </ChatToolsSidebar>
   </div>
 </template>

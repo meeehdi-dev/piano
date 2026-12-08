@@ -8,6 +8,10 @@ useStickToBottom(root, computed(() => props.tools[0]?.id))
 
 <template>
   <div ref="root" class="space-y-2">
+    <div v-if="!tools.length" class="flex items-center justify-center gap-1.5 text-center text-sm text-muted">
+      <UIcon name="i-lucide-inbox" class="size-4 shrink-0" aria-hidden="true" />
+      <p>No tool calls since your last message.</p>
+    </div>
     <section v-for="t in tools" :key="t.id" class="space-y-2 rounded-lg bg-(--ui-bg-panel) p-3">
       <div class="flex items-center gap-2 text-sm">
         <UIcon v-if="running && t.result === undefined" name="i-lucide-loader-circle" class="size-4 shrink-0 animate-spin text-warning motion-reduce:animate-none" aria-label="Running" />
