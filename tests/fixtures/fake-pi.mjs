@@ -58,6 +58,7 @@ const run = async (message) => {
     out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'Allow?', options: ['Allow', 'Block'] })
     await new Promise((r) => dialogs.set('ui1', r))
   }
+  if (message.includes('wedge')) { await new Promise(() => {}) }
   if (message.includes('hold')) await new Promise((r) => dialogs.set('hold', r))
   if (message.includes('crash')) process.exit(1)
   out({ type: 'message_end', message: { role: 'assistant', stopReason: 'stop' } })
@@ -66,8 +67,13 @@ const run = async (message) => {
   running = false
 }
 
+// wedge: a frozen pi (deleted cwd): never answers abort, ignores stdin EOF and SIGTERM.
+let wedged = false
+process.on('SIGTERM', () => { if (!wedged) process.exit(0) })
+
 const handle = (c) => {
   log({ kind: 'cmd', ...c })
+  if (wedged && c.type === 'abort') return
   switch (c.type) {
     case 'get_state': return res(c, { sessionFile, sessionId, isStreaming: running, ...(sessionName ? { sessionName } : {}) })
     case 'prompt':
@@ -78,6 +84,7 @@ const handle = (c) => {
         return res(c, { disposition: 'queued' })
       }
       running = true
+      if (c.message.includes('wedge')) wedged = true
       res(c, { disposition: 'started' })
       void run(c.message)
       return
@@ -106,4 +113,4 @@ process.stdin.on('data', (d) => {
   let i
   while ((i = buf.indexOf('\n')) !== -1) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l.trim()) handle(JSON.parse(l)) }
 })
-process.stdin.on('end', () => { if (!argv.includes('-p')) process.exit(0) }) // -p stdin is /dev/null: stay for the delayed print
+process.stdin.on('end', () => { if (wedged) return; if (!argv.includes('-p')) process.exit(0) }) // -p stdin is /dev/null: stay for the delayed print

@@ -43,6 +43,10 @@ export interface MakePiOptions {
   /** Pooled processes live in a detached pi host (survives server reloads). Without it: direct child processes. */
   host?: HostOptions
   idleMs?: number
+  /** Test-only: abort request timeout (default 60 s). */
+  abortMs?: number
+  /** Test-only: dead-cwd sweep interval (default 15 s). */
+  sweepMs?: number
   modelsTtlMs?: number
   trust: {
     check(cwd: string): Promise<{ required: boolean; cwd: string }>
@@ -132,12 +136,15 @@ export const makePi = (o: MakePiOptions) => {
     p.timer = setTimeout(() => { void closeProc(p) }, idleMs)
   }
 
-  const closeProc = async (p: Proc) => {
+  const closeProc = async (p: Proc, termMs?: number) => {
     p.closing = true
     clearTimeout(p.timer)
     clearTimeout(p.dialogTimer)
-    await p.client.close()
+    await p.client.close(termMs)
   }
+
+  const cwdGone = (p: Proc) => !!p.cwd && !existsSync(p.cwd)
+  const queuedTexts = (p: Proc) => [...p.queue.steering, ...p.queue.followUp]
 
   const upsertTool = (p: Proc, t: Partial<Tool> & { id: string }) => {
     const cur = p.live.tools.find((x) => x.id === t.id)
@@ -316,11 +323,9 @@ export const makePi = (o: MakePiOptions) => {
   const ready: Promise<boolean> = o.host ? (async () => {
     const h = await ensureHost(o.host!)
     const hello = await h.hello()
-    if (hello.version !== hostVersion(o.host!.script)) {
-      await h.retire() // the stale host exits once idle; this server lifetime spawns directly
-      throw new Error('pi host is outdated; retired it')
-    }
-    host = h
+    // A stale host still owns running chats: adopt them, retire it (it exits once they end), spawn new ones directly.
+    const stale = hello.version !== hostVersion(o.host!.script)
+    if (!stale) host = h
     for (const c of hello.children) {
       const key = c.meta?.key
       if (!key || procs.has(key)) continue
@@ -332,8 +337,26 @@ export const makePi = (o: MakePiOptions) => {
         adopt(p)
       } catch (e) { console.error('[piano] pi host: could not attach', c.id, e) }
     }
-    return true
+    if (stale) {
+      await h.retire()
+      console.error('[piano] pi host is outdated; retired it, spawning directly')
+    }
+    return !stale
   })().catch((e) => { host = undefined; console.error('[piano] pi host unavailable, spawning directly:', e instanceof Error ? e.message : e); return false }) : Promise.resolve(false)
+
+  /** Kills pooled processes whose cwd was deleted (pi freezes there: ignores abort and SIGTERM). */
+  // shortcut: a folder deleted then re-created within one sweep is not detected, upgrade by comparing inode
+  const sweep = () => {
+    for (const p of procs.values()) {
+      if (p.closing || !cwdGone(p)) continue
+      console.error('[piano] pi cwd is gone, killing process:', p.cwd)
+      void closeProc(p, 1000)
+    }
+  }
+  const sweeper = setInterval(sweep, o.sweepMs ?? 15_000)
+  sweeper.unref()
+  void ready.then(sweep) // re-attached host children carry their cwd from host meta
+
   const prompt = async (p: Proc, message: string): Promise<Disposition> => {
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
@@ -394,12 +417,21 @@ export const makePi = (o: MakePiOptions) => {
       crashed.delete(file)
       return { disposition: await prompt(await ensure(file, cwd), message) }
     },
-    /** Like pi's Esc: `clear_queue` then `abort`; returns the cleared queued texts. */
-    async abort(file: string): Promise<{ cleared: string[] }> {
+    /** Like pi's Esc: `clear_queue` then `abort`; returns the cleared queued texts. `killed`: pi did not answer (or its cwd is gone) and was ended. */
+    async abort(file: string): Promise<{ cleared: string[]; killed?: true }> {
       const p = procs.get(file)
       if (!p) return { cleared: [] }
-      const q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
-      await p.client.request({ type: 'abort' }, 60_000)
+      if (cwdGone(p)) { const cleared = queuedTexts(p); await closeProc(p, 1000); return { cleared, killed: true } }
+      let q: { steering?: string[]; followUp?: string[] } | undefined
+      try {
+        q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
+        await p.client.request({ type: 'abort' }, o.abortMs ?? 60_000)
+      } catch (e) {
+        if (!p.client.alive) return { cleared: [] }
+        const cleared = q ? [...(q.steering ?? []), ...(q.followUp ?? [])] : queuedTexts(p)
+        await closeProc(p, 1000)
+        return { cleared, killed: true }
+      }
       return { cleared: [...(q?.steering ?? []), ...(q?.followUp ?? [])] }
     },
     async setModel(file: string, cwd: string, m: ChatModel) {
@@ -464,6 +496,7 @@ export const makePi = (o: MakePiOptions) => {
     hostActive: () => !!host,
     /** Shutdown with the host in use: drop the connections, the children keep running in the host. */
     detachAll() {
+      clearInterval(sweeper)
       for (const p of [...procs.values()]) {
         if (!p.host) continue
         p.detached = true
@@ -473,6 +506,7 @@ export const makePi = (o: MakePiOptions) => {
       }
     },
     async closeAll() {
+      clearInterval(sweeper)
       await Promise.all([...procs.values()].map(closeProc))
     },
     /** `get_available_models`, cached from a short-lived `--no-session` process. */

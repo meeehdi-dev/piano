@@ -1,5 +1,5 @@
 import { Effect, Fiber, Stream } from 'effect'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -488,6 +488,91 @@ describe('Chats: repo groups and move to worktree', () => {
     expect(await fail(r.chats.patch('r1', { provider: 'p', modelId: 'm' }))).toMatchObject({ _tag: 'Conflict' })
     expect(await fail(r.chats.answerUi('r1', { requestId: 'x' }))).toMatchObject({ _tag: 'Conflict' })
     await mv
+  })
+})
+
+describe('Chats: close worktree', () => {
+  const setup = async () => {
+    const r = rig()
+    const repo = mkRepo(r.dir, r.fake)
+    const p = await go(r.projects.create('P'))
+    await go(r.projects.addRepo(p.id, repo))
+    r.chatFile('r1', BASIC, repo)
+    await go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    const wtChat = (await go(r.chats.list())).find((c) => c.branch)!
+    const wt = wtChat.cwd
+    r.fake.on('merge-base', {}); r.fake.on('reflog', { out: 'a\nb\n' })
+    const mutating = () => r.fake.keys().filter((k) => /^(worktree remove|branch )/.test(k))
+    const before = r.fake.calls.length
+    return { ...r, repo, wt, wtChat, mutating, before, gitSince: () => r.fake.keys().slice(before) }
+  }
+
+  it('rejects repo and bucket chats', async () => {
+    const r = await setup()
+    r.chatFile('b1', BASIC); r.chatFile('r2', BASIC, r.repo)
+    expect((await fail(r.chats.closeWorktree('b1')))).toMatchObject({ _tag: 'BadRequest', message: 'Only worktree chats can be closed' })
+    expect((await fail(r.chats.closeWorktree('r2')))).toMatchObject({ _tag: 'BadRequest', message: 'Only worktree chats can be closed' })
+  })
+
+  it('not merged → 400, nothing removed, chat untouched', async () => {
+    const r = await setup()
+    r.fake.on('merge-base', { ok: false })
+    expect(await fail(r.chats.closeWorktree(r.wtChat.id))).toMatchObject({ _tag: 'BadRequest', message: 'Branch feat/x is not merged' })
+    expect(r.mutating()).toEqual([])
+    expect((await go(r.chats.get(r.wtChat.id))).cwd).toBe(r.wt)
+  })
+
+  it('happy path: remove then branch -d, forks into the repo, trashes the old chat, copies the icon', async () => {
+    const r = await setup()
+    r.raw.prepare('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?)').run(r.wtChat.id, 'rocket')
+    const out = await go(r.chats.closeWorktree(r.wtChat.id))
+    expect(out.branchKept).toBeUndefined()
+    expect(r.mutating()).toEqual([`worktree remove ${r.wt}`, 'branch -d -- feat/x'])
+    expect(r.fake.keys().some((k) => /--force|-D/.test(k))).toBe(false)
+    const list = await go(r.chats.list())
+    expect(list.find((c) => c.id === out.id)).toMatchObject({ cwd: r.repo, icon: 'rocket' })
+    expect(list.find((c) => c.id === r.wtChat.id)).toBeUndefined()
+  })
+
+  it('worktree remove fails → 400 with git text, no branch call, chat intact', async () => {
+    const r = await setup()
+    r.fake.on('worktree remove', { ok: false, err: 'fatal: contains modified files' })
+    expect(await fail(r.chats.closeWorktree(r.wtChat.id))).toMatchObject({ _tag: 'BadRequest', message: 'fatal: contains modified files' })
+    expect(r.mutating().filter((k) => k.startsWith('branch'))).toEqual([])
+    expect((await go(r.chats.get(r.wtChat.id))).cwd).toBe(r.wt)
+  })
+
+  it('branch -d fails → success with branchKept', async () => {
+    const r = await setup()
+    r.fake.on('branch -d', { ok: false, err: 'error: not fully merged' })
+    const out = await go(r.chats.closeWorktree(r.wtChat.id))
+    expect(out.branchKept).toBe('error: not fully merged')
+    expect((await go(r.chats.get(out.id))).cwd).toBe(r.repo)
+  })
+
+  it('missing worktree → no git calls, fork still works', async () => {
+    const r = await setup()
+    rmSync(r.wt, { recursive: true })
+    const out = await go(r.chats.closeWorktree(r.wtChat.id))
+    expect(r.gitSince().filter((k) => !k.startsWith('rev-parse --show-toplevel'))).toEqual([])
+    expect((await go(r.chats.get(out.id))).cwd).toBe(r.repo)
+  })
+
+  it('running chat → 409, no git calls', async () => {
+    const r = await setup()
+    await go(r.chats.send(r.wtChat.id, body('hold')))
+    expect(await fail(r.chats.closeWorktree(r.wtChat.id))).toMatchObject({ _tag: 'Conflict' })
+    expect(r.mutating()).toEqual([])
+    r.close()
+  })
+
+  it('another pooled chat in the same worktree → 409', async () => {
+    const r = await setup()
+    r.chatFile('w2', BASIC, r.wt)
+    await go(r.chats.send('w2', body('hold')))
+    expect(await fail(r.chats.closeWorktree(r.wtChat.id))).toMatchObject({ _tag: 'Conflict' })
+    expect(r.mutating()).toEqual([])
+    r.close()
   })
 })
 

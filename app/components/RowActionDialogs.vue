@@ -36,6 +36,9 @@ const submit = async () => {
 const chatOpen = computed({ get: () => !!chatPending.value, set: (v) => { if (!v) chatPending.value = undefined } })
 const moveOpen = computed({ get: () => !!ra.moveChat.value, set: (v) => { if (!v) ra.moveChat.value = undefined } })
 const repoName = computed(() => ra.moveChat.value?.chat.repo?.split('/').filter(Boolean).pop() ?? 'the repo')
+const closeWtOpen = computed({ get: () => !!ra.closeWtChat.value, set: (v) => { if (!v) ra.closeWtChat.value = undefined } })
+const closeWtRepo = computed(() => ra.closeWtChat.value?.chat.repo ?? 'the repo')
+const closeWtMissing = computed(() => !!ra.closeWtChat.value?.chat.missing)
 const editOpen = computed({ get: () => !!ra.editChat.value, set: (v) => { if (!v) ra.editChat.value = undefined } })
 const moveToOpen = computed({ get: () => !!ra.moveToChat.value, set: (v) => { if (!v) ra.moveToChat.value = undefined } })
 const { projects } = useProjects()
@@ -94,6 +97,28 @@ const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? []
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancel" color="neutral" variant="soft" :disabled="ra.moveBusy.value" @click="moveOpen = false" />
         <UButton type="submit" form="move-form" label="Move" :loading="ra.moveBusy.value" :disabled="!ra.moveBranch.value.trim()" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="closeWtOpen" :title="closeWtMissing ? 'Move back to repo' : 'Close worktree'" :dismissible="!ra.closeWtBusy.value" :close="!ra.closeWtBusy.value">
+    <template #body>
+      <div class="flex flex-col gap-2">
+        <p class="text-sm text-muted">
+          <template v-if="!closeWtMissing">
+            Removes worktree <b>{{ ra.closeWtChat.value?.chat.cwd }}</b> (ignored files in it, like node_modules and .env, are deleted), deletes branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b>, and moves this chat back to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.
+          </template>
+          <template v-else>
+            The worktree folder is gone. Moves this chat back to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.
+          </template>
+        </p>
+        <p v-if="ra.closeWtError.value" role="alert" class="text-sm text-error">{{ ra.closeWtError.value }}</p>
+      </div>
+    </template>
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancel" color="neutral" variant="soft" :disabled="ra.closeWtBusy.value" @click="closeWtOpen = false" />
+        <UButton :label="closeWtMissing ? 'Move back' : 'Close worktree'" :color="closeWtMissing ? 'primary' : 'error'" :loading="ra.closeWtBusy.value" @click="ra.confirmCloseWorktree" />
       </div>
     </template>
   </UModal>

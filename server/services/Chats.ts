@@ -14,7 +14,7 @@ import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
 import { Projects } from './Projects'
 import { isLucide } from '../utils/icons'
-import { addWorktree, canon, checkBranch, type Exec, GitExec, isWorktreeOf } from '../utils/git'
+import { addWorktree, canon, checkBranch, deleteBranch, type Exec, GitExec, isMerged, isWorktreeOf, listWorktrees, removeWorktree } from '../utils/git'
 import { Sessions } from './Sessions'
 
 
@@ -537,6 +537,30 @@ export const makeChats = (d: MakeChatsDeps) => {
       return yield* forkMove(id, loc, () => (kind === 'folder' ? mkFolder(cwd) : Effect.void).pipe(Effect.as(cwd)))
     })
 
+  /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. */
+  const closeWorktree = (id: string) =>
+    Effect.gen(function*() {
+      const loc = yield* locate(id)
+      const h = yield* projects.byCwd(loc.cwd).pipe(Effect.orElseSucceed(() => undefined))
+      if (!h?.repo || !h.branch || h.repo === loc.cwd) return yield* new BadRequest({ message: 'Only worktree chats can be closed' })
+      const { repo, branch } = h
+      const path = loc.cwd
+      let branchKept: string | undefined
+      const r = yield* forkMove(id, loc, () => Effect.gen(function*() {
+        if (!existsSync(path)) return repo
+        for (const s of yield* sessions.list(path).pipe(Effect.orElseSucceed(() => []))) {
+          if (s.file !== loc.file && pi.has(s.file)) return yield* new Conflict({ message: 'Another chat in this worktree is in use' })
+        }
+        const main = (yield* withGit(listWorktrees(repo))).main
+        if (!(yield* withGit(isMerged(path, branch, main)))) return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
+        yield* withGit(removeWorktree(repo, path))
+        const del = yield* withGit(deleteBranch(repo, branch))
+        if (!del.ok) branchKept = del.err || `git branch -d ${branch} failed`
+        return repo
+      }), () => '(the worktree is gone; use Move back to repo to retry)')
+      return branchKept ? { ...r, branchKept } : r
+    })
+
   const models = () =>
     piEffect(() => pi.models()).pipe(Effect.map((m): ModelsResponse => ({ models: m, defaults: pi.defaults() })))
 
@@ -616,7 +640,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         }))
     })
 
-  return { list, limits, get, entries, create, send, abort, patch, seen, answerUi, remove, moveToWorktree, moveTo, edit, suggest, close, models, watch }
+  return { list, limits, get, entries, create, send, abort, patch, seen, answerUi, remove, moveToWorktree, closeWorktree, moveTo, edit, suggest, close, models, watch }
 }
 
 export class Chats extends Context.Service<Chats, ReturnType<typeof makeChats>>()('piano/services/Chats') {

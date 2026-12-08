@@ -37,6 +37,8 @@ export const useChats = () => {
   }
   const moveToWorktree = async (id: string, branch: string) =>
     (await $fetch<{ id: string }>(`/api/chats/${id}/worktree`, { method: 'POST', body: { branch } })).id
+  const closeWorktree = (id: string) =>
+    $fetch<{ id: string, branchKept?: string }>(`/api/chats/${id}/worktree`, { method: 'DELETE' })
   const editChat = async (id: string, body: { name?: string, icon?: string | null }) => {
     await $fetch(`/api/chats/${id}`, { method: 'PATCH', body })
   }
@@ -55,7 +57,7 @@ export const useChats = () => {
     chats.value = chats.value.map(c => c.id === id && c.status === 'done' ? { ...c, status: 'idle' } : c)
     await $fetch(`/api/chats/${id}/seen`, { method: 'POST' }).catch(() => {})
   }
-  return { chats, loaded, refresh, create, remove, moveToWorktree, editChat, moveTo, closeChat, suggestTitle, markSeen }
+  return { chats, loaded, refresh, create, remove, moveToWorktree, closeWorktree, editChat, moveTo, closeChat, suggestTitle, markSeen }
 }
 
 /** Runs `fn` now and every `ms` while the tab is visible (or always, with `whileHidden`). Call from setup; stops on unmount. */

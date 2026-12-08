@@ -8,6 +8,10 @@ export const useChatMenu = () => {
   const moveError = useState('ra-move-error', () => '')
   const moveToken = useState('ra-move-token', () => 0) // bumps on each open
 
+  const closeWtChat = useState<{ chat: ChatSummary, onDone?: () => unknown } | undefined>('ra-closewt-chat')
+  const closeWtError = useState('ra-closewt-error', () => '')
+  const closeWtToken = useState('ra-closewt-token', () => 0)
+
   const editChat = useState<{ chat: ChatSummary, onDone?: () => unknown } | undefined>('ra-edit-chat')
   const editName = useState('ra-edit-name', () => '')
   const editIcon = useState<string | null>('ra-edit-icon', () => null)
@@ -40,13 +44,21 @@ export const useChatMenu = () => {
     moveError.value = ''
     moveToken.value++
   }
-  const { projects } = useProjects()
+  const askCloseWorktree = (chat: ChatSummary, onDone?: () => unknown) => {
+    closeWtChat.value = { chat, onDone }
+    closeWtError.value = ''
+    closeWtToken.value++
+  }
+  const { projects, gitStats } = useProjects()
   const chatItems = (c: ChatSummary, onDone?: () => unknown) => [[
     { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
     { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
     ...(c.repo && !c.branch && projects.value.some(p => p.repos.some(r => r.path === c.repo)) ? [{ label: 'Move to worktree…', icon: 'i-lucide-git-fork', onSelect: () => askMoveChat(c, onDone) }] : []),
+    ...(c.branch ? [c.missing
+      ? { label: 'Move back to repo…', icon: 'i-lucide-undo-2', onSelect: () => askCloseWorktree(c, onDone) }
+      : { label: 'Close worktree…', icon: 'i-lucide-git-branch-minus', disabled: !(gitStats.value[c.cwd]?.merged && gitStats.value[c.cwd]?.files === 0), onSelect: () => askCloseWorktree(c, onDone) }] : []),
     { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteChat(c, onDone) },
   ]]
 
-  return { editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems }
+  return { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems }
 }

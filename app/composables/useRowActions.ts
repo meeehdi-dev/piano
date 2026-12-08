@@ -5,11 +5,11 @@ import type { Project } from '#shared/types/project'
 export const useRowActions = () => {
   const toast = useToast()
   const route = useRoute()
-  const { remove: removeChat, moveToWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
+  const { remove: removeChat, moveToWorktree, closeWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
   const { guard } = useTrust()
-  const { refresh: refreshProjects } = useProjects()
+  const { refresh: refreshProjects, refreshGit } = useProjects()
 
-  const { editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
+  const { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
   const chatDeleting = useState('ra-chat-deleting', () => false)
   const projectPending = useState<Project | undefined>('ra-project-delete')
   const projectDeleting = useState('ra-project-deleting', () => false)
@@ -24,6 +24,7 @@ export const useRowActions = () => {
   const editSaving = useState('ra-edit-saving', () => false)
   const editSuggesting = useState('ra-edit-suggesting', () => false)
   const moveToBusy = useState('ra-moveto-busy', () => false)
+  const closeWtBusy = useState('ra-closewt-busy', () => false)
 
   const fail = (e: unknown, fallback: string) => {
     const m = apiError(e, fallback)
@@ -126,6 +127,28 @@ export const useRowActions = () => {
     } finally { moveToBusy.value = false }
   }
 
+  const confirmCloseWorktree = async () => {
+    const pending = closeWtChat.value
+    if (!pending || closeWtBusy.value) return
+    closeWtBusy.value = true
+    closeWtError.value = ''
+    const token = closeWtToken.value
+    try {
+      const r = await guard(() => closeWorktree(pending.chat.id))
+      if (closeWtToken.value === token) closeWtChat.value = undefined
+      if (r) {
+        moveDraft(`chat:${pending.chat.id}`, `chat:${r.id}`)
+        if (route.path === `/chat/${pending.chat.id}`) await navigateTo(`/chat/${r.id}`)
+        if (r.branchKept) toast.add({ title: `Branch ${pending.chat.branch} was kept: ${r.branchKept}`, color: 'warning' })
+      }
+      await Promise.all([refreshChats(), refreshGit()])
+      await pending.onDone?.()
+    } catch (e) {
+      const m = apiError(e, 'Could not close the worktree.')
+      if (m.code !== 'cancelled' && closeWtToken.value === token) closeWtError.value = m.message
+    } finally { closeWtBusy.value = false }
+  }
+
   const confirmDeleteProject = async () => {
     const p = projectPending.value
     if (!p || projectDeleting.value) return
@@ -159,6 +182,7 @@ export const useRowActions = () => {
   return {
     editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
     moveToChat, moveToTarget, moveToError, moveToBusy, chatsCwd, askMoveTo, confirmMoveTo,
+    closeWtChat, closeWtError, closeWtBusy, askCloseWorktree, confirmCloseWorktree,
     chatItems, projectItems, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm, openRepoPicker, addPickedRepo,
     confirmDeleteChat, deleteChat, confirmDeleteProject,
     chatPending, chatDeleting, projectPending, projectDeleting, formOpen, formToken, formProject, pickerProject, pickerOpen, pickerBusy,

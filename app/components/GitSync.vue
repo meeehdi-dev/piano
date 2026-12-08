@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { ChatSummary } from '#shared/types/chat'
 import type { GitStat } from '#shared/types/project'
 
-const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; iconOnly?: boolean }>()
+const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; iconOnly?: boolean; chat?: ChatSummary }>()
+const { askCloseWorktree } = useChatMenu()
 const { refreshGit } = useProjects()
 const toast = useToast()
 const open = ref(false)
@@ -11,6 +13,8 @@ const error = ref('')
 const behind = computed(() => props.stat?.behind ?? 0)
 const ahead = computed(() => props.stat?.ahead ?? 0)
 const merged = computed(() => !!props.stat?.merged)
+const closeBlock = computed(() => !merged.value ? `Not merged into ${props.chat?.repo?.split('/').filter(Boolean).pop() ?? 'main'}` : props.stat?.files ? 'Has uncommitted changes' : '')
+const askClose = () => { open.value = false; if (props.chat) askCloseWorktree(props.chat) }
 const plural = (n: number) => `${n} ${n === 1 ? 'commit' : 'commits'}`
 const label = computed(() => {
   const parts = [behind.value && `${behind.value} behind`, ahead.value && `${ahead.value} ahead`].filter(Boolean)
@@ -42,7 +46,7 @@ async function sync() {
 </script>
 
 <template>
-  <UPopover v-if="behind || ahead" v-model:open="open" :content="{ side: 'right', align: 'start' }" :dismissible="!busy">
+  <UPopover v-if="behind || ahead || chat" v-model:open="open" :content="{ side: 'right', align: 'start' }" :dismissible="!busy">
     <button type="button" :title="label" :aria-label="label" :class="pill" class="cursor-pointer" @click.stop.prevent>
       <span aria-hidden="true" class="inline-flex max-w-full items-center gap-1">
         <UIcon v-if="branch" name="i-lucide-git-branch" class="size-3 shrink-0" :class="merged && 'text-primary'" /><span v-if="branch && !iconOnly" class="max-w-24 truncate">{{ branch }}</span>
@@ -51,12 +55,18 @@ async function sync() {
       </span>
     </button>
     <template #content>
-      <div class="flex max-w-xs flex-col gap-2 p-3 text-sm" @click.stop>
-        <p>{{ summary }}</p>
-        <p v-if="error" role="alert" class="text-error">{{ error }}</p>
-        <div class="flex justify-end gap-2">
-          <UButton color="neutral" variant="soft" size="sm" :disabled="busy" @click="open = false">Cancel</UButton>
-          <UButton color="primary" size="sm" :loading="busy" @click="sync">Sync</UButton>
+      <div class="flex max-w-xs flex-col gap-3 p-3 text-sm" @click.stop>
+        <div v-if="behind || ahead" class="flex flex-col gap-2">
+          <p>{{ summary }}</p>
+          <p v-if="error" role="alert" class="text-error">{{ error }}</p>
+          <div class="flex justify-end gap-2">
+            <UButton color="neutral" variant="soft" size="sm" :disabled="busy" @click="open = false">Cancel</UButton>
+            <UButton color="primary" size="sm" :loading="busy" @click="sync">Sync</UButton>
+          </div>
+        </div>
+        <div v-if="chat" class="flex flex-col gap-2">
+          <p v-if="closeBlock" class="text-muted">{{ closeBlock }}</p>
+          <UButton color="neutral" variant="soft" size="sm" icon="i-lucide-git-branch-minus" :disabled="!!closeBlock || busy" @click="askClose">Close worktree…</UButton>
         </div>
       </div>
     </template>

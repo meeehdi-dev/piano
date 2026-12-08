@@ -123,7 +123,8 @@ const send = async () => {
 // Like pi's Esc: queued texts come back into the composer.
 const stop = async () => {
   try {
-    const r = await $fetch<{ cleared: string[] }>(`/api/chats/${id.value}/abort`, { method: 'POST' })
+    const r = await $fetch<{ cleared: string[]; killed?: true }>(`/api/chats/${id.value}/abort`, { method: 'POST' })
+    if (r.killed) toast.add({ title: "pi didn't respond to Stop; piano ended its process.", color: 'warning' })
     const texts = r.cleared.filter(Boolean)
     pending.value = pending.value.filter(p => !p.queued)
     if (texts.length) input.value = [...texts, input.value].filter(Boolean).join('\n\n')

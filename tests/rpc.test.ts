@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -171,6 +171,43 @@ describe('Pi pool', () => {
     await pi.closeAll()
   })
 
+  it('wedged pi: abort times out → killed, process gone, chat idle', async () => {
+    const { pi, cwd } = rig({ abortMs: 200 })
+    const file = '/tmp/w/s.jsonl'
+    await pi.send(file, cwd, 'wedge')
+    await until(() => pi.live(file).status === 'running')
+    const r = await pi.abort(file)
+    expect(r.killed).toBe(true)
+    expect(pi.has(file)).toBe(false)
+    expect(pi.live(file).status).toBe('idle')
+  })
+
+  it('cwd deleted under a running pi: abort kills at once', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/w/gone.jsonl'
+    await pi.send(file, cwd, 'wedge')
+    await until(() => pi.live(file).status === 'running')
+    rmSync(cwd, { recursive: true })
+    const t = Date.now()
+    expect((await pi.abort(file)).killed).toBe(true)
+    expect(Date.now() - t).toBeLessThan(5000)
+    expect(pi.has(file)).toBe(false)
+    expect(pi.live(file).status).toBe('idle')
+  })
+
+  it('sweep kills a pi whose cwd was deleted, leaves the others', async () => {
+    const { pi, cwd, dir } = rig({ sweepMs: 50 })
+    const other = join(dir, 'other'); mkdirSync(other)
+    await pi.send('/tmp/w/a.jsonl', cwd, 'wedge')
+    await pi.send('/tmp/w/b.jsonl', other, 'hold')
+    await until(() => pi.live('/tmp/w/a.jsonl').status === 'running')
+    rmSync(cwd, { recursive: true })
+    await until(() => !pi.has('/tmp/w/a.jsonl'), 8000)
+    expect(pi.live('/tmp/w/a.jsonl').status).toBe('idle')
+    expect(pi.has('/tmp/w/b.jsonl')).toBe(true)
+    await pi.closeAll()
+  })
+
   it('a second quick send is steered while the first prompt is still awaiting its response', async () => {
     const { pi, cwd, log } = rig()
     const file = '/tmp/q/s.jsonl'
@@ -316,6 +353,21 @@ describe('pi host', () => {
     expect((await (await ensureHost(hostOpts)).hello()).children).toEqual([])
   })
 
+  it('re-attached host child with a deleted cwd is swept', async () => {
+    const a = rig({ host: hostOpts })
+    expect(await a.pi.ready).toBe(true)
+    const file = '/tmp/hh/dead.jsonl'
+    await a.pi.send(file, a.cwd, 'wedge')
+    await until(() => a.pi.live(file).status === 'running')
+    a.pi.detachAll()
+    rmSync(a.cwd, { recursive: true })
+    const b = rig({ host: hostOpts })
+    expect(await b.pi.ready).toBe(true)
+    await until(() => !b.pi.has(file), 8000)
+    await sleep(100)
+    expect((await (await ensureHost(hostOpts)).hello()).children.filter((c: any) => c.meta?.key === file)).toEqual([])
+  })
+
   it('restarts a host that exited, transparently', async () => {
     const r = rig({ host: hostOpts })
     expect(await r.pi.ready).toBe(true)
@@ -327,5 +379,29 @@ describe('pi host', () => {
     expect(r.pi.has(file)).toBe(true)
     expect(r.pi.hostActive()).toBe(true)
     expect((await (await ensureHost(hostOpts)).hello()).children).toHaveLength(1) // it lives in the new host
+  })
+
+  it('adopts the running chats of an outdated host before retiring it', async () => {
+    const dir = realpathSync(mkdtempSync(join('/tmp', 'ph-')))
+    const src = readFileSync(join(__dirname, '../pi-host/host.mjs'), 'utf8')
+    writeFileSync(join(dir, 'old.mjs'), src)
+    writeFileSync(join(dir, 'new.mjs'), `${src}\n// changed\n`)
+    const opts = { socket: join(dir, 'h.sock'), piBin: FAKE, log: join(dir, 'h.log') }
+    try {
+      const a = rig({ host: { ...opts, script: join(dir, 'old.mjs') } })
+      expect(await a.pi.ready).toBe(true)
+      const file = '/tmp/hh/stale.jsonl'
+      await a.pi.send(file, a.cwd, 'hold')
+      await until(() => a.pi.live(file).text !== '')
+      a.pi.detachAll()
+
+      const b = rig({ host: { ...opts, script: join(dir, 'new.mjs') } })
+      expect(await b.pi.ready).toBe(false) // outdated: new chats spawn directly
+      expect(b.pi.has(file)).toBe(true)
+      expect(b.pi.live(file).status).toBe('running')
+      await b.pi.abort(file)
+      await until(() => !b.pi.has(file)) // idle close; the retired host then exits
+      await until(() => readFileSync(opts.log, 'utf8').includes(' exit\n'), 5000)
+    } finally { spawnSync('pkill', ['-f', opts.socket]) }
   })
 })
