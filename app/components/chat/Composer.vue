@@ -78,6 +78,16 @@ function onPick(e: Event) {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  // Ctrl+C clears the input like pi's editor (Cmd+C still copies on the Mac).
+  if (e.key === 'c' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    e.preventDefault()
+    const ta = taEl()
+    if (!ta?.value) return
+    ta.select()
+    // execCommand keeps the clear on the native undo stack (Cmd+Z); fall back if unsupported.
+    if (!document.execCommand('delete')) text.value = ''
+    return
+  }
   const el = taEl()
   if (el && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.isComposing && e.keyCode !== 229 && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && el.selectionStart === el.selectionEnd) {
     const dir = e.key === 'ArrowUp' ? -1 : 1

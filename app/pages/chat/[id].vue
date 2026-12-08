@@ -131,6 +131,12 @@ const stop = async () => {
   } catch (e) { toast.add({ title: apiError(e, 'Could not stop the run.').message, color: 'error' }) }
 }
 watch(id, () => { pending.value = [] })
+// Esc stops the run like pi, unless it's closing an open modal/popover or cancelling IME composition.
+const onEsc = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !document.querySelector('[data-dismissable-layer]')) void stop()
+}
+onMounted(() => window.addEventListener('keydown', onEsc))
+onBeforeUnmount(() => window.removeEventListener('keydown', onEsc))
 
 // --- extension dialog
 const answering = reactive(new Set<string>())
