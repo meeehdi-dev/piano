@@ -1,57 +1,103 @@
 import { describe, expect, it } from 'vitest'
-import { parseMarkdown, rehypeStreamFade, remarkPlain } from '../app/composables/useMarkdown'
+import { createLiveParser, parseLiveMarkdown, parseMarkdown } from '../app/composables/useMarkdown'
 
-const text = (value: string, offset: number) => ({ type: 'text', value, position: { start: { offset } } })
-
-describe('rehypeStreamFade', () => {
-  const run = (shown: number | undefined, fade: number) => {
-    const tree: any = { type: 'root', children: [{ type: 'element', tagName: 'p', children: [text('old ', 0), text('half new', 4), text('new', 12)] }] }
-    rehypeStreamFade()(tree, { data: { shown, fade } })
-    return tree.children[0].children
+const find = (n: any, pred: (n: any[]) => boolean, out: any[][] = []): any[][] => {
+  if (Array.isArray(n)) {
+    if (pred(n)) out.push(n)
+    n.slice(2).forEach(c => find(c, pred, out))
   }
-  it('wraps only text past shown and splits a partly-new node', () => {
-    const c = run(8, 0)
-    expect(c[0]).toMatchObject({ type: 'text', value: 'old ' })
-    expect(c[1]).toMatchObject({ type: 'text', value: 'half' })
-    expect(c[2]).toMatchObject({ tagName: 'span', properties: { className: ['sf-0'] }, children: [{ value: ' new' }] })
-    expect(c[3]).toMatchObject({ tagName: 'span', children: [{ value: 'new' }] })
-  })
-  it('alternates the class and is a no-op without shown', () => {
-    expect(run(8, 1)[2].properties.className).toEqual(['sf-1'])
-    expect(run(undefined, 0).every((n: any) => n.type === 'text')).toBe(true)
-  })
-})
-
-describe('remarkPlain', () => {
-  it('turns html into text and images into links', () => {
-    const tree: any = {
-      type: 'root',
-      children: [
-        { type: 'html', value: '<script>alert(1)</script>' },
-        { type: 'paragraph', children: [{ type: 'html', value: '<img onerror=x>' }, { type: 'image', url: 'http://a/b.png', alt: 'pic' }] },
-      ],
-    }
-    remarkPlain()(tree)
-    expect(tree.children[0]).toMatchObject({ type: 'paragraph', children: [{ type: 'text', value: '<script>alert(1)</script>' }] })
-    expect(tree.children[1].children[0]).toMatchObject({ type: 'text', value: '<img onerror=x>' })
-    expect(tree.children[1].children[1]).toMatchObject({ type: 'link', url: 'http://a/b.png', children: [{ value: 'pic' }] })
-  })
-})
+  return out
+}
+const all = (doc: { nodes: any[] }, pred: (n: any[]) => boolean) => doc.nodes.flatMap(n => find(n, pred))
+const tags = (doc: { nodes: any[] }, ...t: string[]) => all(doc, n => t.includes(n[0]))
+const ids = (doc: { nodes: any[] }) => [...JSON.stringify(doc.nodes).matchAll(/"(?:id|href)":"#?([^"]*fn[^"]*)"/g)].map(m => m[1]!)
 
 describe('parseMarkdown', () => {
-  it('serves finished text from the cache and never emits raw html elements', async () => {
-    const body = 'hi <script>x</script>\n\n<img src=x onerror=y>\n\n![a](http://x/y.png)'
-    const a = await parseMarkdown(body)
-    expect(await parseMarkdown(body)).toBe(a)
-    expect(JSON.stringify(a)).not.toMatch(/"(script|img)"/)
+  it('serves finished text from the cache', async () => {
+    const a = await parseMarkdown('cached **text**')
+    expect(await parseMarkdown('cached **text**')).toBe(a)
   })
-  it('opens every link in a new tab', async () => {
-    const s = JSON.stringify(await parseMarkdown('see [a](https://a.dev) and https://b.dev'))
-    expect(s.match(/"target":"_blank"/g)?.length).toBe(2)
-    expect(s).toMatch(/"rel":"noopener noreferrer"/)
+
+  it('keeps raw html as literal text', async () => {
+    const doc = await parseMarkdown('<script>x</script>\n\n<img src=x onerror=y>\n\na <b>a</b> b\n\n<div>\nblock\n</div>\n\n<iframe src=x></iframe>')
+    expect(tags(doc, 'script', 'img', 'b', 'div', 'iframe')).toEqual([])
+    const s = JSON.stringify(doc.nodes)
+    expect(s).toContain('<script>x</script>')
+    expect(s).toContain('<img src=x onerror=y>')
+    expect(s).toContain('<b>')
+    expect(s).toContain('<div>')
   })
-  it('turns reference-style images into links too', async () => {
-    const tree = await parseMarkdown('![x][r]\n\n[r]: https://evil/t.png')
-    expect(JSON.stringify(tree)).not.toMatch(/"img"/)
+
+  it('never yields a javascript: href', async () => {
+    const doc = await parseMarkdown('[x](javascript:alert(1))')
+    expect(all(doc, n => String(n[1]?.href).toLowerCase().startsWith('javascript:'))).toEqual([])
+  })
+
+  it('turns inline and reference images into new-tab links', async () => {
+    const doc = await parseMarkdown('![a](http://x/y.png)\n\n![x][r]\n\n[r]: https://evil/t.png')
+    expect(tags(doc, 'img')).toEqual([])
+    const links = tags(doc, 'a')
+    expect(links.map(l => l[1].href)).toEqual(['http://x/y.png', 'https://evil/t.png'])
+    expect(links.every(l => l[1].target === '_blank')).toBe(true)
+  })
+
+  it('opens external and bare links in a new tab, footnote links stay in page', async () => {
+    const doc = await parseMarkdown('see [a](https://a.dev) and https://b.dev and c[^1]\n\n[^1]: note')
+    const links = tags(doc, 'a')
+    const ext = links.filter(l => /^https:/.test(l[1].href))
+    expect(ext).toHaveLength(2)
+    for (const l of ext) expect(l[1]).toMatchObject({ target: '_blank', rel: 'nofollow noopener noreferrer' })
+    const fn = links.filter(l => l[1].href?.startsWith('#'))
+    expect(fn.length).toBeGreaterThan(0)
+    expect(fn.every(l => l[1].target === undefined)).toBe(true)
+  })
+
+  it('renders footnotes with a prefixed id scheme and no hr', async () => {
+    const doc = await parseMarkdown('Hi[^x]\n\n[^x]: the note')
+    const ref = tags(doc, 'sup')[0]!
+    expect(ref[1].class).toBe('footnote-ref')
+    expect(find(ref, n => n[0] === 'a')[0]![1].href).toMatch(/^#m[0-9a-z]+-fn-x$/)
+    const section = tags(doc, 'section')[0]!
+    expect(section[1].class).toBe('footnotes')
+    const li = find(section, n => n[0] === 'li')[0]!
+    expect(li[1].id).toMatch(/^m[0-9a-z]+-fn-x$/)
+    const back = find(li, n => n[1]?.class === 'footnote-backref')[0]!
+    expect(back[1].href).toBe(`#${find(ref, n => n[0] === 'a')[0]![1].id}`)
+    expect(tags(doc, 'hr')).toEqual([])
+    expect(find(section, n => n[1]?.class === 'footnotes-list')[0]![0]).toBe('ol')
+  })
+
+  it('footnote prefix is stable for the same text and differs otherwise', async () => {
+    const md = 'a[^1]\n\n[^1]: one'
+    const a = await parseMarkdown(md)
+    const live = await parseLiveMarkdown(createLiveParser(), md)
+    expect(ids(live)).toEqual(ids(a))
+    expect(ids(await parseMarkdown('a[^1]\n\n[^1]: two'))).not.toEqual(ids(a))
+  })
+
+  it('auto-closes incomplete syntax while streaming and prefixes ids once', async () => {
+    const live = createLiveParser()
+    expect(tags(await parseLiveMarkdown(live, '**bold'), 'strong')).toHaveLength(1)
+    expect(tags(await parseLiveMarkdown(createLiveParser(), '```ts\nconst a = 1'), 'pre')).toHaveLength(1)
+    const p = createLiveParser()
+    let doc
+    for (const t of ['a[^1]\n\n[^1]: o', 'a[^1]\n\n[^1]: on', 'a[^1]\n\n[^1]: one\n\nmore text']) doc = await parseLiveMarkdown(p, t)
+    for (const id of ids(doc!)) expect(id).toMatch(/^m[0-9a-z]+-fn(ref)?-1$/)
+  })
+
+  it('leaves brackets and colons alone', async () => {
+    const s = JSON.stringify((await parseMarkdown('array[0] [note] :foo\n\n::box\nhi\n::')).nodes)
+    expect(s).toContain('array[0] [note] :foo')
+    expect(s).not.toContain('"box"')
+  })
+
+  it('supports GFM', async () => {
+    const doc = await parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n\n~~gone~~\n\n- [x] done\n- [ ] todo\n\n```ts\nlet a\n```')
+    expect(tags(doc, 'table')).toHaveLength(1)
+    expect(tags(doc, 'del')).toHaveLength(1)
+    expect(tags(doc, 'input')).toHaveLength(2)
+    const pre = tags(doc, 'pre')[0]!
+    expect(pre[1].language).toBe('ts')
+    expect(pre[2][0]).toBe('code')
   })
 })

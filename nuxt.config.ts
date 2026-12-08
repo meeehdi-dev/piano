@@ -1,8 +1,6 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
-  modules: ['@nuxt/ui', '@nuxtjs/mdc'],
-  // No /api/_mdc/highlight route and no shiki bundle: highlighting is out of scope.
-  mdc: { highlight: false },
+  modules: ['@nuxt/ui', '@comark/vue'],
   css: ['~/assets/css/main.css'],
   devtools: { enabled: false },
   // SPA: SSR's internal fetches have no socket, so the loopback check in access.ts would 403 direct page loads.
