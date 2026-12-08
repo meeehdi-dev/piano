@@ -149,6 +149,7 @@ export const useRowActions = () => {
   }
 
   const projectItems = (p: Project) => [[
+    { label: 'Settings', icon: 'i-lucide-settings', to: `/project/${p.id}` },
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
     { label: 'Add repo…', icon: 'i-lucide-folder-plus', onSelect: () => openRepoPicker(p) },
     { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },

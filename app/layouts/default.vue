@@ -35,6 +35,7 @@ const repoPaths = computed(() => new Set(projects.value.flatMap(p => p.repos.map
 const projectIds = computed(() => new Set(projects.value.map(p => p.id)))
 const route = useRoute()
 const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
+const newIn = (k: 'cwd' | 'project', v: string) => route.path === '/' && route.query[k] === v
 // Server order (updatedAt desc) is kept in every list.
 const bucket = computed(() => chats.value.filter(c => c.project ? !projectIds.value.has(c.project) : !c.repo || !repoPaths.value.has(c.repo)))
 const projectChats = (id: string) => chats.value.filter(c => c.project === id)
@@ -145,17 +146,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   <UContextMenu :items="projectItems(p)">
                     <div class="group relative">
                       <NuxtLink
-                        :to="`/project/${p.id}`"
-                        class="flex items-center gap-2 rounded-md py-1.5 pe-16 ps-2 text-sm text-toned hover:bg-elevated"
-                        active-class="bg-primary/10 font-medium text-highlighted"
+                        :to="`/?project=${p.id}`"
+                        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
+                        :class="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
+                        :aria-current="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
-                        <UTooltip :text="`New chat in ${p.name}`">
-                          <UButton
-                            :to="`/?project=${p.id}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${p.name}`"
-                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
-                          />
-                        </UTooltip>
                         <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
                           <UButton
                             icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${p.name}`"
@@ -168,18 +164,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   <ul class="ml-7">
                     <ChatGroup :chats="projectChats(p.id)" :label="p.name" :level-class="tree1" />
                     <li v-for="r in p.repos" :key="r.path" :class="tree1">
-                      <div class="group relative">
-                        <NuxtLink
-                          :to="`/?cwd=${encodeURIComponent(r.path)}`"
-                          class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-muted hover:bg-elevated"
+                      <NuxtLink
+                        :to="`/?cwd=${encodeURIComponent(r.path)}`"
+                        class="flex items-center gap-2 rounded-md py-1.5 pe-2 ps-2 text-sm hover:bg-elevated"
+                        :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
+                        :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
                         ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ r.name }}</span><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
-                        <UTooltip :text="`New chat in ${r.name}`">
-                          <UButton
-                            :to="`/?cwd=${encodeURIComponent(r.path)}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${r.name}`"
-                            class="absolute end-1 top-1/2 -translate-y-1/2 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100"
-                          />
-                        </UTooltip>
-                      </div>
                       <ul class="ml-7">
                         <ChatGroup :chats="repoChats(r.path)" :label="r.name" :level-class="tree2" />
                       </ul>
@@ -212,7 +202,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             <li v-for="p in projects" :key="p.id">
               <UContextMenu :items="projectItems(p)">
                 <UTooltip :text="p.name" :content="{ side: 'right' }">
-                  <NuxtLink :to="`/project/${p.id}`" :class="railLink" active-class="bg-primary/10 text-highlighted">
+                  <NuxtLink :to="`/?project=${p.id}`" :class="[railLink, (newIn('project', p.id) || route.path === `/project/${p.id}`) && 'bg-primary/10 text-highlighted']" :aria-current="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'page' : undefined">
                     <UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ p.name }}</span>
                   </NuxtLink>
                 </UTooltip>
