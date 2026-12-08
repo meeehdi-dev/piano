@@ -222,7 +222,7 @@ describe('Chats: auto title', () => {
 })
 
 describe('Chats: delete', () => {
-  it('delete moves the file to the trash and forgets seen; not when piano holds it', async () => {
+  it('delete moves the file to the trash and forgets seen; not while running, releases an idle process', async () => {
     const r = rig()
     const file = r.chatFile(ID, BASIC)
     await Effect.runPromise(r.chats.seen(ID))
@@ -230,9 +230,10 @@ describe('Chats: delete', () => {
     await Effect.runPromise(r.chats.send(ID, body('hold')))
     expect((await fail(r.chats.remove(ID)))._tag).toBe('Conflict')
     expect(existsSync(file)).toBe(true)
+    await until(() => r.pi.live(file).text !== '') // the turn reached the hold, so abort ends it
     await r.chats.abort(ID).pipe(Effect.runPromise)
-    await r.pi.release(file)
-    await until(() => !r.pi.has(file))
+    await until(() => r.pi.live(file).status !== 'running')
+    expect(r.pi.has(file)).toBe(true)
     await Effect.runPromise(r.chats.remove(ID))
     expect(existsSync(file)).toBe(false)
     expect(existsSync(join(r.trash, file.split('/').pop()!))).toBe(true)

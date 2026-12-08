@@ -440,12 +440,16 @@ export const makeChats = (d: MakeChatsDeps) => {
       return { ok: true as const }
     })
 
-  /** Trash (pi's own way of deleting from /resume), only inside the session's own dir, only when nobody holds it. */
+  /** Trash (pi's own way of deleting from /resume), only inside the session's own dir; an idle process is released first. */
   const remove = (id: string, opts?: { external?: boolean }) =>
     Effect.gen(function*() {
       if (opts?.external) yield* notMoving(id)
       const loc = yield* locate(id)
-      if (pi.has(loc.file)) return yield* new Conflict({ message: 'This chat is in use' })
+      if (pi.has(loc.file)) {
+        const live = pi.live(loc.file)
+        if (live.status === 'running' || live.dialog) return yield* new Conflict({ message: 'This chat is in use' })
+        yield* Effect.promise(() => pi.release(loc.file))
+      }
       if (!loc.file.endsWith('.jsonl') || dirname(loc.file) !== sessions.dirFor(loc.cwd) || !existsSync(loc.file)) {
         return yield* new NotFound({ message: 'Chat not found' })
       }
