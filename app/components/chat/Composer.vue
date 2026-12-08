@@ -19,7 +19,7 @@ function fit() {
   const cs = getComputedStyle(el)
   for (const k of MIRROR_PROPS) m.style[k] = cs[k]
   m.style.width = `${el.clientWidth}px`
-  m.textContent = `${el.value}\n\u200b`
+  m.textContent = `${el.value}\u200b` // ZWSP keeps an empty value or a trailing newline one line tall
   const { height, pin } = fitComposer({
     contentH: m.scrollHeight + (el.offsetHeight - el.clientHeight),
     maxH: window.innerHeight / 2,
@@ -52,7 +52,7 @@ onBeforeUnmount(() => {
       v-model="text"
       :autoresize="false"
       class="[--ui-bg-field:var(--ui-bg-base)]"
-      :ui="{ footer: 'w-full flex items-center justify-end gap-1', base: 'max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none' }"
+      :ui="{ footer: 'w-full flex items-center justify-end gap-1', base: 'py-0 resize-none max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none' }"
       placeholder="Message piano…"
       enterkeyhint="send"
       aria-label="Message"

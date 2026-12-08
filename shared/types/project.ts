@@ -16,3 +16,8 @@ export interface PianoStatus { pi: { version: string; found?: boolean }; chatsCw
 /** GET /api/fs/list */
 export interface DirEntry { name: string; path: string; isRepo: boolean }
 export interface DirListing { path: string; parent: string | null; isRepo: boolean; entries: DirEntry[]; truncated: boolean }
+
+/** GET /api/git-status: uncommitted change counts per cwd (display only). */
+export interface GitStat { files: number; added: number; removed: number; untracked: number }
+/** GET /api/git-status/files: one changed file vs HEAD (display only). */
+export interface GitFileStat { path: string; added: number; removed: number; binary?: boolean; untracked?: boolean }

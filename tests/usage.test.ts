@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contextLabel, formatTokens, remaining, remainingColor } from '../app/utils/usage'
+import { contextLabel, formatTokens, remaining, remainingColor, timeLeft } from '../app/utils/usage'
 
 describe('formatTokens', () => {
   it('matches pi', () => {
@@ -45,5 +45,18 @@ describe('remaining', () => {
   })
   it('colors', () => {
     expect([0, 9.9, 10, 29.9, 30, 100].map(remainingColor)).toEqual(['error', 'error', 'warning', 'warning', 'primary', 'primary'])
+  })
+})
+
+describe('timeLeft', () => {
+  it.each([
+    [3 * 86_400_000 + 4 * 3_600_000 + 59_000, '3d 4h'],
+    [2 * 3_600_000 + 14 * 60_000, '2h 14m'],
+    [12 * 60_000, '12m'],
+    [59_000, '<1m'],
+    [0, '<1m'],
+    [-5000, '<1m'],
+  ])('%i ms ahead -> %s', (d, out) => {
+    expect(timeLeft(1_000_000 + d, 1_000_000)).toBe(out)
   })
 })

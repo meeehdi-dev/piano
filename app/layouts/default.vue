@@ -3,10 +3,12 @@ import type { ChatStatus, ChatSummary } from '#shared/types/chat'
 import type { PianoStatus } from '#shared/types/project'
 
 const { chats } = useChats()
+const nuxtApp = useNuxtApp()
 useChatsPolling()
-const { projects, refresh: refreshProjects } = useProjects()
+const { projects, refresh: refreshProjects, gitStats, refreshGit } = useProjects()
 const { chatItems, projectItems, openProjectForm } = useRowActions()
 usePoll(refreshProjects, 15000)
+usePoll(refreshGit, 15000)
 
 const status = ref<PianoStatus>()
 const loadStatus = async () => { status.value = await $fetch<PianoStatus>('/api/status').catch(() => undefined) }
@@ -25,7 +27,7 @@ const windows = computed(() => {
   if (!l) return []
   const now = Date.now()
   return [{ label: '5h', w: l.fiveHour }, { label: '7d', w: l.sevenDay }]
-    .flatMap(({ label, w }) => w && w.resetsAt >= now ? [{ label, left: Math.round(remaining(w.pct)), resetsAt: w.resetsAt }] : [])
+    .flatMap(({ label, w }) => w && w.resetsAt >= now ? [{ label, left: Math.round(remaining(w.pct)), until: timeLeft(w.resetsAt, now), resetsAt: w.resetsAt }] : [])
 })
 const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`).join(''))
 const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
@@ -57,6 +59,19 @@ const railChats = computed(() => groups.value.flatMap(g => g.items))
 const tree1 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border-accented) after:border-(--ui-border-accented)'
 const tree2 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border) after:border-(--ui-border)'
 const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-elevated'
+// Nuxt UI saves the width while dragging; a drop that collapses restores the width from drag start
+// (synced to the sidebar's own cookie ref via Nuxt's BroadcastChannel).
+const sidebarCookie = useCookie<{ size: number, collapsed: boolean } | undefined>('dashboard-sidebar-main', { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
+const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
+  const size = sidebarCookie.value?.size
+  start(e)
+  const ends = e.type === 'mousedown' ? ['mouseup'] : ['touchend', 'touchcancel']
+  const end = () => {
+    ends.forEach(t => document.removeEventListener(t, end))
+    if (size && document.getElementById('dashboard-sidebar-main')?.dataset.collapsed === 'true') sidebarCookie.value = { size, collapsed: true }
+  }
+  ends.forEach(t => document.addEventListener(t, end))
+}
 
 </script>
 
@@ -74,10 +89,27 @@ const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-
       class="bg-(--ui-bg-base)"
       :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center', content: 'bg-(--ui-bg-base)' }"
     >
+      <template #resize-handle="{ onMouseDown, onTouchStart, onDoubleClick, ui }">
+        <UDashboardResizeHandle
+          aria-controls="dashboard-sidebar-main" data-slot="handle" :class="ui.handle()"
+          @mousedown="onResizeStart($event, onMouseDown)" @touchstart="onResizeStart($event, onTouchStart)" @dblclick="onDoubleClick"
+        />
+      </template>
       <template #header="{ collapsed }">
-        <NuxtLink to="/" class="flex w-full items-center justify-center gap-2 text-2xl font-bold text-primary" aria-label="piano">
-          <UIcon name="i-lucide-piano" class="size-6 shrink-0" aria-hidden="true" /><span v-if="!collapsed">piano</span>
-        </NuxtLink>
+        <!-- Same hook as UDashboardSidebarCollapse: keeps the stored width (slot `collapse(false)` resets it to default). -->
+        <button
+          v-if="collapsed" type="button" aria-label="Expand sidebar"
+          class="group grid size-9 place-items-center rounded-md text-primary hover:bg-elevated" @click="nuxtApp.hooks.callHook('dashboard:sidebar:collapse', false)"
+        >
+          <UIcon name="i-lucide-piano" class="size-6 group-hover:hidden group-focus-visible:hidden" aria-hidden="true" />
+          <UIcon name="i-lucide-panel-left-open" class="hidden size-5 text-toned group-hover:block group-focus-visible:block" aria-hidden="true" />
+        </button>
+        <div v-else class="relative flex w-full items-center justify-center">
+          <NuxtLink to="/" class="flex items-center justify-center gap-2 text-2xl font-bold text-primary" aria-label="piano">
+            <UIcon name="i-lucide-piano" class="size-6 shrink-0" aria-hidden="true" /><span>piano</span>
+          </NuxtLink>
+          <UDashboardSidebarCollapse color="neutral" variant="ghost" class="absolute end-0" />
+        </div>
       </template>
       <template #default="{ collapsed }">
         <template v-if="!collapsed">
@@ -140,7 +172,7 @@ const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-
                         <NuxtLink
                           :to="`/?cwd=${encodeURIComponent(r.path)}`"
                           class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm text-muted hover:bg-elevated"
-                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ r.name }}</span></NuxtLink>
+                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ r.name }}</span><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
                         <UTooltip :text="`New chat in ${r.name}`">
                           <UButton
                             :to="`/?cwd=${encodeURIComponent(r.path)}`" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${r.name}`"
@@ -190,38 +222,39 @@ const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-
         </nav>
       </template>
       <template #footer="{ collapsed }">
-        <div class="flex w-full items-center gap-2" :class="collapsed ? 'flex-col' : 'justify-start'">
-          <UTooltip :text="collapsed ? `Toggle theme · ${statusLabel}` : 'Toggle theme'" :content="{ side: collapsed ? 'right' : 'top' }">
-            <UColorModeButton color="neutral" variant="ghost" />
-          </UTooltip>
+        <div class="w-full items-center gap-2" :class="collapsed ? 'flex flex-col' : 'grid grid-cols-[auto_1fr_auto]'">
           <UTooltip :text="muted ? 'Unmute sound' : 'Mute sound'" :content="{ side: collapsed ? 'right' : 'top' }">
             <UButton
-              :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" color="neutral" variant="ghost"
+              :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" :color="muted ? 'error' : 'neutral'" variant="ghost"
               :aria-label="muted ? 'Unmute sound' : 'Mute sound'" :aria-pressed="muted" @click="muted = !muted"
             />
           </UTooltip>
-          <template v-if="windows.length">
-            <UTooltip v-if="collapsed" :content="{ side: 'right' }">
-              <UIcon name="i-lucide-gauge" class="size-4 text-muted" role="img" aria-label="Claude usage" />
-              <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
-            </UTooltip>
-            <UTooltip v-else>
-              <span class="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted">
-                <span v-for="w in windows" :key="w.label" class="flex w-16 flex-col gap-0.5">
-                  <span>{{ w.label }} {{ w.left }}%</span>
-                  <UProgress :model-value="w.left" size="xs" :color="remainingColor(w.left)" :aria-label="`${w.label} remaining`" :ui="{ base: 'bg-accented' }" />
+          <div v-if="windows.length || !collapsed" class="flex justify-center">
+            <template v-if="windows.length">
+              <UTooltip v-if="collapsed" :content="{ side: 'right' }">
+                <UIcon name="i-lucide-gauge" class="size-4 text-muted" role="img" aria-label="Claude usage" />
+                <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
+              </UTooltip>
+              <UTooltip v-else>
+                <span class="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted">
+                  <span v-for="w in windows" :key="w.label" class="flex w-20 flex-col gap-0.5 text-center" :aria-label="`${w.label}: ${w.left}% left, resets in ${w.until}`">
+                    <span aria-hidden="true">{{ w.until }} · {{ w.left }}%</span>
+                    <UProgress :model-value="w.left" size="xs" :color="remainingColor(w.left)" :aria-label="`${w.label} remaining`" :ui="{ base: 'bg-accented' }" />
+                  </span>
                 </span>
-              </span>
-              <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
+                <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
+              </UTooltip>
+            </template>
+          </div>
+          <div class="flex items-center gap-1">
+            <UTooltip v-if="conn" :text="collapsed ? `${connInfo[conn][1]} · ${statusLabel}` : connInfo[conn][1]" :content="{ side: collapsed ? 'right' : 'top' }">
+              <UIcon
+                :name="connInfo[conn][0]" class="size-4 text-muted" :class="conn === 'connecting' && 'animate-spin motion-reduce:animate-none'"
+                role="status" :aria-label="connInfo[conn][1]"
+              />
             </UTooltip>
-          </template>
-          <UTooltip v-if="conn" :text="connInfo[conn][1]" :content="{ side: collapsed ? 'right' : 'top' }">
-            <UIcon
-              :name="connInfo[conn][0]" class="size-4 text-muted" :class="conn === 'connecting' && 'animate-spin motion-reduce:animate-none'"
-              role="status" :aria-label="connInfo[conn][1]"
-            />
-          </UTooltip>
-          <span v-if="!collapsed" class="ml-auto truncate text-xs text-muted">{{ statusLabel }}</span>
+            <span v-if="!collapsed" class="truncate text-xs text-muted">{{ statusLabel }}</span>
+          </div>
         </div>
       </template>
     </UDashboardSidebar>

@@ -23,3 +23,12 @@ export const remaining = (usedPct: number): number => Math.min(100, Math.max(0, 
 
 /** Inverse of the used thresholds (>90 / >70 used). */
 export const remainingColor = (r: number): 'error' | 'warning' | 'primary' => r < 10 ? 'error' : r < 30 ? 'warning' : 'primary'
+
+/** Short time until a reset (ms timestamps): `3d 4h`, `2h 14m`, `12m`, `<1m`. */
+export const timeLeft = (resetsAt: number, now: number): string => {
+  const m = Math.floor((resetsAt - now) / 60_000)
+  if (m < 1) return '<1m'
+  if (m >= 1440) return `${Math.floor(m / 1440)}d ${Math.floor(m % 1440 / 60)}h`
+  if (m >= 60) return `${Math.floor(m / 60)}h ${m % 60}m`
+  return `${m}m`
+}

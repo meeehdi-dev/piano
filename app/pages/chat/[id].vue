@@ -10,6 +10,7 @@ const { data: chat, error: loadError, status: loadStatus } = await useAsyncData(
 const notFound = computed(() => (loadError.value as { statusCode?: number } | undefined)?.statusCode === 404)
 const found = computed(() => !!chat.value)
 const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
+const chatIcon = computed(() => `i-lucide-${chats.value.find(c => c.id === id.value)?.icon ?? 'message-square'}`)
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
 const { messages, live, queued, alive, connection, reconnect, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
@@ -182,16 +183,16 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
     <template #header>
       <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
-          <UDashboardSidebarCollapse color="neutral" />
+          <UIcon :name="chatIcon" class="size-5 shrink-0 text-toned" aria-hidden="true" />
         </template>
         <template v-if="found" #right>
           <UButton v-if="tools.length" class="relative lg:hidden" icon="i-lucide-list-checks" color="neutral" variant="ghost" aria-label="Tools" @click="toolsOpen = true">
             <template v-if="toolsRunning" #trailing><UBadge :label="toolsRunning" size="sm" color="warning" /></template>
           </UButton>
           <UTooltip :text="`Context usage ${usage.text}`">
-            <span class="flex items-center gap-2 px-2" role="group" :aria-label="`Context usage ${usage.text}`">
-              <UProgress v-if="usage.pct !== undefined" class="w-20" size="xs" :model-value="usage.pct" :color="usage.color ?? 'primary'" :ui="{ base: 'bg-accented' }" aria-hidden="true" />
+            <span class="flex w-28 flex-col items-center gap-0.5 px-2" role="group" :aria-label="`Context usage ${usage.text}`">
               <span :class="['text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']">{{ usage.text }}</span>
+              <UProgress v-if="usage.pct !== undefined" class="w-full" size="xs" :model-value="usage.pct" :color="usage.color ?? 'primary'" :ui="{ base: 'bg-accented' }" aria-hidden="true" />
             </span>
           </UTooltip>
         </template>

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { makeProjects } from '../server/services/Projects'
-import { addWorktree, checkBranch, isWorktreeOf, listWorktrees, parseWorktrees } from '../server/utils/git'
+import { addWorktree, checkBranch, diffFiles, diffStat, isWorktreeOf, listWorktrees, numstatFiles, parseNumstat, parseWorktrees } from '../server/utils/git'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const bad = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(e))) as any
@@ -73,5 +73,61 @@ describe('Projects worktrees', () => {
     ])
     await go(p2.removeRepo(proj.id, repo))
     expect(raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 0 })
+  })
+})
+
+describe('parseNumstat', () => {
+  it('sums text files, counts binary as 0 lines, handles empty', () => {
+    expect(parseNumstat('3\t1\ta.txt\0-\t-\timg.png\00\t2\tb.txt\0')).toEqual({ files: 3, added: 3, removed: 3 })
+    expect(parseNumstat('')).toEqual({ files: 0, added: 0, removed: 0 })
+  })
+})
+
+describe('diffStat', () => {
+  it('zeros on a clean repo', async () => {
+    expect(await go(diffStat(mk().repo))).toEqual({ files: 0, added: 0, removed: 0, untracked: 0 })
+  })
+  it('counts modified, staged and untracked', async () => {
+    const { repo } = mk()
+    writeFileSync(join(repo, 'a.txt'), 'x\ny\n')
+    writeFileSync(join(repo, 'b.txt'), '1\n2\n'); git(repo, 'add', 'b.txt')
+    writeFileSync(join(repo, 'c.txt'), 'untracked\n')
+    // a: -1 line ('a' no newline) +2; b: +2
+    expect(await go(diffStat(repo))).toEqual({ files: 3, added: 4, removed: 1, untracked: 1 })
+  })
+  it('undefined for non-repo and repo without commits', async () => {
+    const { dir } = mk()
+    expect(await go(diffStat(dir))).toBeUndefined()
+    const empty = join(dir, 'empty')
+    execFileSync('git', ['init', '-q', empty])
+    expect(await go(diffStat(empty))).toBeUndefined()
+  })
+})
+
+describe('numstatFiles', () => {
+  it('reads path, flags binary, handles empty', () => {
+    expect(numstatFiles('3\t1\ta.txt\0-\t-\timg.png\00\t2\tdir/b.txt\0')).toEqual([
+      { path: 'a.txt', added: 3, removed: 1 },
+      { path: 'img.png', added: 0, removed: 0, binary: true },
+      { path: 'dir/b.txt', added: 0, removed: 2 },
+    ])
+    expect(numstatFiles('')).toEqual([])
+  })
+})
+
+describe('diffFiles', () => {
+  it('lists modified, staged and untracked sorted by path', async () => {
+    const { repo } = mk()
+    writeFileSync(join(repo, 'a.txt'), 'x\ny\n')
+    writeFileSync(join(repo, 'b.txt'), '1\n2\n'); git(repo, 'add', 'b.txt')
+    writeFileSync(join(repo, 'c.txt'), 'untracked\n')
+    expect(await go(diffFiles(repo))).toEqual([
+      { path: 'a.txt', added: 2, removed: 1 },
+      { path: 'b.txt', added: 2, removed: 0 },
+      { path: 'c.txt', added: 0, removed: 0, untracked: true },
+    ])
+  })
+  it('undefined for non-repo', async () => {
+    expect(await go(diffFiles(mk().dir))).toBeUndefined()
   })
 })

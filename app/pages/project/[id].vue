@@ -51,7 +51,6 @@ watch(() => [id.value, projects.value.find(p => p.id === id.value)?.updatedAt] a
     <template #header>
       <UDashboardNavbar :title="project?.name ?? (notFound ? 'Not found' : 'Project')" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
-          <UDashboardSidebarCollapse color="neutral" />
           <UIcon v-if="project" :name="`i-lucide-${project.icon ?? 'folder'}`" class="size-5 shrink-0 text-toned" aria-hidden="true" />
         </template>
         <template v-if="project" #right>

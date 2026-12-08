@@ -1,10 +1,14 @@
-import type { Project } from '#shared/types/project'
+import type { GitStat, Project } from '#shared/types/project'
 
 /** Shared project list (sidebar). Call refresh() after create/delete. */
 export const useProjects = () => {
   const projects = useState<Project[]>('projects', () => [])
   const refresh = async () => {
     try { projects.value = await $fetch<Project[]>('/api/projects') } catch { /* keep the stale list */ }
+  }
+  const gitStats = useState<Record<string, GitStat>>('gitStats', () => ({}))
+  const refreshGit = async () => {
+    try { gitStats.value = await $fetch<Record<string, GitStat>>('/api/git-status') } catch { /* keep the stale stats */ }
   }
   const create = async (name: string, icon?: string | null) => {
     const p = await $fetch<Project>('/api/projects', { method: 'POST', body: { name, ...(icon ? { icon } : {}) } })
@@ -16,5 +20,5 @@ export const useProjects = () => {
     void refresh()
     return p
   }
-  return { projects, refresh, create, update }
+  return { projects, refresh, gitStats, refreshGit, create, update }
 }
