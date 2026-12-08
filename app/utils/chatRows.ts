@@ -24,3 +24,9 @@ export const toolsSinceLastUser = <R extends { role: string; queued?: boolean; p
   for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.role === 'user' && !rows[i]!.queued) { start = i + 1; break }
   return rows.slice(start).flatMap(r => r.parts.filter((p): p is Tool => p.type === 'tool'))
 }
+
+/** Neighbours of `id` in `ids`; both undefined if `id` is gone. */
+export const toolNeighbors = (ids: string[], id?: string) => {
+  const i = id === undefined ? -1 : ids.indexOf(id)
+  return i < 0 ? {} : { prev: ids[i - 1], next: ids[i + 1] }
+}

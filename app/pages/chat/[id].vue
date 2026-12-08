@@ -44,6 +44,8 @@ const rows = computed<Row[]>(() => {
 })
 const liveIds = computed(() => new Set(live.value.tools?.map(t => t.id)))
 const rowById = computed(() => new Map(rows.value.map(r => [r.id, r])))
+// Tools that may still be running: all of the live row, plus live-state ones while a run is active.
+const runningIds = computed(() => new Set([...(rowById.value.get('live')?.parts ?? []).flatMap(p => p.type === 'tool' ? [p.id] : []), ...(live.value.status === 'running' ? liveIds.value : [])]))
 
 const running = computed(() => live.value.status === 'running' || open.value.some(p => !p.queued) && live.value.status !== 'error')
 const chatStatus = computed(() => !running.value ? 'ready' : live.value.text || live.value.thinking ? 'streaming' : 'submitted')
@@ -80,7 +82,11 @@ watch(thinking, (on) => {
     t0 = undefined
   }
 })
-watch(id, () => { agentCache.clear(); thoughtFor.clear(); t0 = undefined; lastText = '' })
+watch(id, () => { toolId.value = undefined; agentCache.clear(); thoughtFor.clear(); t0 = undefined; lastText = '' })
+type Tool = Extract<ChatMessage['parts'][number], { type: 'tool' }>
+const toolId = ref<string>()
+const withAgents = (t: Tool) => t.agents ? t : { ...t, agents: agentCache.get(t.id) }
+const allTools = computed(() => rows.value.flatMap(r => r.parts.filter((p): p is Tool => p.type === 'tool')).map(withAgents))
 const tools = computed(() => toolsSinceLastUser(rows.value).map(t => t.agents ? t : { ...t, agents: agentCache.get(t.id) }))
 const { collapsed: toolsCollapsed, lg, open: toolsOpen, expanded: toolsExpanded, toggle: toggleTools } = useToolsSidebar()
 watch(id, () => { toolsOpen.value = false })
@@ -234,7 +240,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
               </UChatReasoning>
-              <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="!!rowById.get(message.id)?.live || (live.status === 'running' && liveIds.has(part.id))" />
+              <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
                 <template v-for="s in [splitAttachments(part.text)]" :key="0">
@@ -267,7 +273,8 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
   </UDashboardPanel>
 
   <ChatToolsSidebar v-if="found" v-model:open="toolsOpen" :collapsed="toolsCollapsed" :lg="lg">
-    <ChatToolsPanel :tools="tools" :running="live.status === 'running'" />
+    <ChatToolsPanel :tools="tools" :running="live.status === 'running'" @open="toolId = $event" />
   </ChatToolsSidebar>
+  <ChatToolModal v-model="toolId" :tools="allTools" :nav-ids="tools.map(t => t.id)" :running-ids="runningIds" />
   </div>
 </template>

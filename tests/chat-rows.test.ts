@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeLiveTools, toolsSinceLastUser } from '../app/utils/chatRows'
+import { mergeLiveTools, toolNeighbors, toolsSinceLastUser } from '../app/utils/chatRows'
 
 const tool = (id: string, result?: string) => ({ type: 'tool' as const, id, name: 'web_search', args: {}, ...(result ? { result } : {}) })
 
@@ -34,4 +34,16 @@ describe('toolsSinceLastUser', () => {
   it('without a user row returns all tools', () => {
     expect(toolsSinceLastUser([row('assistant', [tool('a')]), row('assistant', [tool('b')])]).map(t => t.id)).toEqual(['a', 'b'])
   })
+})
+
+describe('toolNeighbors', () => {
+  const ids = ['a', 'b', 'c']
+  it('middle call has both neighbours', () => expect(toolNeighbors(ids, 'b')).toEqual({ prev: 'a', next: 'c' }))
+  it('first has no prev', () => expect(toolNeighbors(ids, 'a').prev).toBeUndefined())
+  it('last has no next', () => expect(toolNeighbors(ids, 'c').next).toBeUndefined())
+  it('unknown id or undefined returns {}', () => {
+    expect(toolNeighbors(ids, 'x')).toEqual({})
+    expect(toolNeighbors(ids)).toEqual({})
+  })
+  it('appending gives the old last call a next', () => expect(toolNeighbors([...ids, 'd'], 'c').next).toBe('d'))
 })
