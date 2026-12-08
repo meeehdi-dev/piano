@@ -3,7 +3,7 @@ import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/t
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const { chats, refresh, markSeen } = useChats()
+const { chats, refresh, markSeen, closeChat } = useChats()
 const toast = useToast()
 
 const { data: chat, error: loadError, status: loadStatus } = await useAsyncData(() => `chat-${id.value}`, () => $fetch<ChatDetail>(`/api/chats/${id.value}`), { watch: [id] })
@@ -135,8 +135,17 @@ watch(id, () => { pending.value = [] })
 const onEsc = (e: KeyboardEvent) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !document.querySelector('[data-dismissable-layer]')) void stop()
 }
-onMounted(() => window.addEventListener('keydown', onEsc))
-onBeforeUnmount(() => window.removeEventListener('keydown', onEsc))
+// Ctrl+D archives (closes) the chat; like pi, only when the composer is empty, else it stays forward-delete.
+const onCtrlD = (e: KeyboardEvent) => {
+  if (e.key !== 'd' || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || input.value || document.querySelector('[data-dismissable-layer]')) return
+  const c = chats.value.find(x => x.id === id.value)
+  if (!c?.active) return
+  e.preventDefault()
+  closeChat(c.id).catch(err => toast.add({ title: apiError(err, 'Could not close the chat.').message, color: 'error' }))
+  void navigateTo(newChatPath(c))
+}
+onMounted(() => { window.addEventListener('keydown', onEsc); window.addEventListener('keydown', onCtrlD) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onEsc); window.removeEventListener('keydown', onCtrlD) })
 
 // --- extension dialog
 const answering = reactive(new Set<string>())
