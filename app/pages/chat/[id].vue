@@ -67,7 +67,20 @@ onBeforeUnmount(() => { conn.value = null })
 // shortcut: after a reload subagent cards fall back to the result text, persist details if that matters
 const agentCache = new Map<string, SubagentView[]>()
 watch(() => live.value.tools, (ts) => { for (const t of ts ?? []) if (t.agents) agentCache.set(t.id, t.agents) }, { deep: true, immediate: true })
-watch(id, () => agentCache.clear())
+// shortcut: in memory only, lost on reload; persist if older chats need it
+const thoughtFor = reactive(new Map<string, number>())
+let t0: number | undefined
+let lastText = ''
+const thinking = computed(() => !!live.value.thinking && !live.value.text && !live.value.tools?.length)
+watch(() => live.value.thinking, (t) => { if (t) lastText = t })
+watch(thinking, (on) => {
+  if (on) t0 = Date.now()
+  else {
+    if (t0 !== undefined && lastText) thoughtFor.set(lastText, Math.max(1, Math.ceil((Date.now() - t0) / 1000)))
+    t0 = undefined
+  }
+})
+watch(id, () => { agentCache.clear(); thoughtFor.clear(); t0 = undefined; lastText = '' })
 const tools = computed(() => toolsSinceLastUser(rows.value).map(t => t.agents ? t : { ...t, agents: agentCache.get(t.id) }))
 const toolsShown = computed(() => tools.value.length > 0)
 const toolsRunning = computed(() => running.value ? tools.value.filter(t => t.result === undefined).length : 0)
@@ -219,12 +232,20 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
-              <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text">
-                <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text" />
+              <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
+                <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
               </UChatReasoning>
               <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="!!rowById.get(message.id)?.live || (live.status === 'running' && liveIds.has(part.id))" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
-              <ChatText v-else-if="part.type === 'text'" :text="message.role === 'user' ? hardBreaks(part.text) : part.text" :streaming="message.role === 'user' ? false : !!rowById.get(message.id)?.live" />
+              <template v-else-if="part.type === 'text' && message.role === 'user'">
+                <template v-for="s in [splitAttachments(part.text)]" :key="0">
+                  <div v-if="s.files.length" class="flex flex-wrap gap-1.5" :class="s.text && 'mb-2'">
+                    <ChatAttachmentBadge v-for="f in s.files" :key="f.path" :file="f" />
+                  </div>
+                  <ChatText v-if="s.text" :text="hardBreaks(s.text)" :streaming="false" />
+                </template>
+              </template>
+              <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
             </template>
             <p v-if="rowById.get(message.id)?.queued" class="mt-1 text-xs text-muted">Queued for the next turn</p>
             <p v-if="rowById.get(message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rowById.get(message.id)?.error }}</p>
