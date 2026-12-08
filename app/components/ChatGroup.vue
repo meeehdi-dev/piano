@@ -46,7 +46,7 @@ const groups = computed(() => [{
                 @update:open="v => confirmId = v ? item.chat.id : undefined"
               >
                 <UButton
-                  icon="i-lucide-trash-2" color="neutral" variant="ghost" size="xs" :aria-label="`Delete ${item.label}`"
+                  icon="i-lucide-trash-2" color="error" variant="ghost" size="xs" :aria-label="`Delete ${item.label}`"
                   :class="confirmId === item.chat.id ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-data-highlighted:opacity-100 focus-visible:opacity-100'"
                   @click.stop @keydown.enter.stop @keydown.space.stop
                 />
