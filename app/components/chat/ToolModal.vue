@@ -14,7 +14,13 @@ const args = computed(() => {
   return typeof a === 'string' ? a : JSON.stringify(a, null, 2)
 })
 
-const steps = computed(() => tool.value?.name === 'subagent' ? subagentSteps(tool.value.args) : undefined)
+const argView = computed(() => tool.value && argBlocks(tool.value.name, tool.value.args, tool.value.diff))
+// Finished, non-error result; live agents show as cards instead.
+const out = computed(() => {
+  const t = tool.value
+  if (!t || t.isError || t.partial !== undefined || t.result === undefined || t.agents?.length) return
+  return resultView(t.name, t.result, t.diff, t.args)
+})
 
 const content = useTemplateRef<HTMLElement>('content')
 useStickToBottom(content, model)
@@ -39,14 +45,13 @@ defineShortcuts({
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           <div ref="content" class="space-y-2 text-xs">
-            <div v-if="steps" class="space-y-3">
-              <div v-for="(st, i) in steps" :key="i" class="space-y-1">
-                <div><span class="font-semibold text-highlighted">{{ st.agent }}</span><span v-if="st.mode" class="ms-2 text-muted">{{ st.mode }}</span></div>
-                <div class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-toned">{{ st.task }}</div>
-              </div>
-            </div>
+            <ChatToolBlocks v-if="argView" :blocks="argView" />
             <pre v-else-if="args && args !== '{}'" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted">{{ args }}</pre>
             <ChatSubagentCards v-if="tool.agents?.length" :agents="tool.agents" />
+            <template v-else-if="out">
+              <ChatToolBlocks :blocks="out.blocks" />
+              <p v-if="out.notice" class="text-muted">{{ out.notice }}</p>
+            </template>
             <pre v-else-if="tool.partial ?? tool.result" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2" :class="tool.isError ? 'text-error' : 'text-toned'">{{ tool.partial ?? tool.result }}</pre>
           </div>
         </div>

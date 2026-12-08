@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { argBlocks, fence, langFromPath, resultView } from '../app/utils/toolView'
+
+describe('fence', () => {
+  it('is one backtick longer than the longest run', () => {
+    expect(fence('a', 'ts')).toBe('```ts\na\n```')
+    expect(fence('x ``` y', 'md')).toBe('````md\nx ``` y\n````')
+  })
+})
+
+describe('langFromPath', () => {
+  it('maps extensions', () => {
+    expect(langFromPath('/a/b.ts')).toBe('typescript')
+    expect(langFromPath('x.SH')).toBe('shellscript')
+    expect(langFromPath('Makefile')).toBeUndefined()
+  })
+})
+
+describe('argBlocks', () => {
+  it('bash', () => expect(argBlocks('bash', { command: 'ls', timeout: 5 })).toEqual([{ kind: 'md', label: undefined, meta: 'timeout 5s', text: '```bash\nls\n```' }]))
+  it('read with range', () => expect(argBlocks('read', { path: '/a.ts', offset: 10, limit: 5 })).toEqual([{ kind: 'text', label: undefined, meta: 'lines 10–14', text: '/a.ts' }]))
+  it('edit: pi diff wins, else edits', () => {
+    expect((argBlocks('edit', { path: '/a', edits: [] }, '+1 x')![0] as any).rows).toHaveLength(1)
+    expect((argBlocks('edit', { path: '/a', edits: [{ oldText: 'a', newText: 'b' }] })![0] as any).rows).toHaveLength(2)
+    expect((argBlocks('edit', { path: '/a', oldText: 'a', newText: 'b' })![0] as any).rows).toHaveLength(2)
+  })
+  it('write: code in the file language; file_text is malformed', () => {
+    expect(argBlocks('write', { path: '/a.json', content: '{}' })).toEqual([{ kind: 'md', label: '/a.json', meta: undefined, text: '```json\n{}\n```' }])
+    expect(argBlocks('write', { path: '/a', file_text: 'x' })).toBeUndefined()
+  })
+  it('grep/ls', () => expect(argBlocks('grep', { pattern: 'x', limit: 3 })!.map((b: any) => [b.label, b.text])).toEqual([['pattern', 'x'], ['limit', '3']]))
+  it('web_search / fetch_content / get_search_content', () => {
+    expect(argBlocks('web_search', { queries: ['a', 'b'] })).toEqual([{ kind: 'list', items: ['a', 'b'] }])
+    expect(argBlocks('fetch_content', { url: 'u', prompt: 'p' })).toHaveLength(2)
+    expect(argBlocks('get_search_content', { responseId: 'r', urlIndex: 0, findText: ['x'] })![0]).toMatchObject({ meta: 'response r · url 0', items: ['x'] })
+  })
+  it('workflow_check', () => {
+    const b = argBlocks('workflow_check', { executable: 'npm', args: ['run', 'my test'], reason: 'why', cwd: 'd' })!
+    expect(b[0]).toMatchObject({ text: "```bash\nnpm run 'my test'\n```", meta: 'd' })
+    expect(b[1]).toMatchObject({ kind: 'text', label: 'reason', text: 'why' })
+    expect((argBlocks('workflow_git', { action: 'status' })![0] as any).text).toBe('```bash\ngit status\n```')
+  })
+  it('workflow_question', () => expect(argBlocks('workflow_question', { question: 'Q', options: ['a'] })).toHaveLength(2))
+  it('labelled fields', () => {
+    const b = argBlocks('workflow_handoff', { mode: 'x', input: '# md', n: 1 })!
+    expect(b.map(x => x.kind)).toEqual(['text', 'md', 'md'])
+  })
+  it('unknown tool and bad shapes fall back', () => {
+    expect(argBlocks('mystery', { a: 1 })).toBeUndefined()
+    expect(argBlocks('bash', { cmd: 'ls' })).toBeUndefined()
+    expect(argBlocks('bash', 'ls')).toBeUndefined()
+  })
+})
+
+describe('resultView', () => {
+  it('splits the trailing notice', () => {
+    const r = resultView('bash', 'out\n\n[Showing lines 1-2 of 9]')
+    expect(r.notice).toBe('[Showing lines 1-2 of 9]')
+    expect(r.blocks).toEqual([{ kind: 'md', label: undefined, meta: undefined, text: '```\nout\n```' }])
+  })
+  it('read uses the file language', () => expect((resultView('read', 'x', undefined, { path: '/a.py' }).blocks[0] as any).text).toBe('```python\nx\n```'))
+  it('edit with a diff has no result block', () => expect(resultView('edit', 'Successfully replaced', '+1 x').blocks).toEqual([]))
+  it('lifts the exit code into meta', () => {
+    const r = resultView('workflow_check', '["npm","test"]\nExit code: 1\n\nboom')
+    expect(r.blocks[0]).toMatchObject({ label: '["npm","test"]', meta: 'exit 1', text: '```\nboom\n```' })
+  })
+  const args = { questions: [{ id: 'a', prompt: 'A?', options: ['x'] }, { id: 'b', prompt: 'B?' }] }
+  it('questionnaire answered', () => {
+    expect(resultView('questionnaire', 'a: x\nb: free', undefined, args).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x' }, { q: 'B?', a: 'free' }] })
+  })
+  it('questionnaire cancelled falls back to text', () => {
+    expect(resultView('questionnaire', 'User cancelled at question "b" (2/2). Answers so far:\na: x', undefined, args).blocks[0]!.kind).toBe('text')
+  })
+})

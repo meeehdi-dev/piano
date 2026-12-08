@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Sessions } from '../server/services/Sessions'
+import { toolDiff } from '../server/utils/toolDiff'
 import { diffViews, firstLine, pageOf, parseSession, refreshIndex, sessionDirName, viewOf } from '../server/utils/sessionFile'
 
 const fx = (n: string) => join(__dirname, 'fixtures/sessions', `${n}.jsonl`)

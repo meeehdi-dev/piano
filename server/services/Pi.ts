@@ -8,6 +8,7 @@ import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, t
 import { RpcClient, type RpcRecord } from '../utils/rpc'
 import { normIcon } from '../utils/icons'
 import { subagentView } from '../utils/subagent'
+import { toolDiff } from '../utils/toolDiff'
 import { thinkingLevels } from '../utils/thinking'
 import { AppConfig } from './Config'
 import { defaultAgentDir, Trust, TrustRequired } from './Trust'
@@ -176,7 +177,8 @@ export const makePi = (o: MakePiOptions) => {
       }
       case 'tool_execution_end': {
         const agents = subagentView(r.toolName, r.result?.details)
-        upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError, ...(agents ? { agents } : {}) })
+        const diff = toolDiff(r.result?.details)
+        upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError, ...(agents ? { agents } : {}), ...(diff ? { diff } : {}) })
         delete p.live.tools.find((x) => x.id === r.toolCallId)!.partial
         break
       }

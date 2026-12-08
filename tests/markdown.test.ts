@@ -101,3 +101,27 @@ describe('parseMarkdown', () => {
     expect(pre[2][0]).toBe('code')
   })
 })
+
+describe('syntax highlighting', () => {
+  const styled = (doc: { nodes: any[] }) => all(doc, n => n[0] === 'span' && /--shiki-/.test(String(n[1]?.style)))
+
+  it('highlights a known language fence', async () => {
+    expect(styled(await parseMarkdown('```ts\nconst a: number = 1\n```')).length).toBeGreaterThan(0)
+  })
+
+  it('leaves an unknown language plain', async () => {
+    expect(styled(await parseMarkdown('```nope\nconst a = 1\n```'))).toEqual([])
+  })
+
+  it('keeps <script> in a code block as text', async () => {
+    const doc = await parseMarkdown('```html\n<script>x</script>\n```')
+    expect(tags(doc, 'script')).toEqual([])
+    expect(JSON.stringify(doc.nodes)).toContain('script')
+  })
+
+  it('streaming: an unclosed fence parses, the finished text is highlighted', async () => {
+    const live = createLiveParser()
+    await expect(parseLiveMarkdown(live, 'x\n\n```ts\nconst a = ')).resolves.toBeTruthy()
+    expect(styled(await parseLiveMarkdown(live, 'x\n\n```ts\nconst a = 1\n```')).length).toBeGreaterThan(0)
+  })
+})

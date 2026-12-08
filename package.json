@@ -14,12 +14,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@comark/plugin-shiki": "0.10.0",
     "@comark/vue": "0.10.0",
     "@iconify-json/lucide": "1.2.164",
     "@nuxt/ui": "^4.13.1",
     "comark": "0.10.0",
+    "diff": "8.0.4",
     "effect": "4.2.0",
-    "nuxt": "^4.7.1"
+    "nuxt": "^4.7.1",
+    "shiki": "4.6.0"
   },
   "devDependencies": {
     "typescript": "^6.0.3",

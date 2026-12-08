@@ -1,0 +1,35 @@
+<script setup lang="ts">
+import type { Block } from '~/utils/toolView'
+
+defineProps<{ blocks: Block[] }>()
+const tone = { '+': 'bg-success/10 text-success', '-': 'bg-error/10 text-error', ' ': 'text-muted' }
+const mark = { '+': 'bg-success/25', '-': 'bg-error/25', ' ': '' }
+</script>
+
+<template>
+  <template v-for="(b, i) in blocks" :key="i">
+    <div v-if="b.kind === 'qa'" class="space-y-2">
+      <div v-for="(it, j) in b.items" :key="j" class="space-y-1 rounded-md bg-(--ui-bg-panel) p-2">
+        <div class="font-semibold text-highlighted">{{ it.q }}</div>
+        <ul v-if="it.options?.length" class="list-disc ps-4 text-muted"><li v-for="o in it.options" :key="o">{{ o }}</li></ul>
+        <div v-if="it.a !== undefined" class="whitespace-pre-wrap break-words text-toned">{{ it.a }}</div>
+      </div>
+    </div>
+    <div v-else class="space-y-1">
+      <div v-if="'label' in b && (b.label || ('meta' in b && b.meta))">
+        <span v-if="b.label" class="font-semibold text-highlighted">{{ b.label }}</span>
+        <span v-if="'meta' in b && b.meta" class="text-muted" :class="{ 'ms-2': b.label }">{{ b.meta }}</span>
+      </div>
+      <ChatText v-if="b.kind === 'md'" :text="b.text" :streaming="false" class="rounded-md bg-(--ui-bg-panel) p-2" />
+      <div v-else-if="b.kind === 'text'" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-toned">{{ b.text }}</div>
+      <ul v-else-if="b.kind === 'list'" class="list-disc space-y-0.5 rounded-md bg-(--ui-bg-panel) p-2 ps-6 text-toned"><li v-for="it in b.items" :key="it" class="break-words">{{ it }}</li></ul>
+      <div v-else-if="b.kind === 'diff'" class="overflow-x-auto rounded-md bg-(--ui-bg-panel) p-2 font-mono">
+        <div v-for="(r, j) in b.rows" :key="j" class="flex whitespace-pre" :class="tone[r.sign]">
+          <span class="w-10 shrink-0 select-none pe-2 text-end text-muted">{{ r.num }}</span>
+          <span class="w-3 shrink-0 select-none">{{ r.sign === ' ' ? '' : r.sign }}</span>
+          <span><span v-for="(p, k) in r.parts" :key="k" :class="p.changed ? mark[r.sign] : ''">{{ p.text }}</span></span>
+        </div>
+      </div>
+    </div>
+  </template>
+</template>

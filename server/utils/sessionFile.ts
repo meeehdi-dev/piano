@@ -1,6 +1,7 @@
 import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { toolDiff } from './toolDiff'
 import type { ChatMessage, ChatModel, ChatPart } from '../../shared/types/chat'
 
 // Reads pi session files (docs/session-format.md). Read-only: piano never writes these.
@@ -176,7 +177,11 @@ export const toMessages = (path: SessionEntry[]): ChatMessage[] => {
         }
       } else if (m.role === 'toolResult') {
         const p = tools.get(String(m.toolCallId))
-        if (p) { p.result = text(m.content); p.isError = m.isError === true }
+        if (p) {
+          p.result = text(m.content); p.isError = m.isError === true
+          const diff = toolDiff(m.details)
+          if (diff) p.diff = diff
+        }
       }
     }
   }

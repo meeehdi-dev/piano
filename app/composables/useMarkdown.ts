@@ -1,9 +1,10 @@
-import { createMarkdownParser, createSerializedMarkdownParser, defineComarkPlugin, type MarkdownDocument, type Node } from 'comark'
+import { createMarkdownParser, createSerializedMarkdownParser, defineComarkPlugin, type MarkdownDocument, type Node, type ParserOptions } from 'comark'
 import externalLinks from 'comark/plugins/external-links'
 import footnotes from 'comark/plugins/footnotes'
 import linkify from 'comark/plugins/linkify'
 import security from 'comark/plugins/security'
 import taskList from 'comark/plugins/task-list'
+import shiki from '@comark/plugin-shiki/core'
 
 const fnv1a = (s: string) => {
   let h = 2166136261
@@ -58,12 +59,30 @@ const footnoteRefs = defineComarkPlugin(() => ({
   }],
 }))
 
-const options = {
-  registerDefaultPlugins: false, // no html(): raw HTML stays literal text
-  plugins: [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), externalLinks({ target: '_blank' }), security()],
-}
+const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), externalLinks({ target: '_blank' }), security()]
 
-const parser = createMarkdownParser(options)
+/** Grammars and themes load on first parse, as their own chunk. */
+let optionsP: Promise<ParserOptions> | undefined
+const getOptions = () => optionsP ??= (async () => {
+  const [langs, light, dark] = await Promise.all([
+    Promise.all([
+      import('shiki/langs/typescript.mjs'), import('shiki/langs/tsx.mjs'), import('shiki/langs/javascript.mjs'),
+      import('shiki/langs/vue.mjs'), import('shiki/langs/json.mjs'), import('shiki/langs/shellscript.mjs'),
+      import('shiki/langs/diff.mjs'), import('shiki/langs/css.mjs'), import('shiki/langs/html.mjs'),
+      import('shiki/langs/yaml.mjs'), import('shiki/langs/python.mjs'),
+    ]),
+    import('shiki/themes/github-light-default.mjs'),
+    import('shiki/themes/github-dark-default.mjs'),
+  ])
+  return {
+    registerDefaultPlugins: false, // no html(): raw HTML stays literal text
+    // shiki last: it must see the tree after security()
+    plugins: [...basePlugins, shiki({ languages: langs.map(m => m.default), themes: { light: light.default, dark: dark.default }, inlineCode: false })],
+  }
+})()
+
+let parserP: Promise<ReturnType<typeof createMarkdownParser>> | undefined
+const getParser = () => parserP ??= getOptions().then(o => createMarkdownParser(o))
 const cache = new Map<string, MarkdownDocument>()
 let lastLive: { text: string; tree: MarkdownDocument } | undefined
 
@@ -82,14 +101,17 @@ export function peekMarkdown(text: string): MarkdownDocument | undefined {
 export async function parseMarkdown(text: string): Promise<MarkdownDocument> {
   const hit = peekMarkdown(text)
   if (hit) return hit
-  const tree = await parser(text)
+  const tree = await (await getParser())(text)
   if (cache.size >= 500) cache.delete(cache.keys().next().value!)
   cache.set(text, tree)
   return tree
 }
 
 /** One incremental parser per streaming message. */
-export const createLiveParser = () => createSerializedMarkdownParser(options)
+export const createLiveParser = () => {
+  let p: Promise<ReturnType<typeof createSerializedMarkdownParser>> | undefined
+  return async (text: string, opts?: { streaming?: boolean }) => (await (p ??= getOptions().then(o => createSerializedMarkdownParser(o))))(text, opts)
+}
 
 /** Streaming text: not cached. Remembered for the live -> saved handoff. */
 export async function parseLiveMarkdown(live: ReturnType<typeof createLiveParser>, text: string): Promise<MarkdownDocument> {

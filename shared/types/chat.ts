@@ -18,7 +18,7 @@ export interface SubagentView {
 export type ChatPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
-  | { type: 'tool'; id: string; name: string; args: unknown; result?: string; isError?: boolean; partial?: string; agents?: SubagentView[] }
+  | { type: 'tool'; id: string; name: string; args: unknown; result?: string; isError?: boolean; partial?: string; agents?: SubagentView[]; /** pi `edit` details.diff (numbered diff text). */ diff?: string }
   /** Compaction / branch summary, shown muted. */
   | { type: 'note'; text: string }
 
