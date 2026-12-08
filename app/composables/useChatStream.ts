@@ -15,6 +15,8 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   const loadingOlder = ref(false)
   /** pi process is running for this chat (latest frame). */
   const alive = ref(false)
+  /** First `update` frame received for the current chat. */
+  const loaded = ref(false)
   let cursor = 0
   let es: EventSource | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -39,6 +41,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
       merge(u.messages)
       live.value = u.live
       alive.value = !!u.alive
+      loaded.value = true
       queued.value = u.queued
       for (const n of u.notify ?? []) onNotify?.({ message: n.message, color: n.notifyType === 'error' ? 'error' : n.notifyType })
       cursor = Math.max(cursor, u.cursor)
@@ -68,7 +71,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   }
 
   watch(id, () => {
-    messages.value = []; live.value = IDLE; alive.value = false; queued.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
+    messages.value = []; live.value = IDLE; alive.value = false; loaded.value = false; queued.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
     connection.value = 'connecting'
     if (enabled.value) open()
   })
@@ -76,5 +79,5 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   onMounted(() => { if (enabled.value) open() })
   onBeforeUnmount(close)
 
-  return { messages, live, queued, alive, reconnect, connection, hasMore, loadingOlder, loadOlder }
+  return { messages, live, queued, alive, loaded, reconnect, connection, hasMore, loadingOlder, loadOlder }
 }

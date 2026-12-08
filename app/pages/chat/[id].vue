@@ -13,7 +13,7 @@ const title = computed(() => chats.value.find(c => c.id === id.value)?.title || 
 const chatIcon = computed(() => `i-lucide-${chats.value.find(c => c.id === id.value)?.icon ?? 'message-square'}`)
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
-const { messages, live, queued, alive, connection, reconnect, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
+const { messages, live, queued, alive, loaded, connection, reconnect, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
 const { guard } = useTrust()
 
 // --- optimistic user messages; dropped when the real entry (newer seq, same text) arrives
@@ -82,7 +82,12 @@ watch(thinking, (on) => {
 })
 watch(id, () => { agentCache.clear(); thoughtFor.clear(); t0 = undefined; lastText = '' })
 const tools = computed(() => toolsSinceLastUser(rows.value).map(t => t.agents ? t : { ...t, agents: agentCache.get(t.id) }))
-const toolsShown = computed(() => tools.value.length > 0)
+// Chat → chat remounts the page; keep the sidebar open until the new chat's first frame to avoid a collapse/expand
+const toolsHold = useState('chat-tools-shown', () => false)
+const held = toolsHold.value
+const toolsShown = computed(() => tools.value.length > 0 || (held && !loaded.value && connection.value !== 'reconnecting'))
+watch(toolsShown, (v) => { toolsHold.value = v })
+onBeforeRouteLeave(() => { toolsHold.value = false })
 const toolsRunning = computed(() => running.value ? tools.value.filter(t => t.result === undefined).length : 0)
 const toolsOpen = ref(false)
 watch(id, () => { toolsOpen.value = false })
