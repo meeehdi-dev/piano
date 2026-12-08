@@ -1,6 +1,6 @@
 /** DTOs shared by the chats API (server/api/chats/**) and the chat UI. Chat id = pi session id. */
 
-/** Compact view of one `subagent` run (live tools only). */
+/** Compact view of one `subagent` run (live events and session files). */
 export interface SubagentView {
   agent: string
   source: string
@@ -8,7 +8,7 @@ export interface SubagentView {
   step?: number
   task: string
   error?: string
-  items: Array<{ type: 'text'; text: string } | { type: 'tool'; name: string; arg: string }>
+  items: Array<{ type: 'text'; text: string } | Omit<Extract<ChatPart, { type: 'tool' }>, 'agents' | 'diff' | 'partial'>>
   /** Older items dropped from `items`. */
   skipped: number
   usage?: { turns: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; contextTokens: number }

@@ -171,12 +171,12 @@ export const makePi = (o: MakePiOptions) => {
       case 'tool_execution_start': upsertTool(p, { id: r.toolCallId, name: r.toolName, args: r.args }); break
       case 'tool_execution_update': {
         // shortcut: keeps the last 4000 chars, raise if real tools need more
-        const agents = subagentView(r.toolName, r.partialResult?.details)
+        const agents = subagentView(r.toolName, r.partialResult?.details, r.toolCallId)
         upsertTool(p, { id: r.toolCallId, name: r.toolName, partial: text(r.partialResult).slice(-4000), ...(agents ? { agents } : {}) })
         break
       }
       case 'tool_execution_end': {
-        const agents = subagentView(r.toolName, r.result?.details)
+        const agents = subagentView(r.toolName, r.result?.details, r.toolCallId)
         const diff = toolDiff(r.result?.details)
         upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError, ...(agents ? { agents } : {}), ...(diff ? { diff } : {}) })
         delete p.live.tools.find((x) => x.id === r.toolCallId)!.partial

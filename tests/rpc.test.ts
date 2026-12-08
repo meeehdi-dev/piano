@@ -93,7 +93,7 @@ describe('Pi pool', () => {
     pi.subscribe(file, (e) => e.type === 'live' && seen.push(e.live.tools[0]))
     await until(() => pi.live(file).status === 'idle')
     const mid = seen.find((t) => t?.partial === 'working')
-    expect(mid?.agents?.[0]).toMatchObject({ agent: 'scout', status: 'running', items: [{ type: 'text', text: 'hmm' }, { type: 'tool', name: 'bash', arg: 'ls' }] })
+    expect(mid?.agents?.[0]).toMatchObject({ agent: 'scout', status: 'running', items: [{ type: 'text', text: 'hmm' }, { type: 'tool', name: 'bash', args: { command: 'ls' } }] })
     await pi.closeAll()
   })
 

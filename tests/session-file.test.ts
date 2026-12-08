@@ -161,6 +161,24 @@ describe('Sessions service', () => {
   })
 })
 
+describe('subagent persistence', () => {
+  const line = (o: unknown) => JSON.stringify(o)
+  const msg = (id: string, parentId: string | null, message: unknown) => line({ type: 'message', id, parentId, timestamp: '2026-01-01T10:00:00.000Z', message })
+  it('subagent toolResult details become parts[i].agents with paired children; other tools get none', () => {
+    const child = [{ role: 'assistant', content: [{ type: 'toolCall', id: 'k1', name: 'bash', arguments: { command: 'ls' } }] }, { role: 'toolResult', toolCallId: 'k1', isError: false, content: [{ type: 'text', text: 'a.txt' }] }]
+    const text = [
+      line({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' }),
+      msg('u1', null, { role: 'user', content: 'go' }),
+      msg('a1', 'u1', { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'subagent', arguments: {} }, { type: 'toolCall', id: 't2', name: 'bash', arguments: {} }] }),
+      msg('r1', 'a1', { role: 'toolResult', toolCallId: 't1', content: [{ type: 'text', text: 'done' }], details: { results: [{ agent: 'scout', status: 'completed', task: 't', messages: child }] } }),
+      msg('r2', 'r1', { role: 'toolResult', toolCallId: 't2', content: [{ type: 'text', text: 'x' }], details: { results: [{ agent: 'scout', messages: child }] } }),
+    ].join('\n') + '\n'
+    const parts = viewOf(parseSession(text)).messages.find((m) => m.id === 'a1')!.parts as any[]
+    expect(parts[0].agents[0].items).toEqual([{ type: 'tool', id: 't1/0/k1', name: 'bash', args: { command: 'ls' }, result: 'a.txt', isError: false }])
+    expect(parts[1].agents).toBeUndefined()
+  })
+})
+
 describe('context tokens + rate limit', () => {
   const L = (o: object) => JSON.stringify(o) + '\n'
   const hdr = L({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' })

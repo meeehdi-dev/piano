@@ -1,6 +1,7 @@
 import { open, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { subagentView } from './subagent'
 import { toolDiff } from './toolDiff'
 import type { ChatMessage, ChatModel, ChatPart } from '../../shared/types/chat'
 
@@ -181,6 +182,8 @@ export const toMessages = (path: SessionEntry[]): ChatMessage[] => {
           p.result = text(m.content); p.isError = m.isError === true
           const diff = toolDiff(m.details)
           if (diff) p.diff = diff
+          const agents = subagentView(p.name, m.details, p.id)
+          if (agents) p.agents = agents
         }
       }
     }

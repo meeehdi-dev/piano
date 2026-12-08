@@ -68,7 +68,6 @@ watch([connection, chatStatus, alive], () => {
 onBeforeUnmount(() => { conn.value = null })
 
 // --- tools sidebar: every tool since the last sent user message; mobile slide-over closes when the user sends
-// shortcut: after a reload subagent cards fall back to the result text, persist details if that matters
 const agentCache = new Map<string, SubagentView[]>()
 watch(() => live.value.tools, (ts) => { for (const t of ts ?? []) if (t.agents) agentCache.set(t.id, t.agents) }, { deep: true, immediate: true })
 // shortcut: in memory only, lost on reload; persist if older chats need it
@@ -244,7 +243,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
               </UChatReasoning>
-              <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id" />
+              <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
                 <template v-for="s in [splitAttachments(part.text)]" :key="0">

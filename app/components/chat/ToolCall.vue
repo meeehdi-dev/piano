@@ -9,7 +9,7 @@ const pending = computed(() => !!props.running && props.tool.result === undefine
 </script>
 
 <template>
-  <UChatTool class="rounded-lg bg-(--ui-bg-base) px-3 py-2" :text="tool.name" :suffix="short.length > 80 ? `${short.slice(0, 80)}…` : short" icon="i-lucide-wrench" :loading="pending" :error="!!tool.isError" :open="false" chevron-icon="i-lucide-maximize-2" @update:open="emit('open')">
+  <UChatTool class="rounded-lg px-3 py-2" :text="tool.name" :suffix="short.length > 80 ? `${short.slice(0, 80)}…` : short" icon="i-lucide-wrench" :loading="pending" :error="!!tool.isError" :open="false" chevron-icon="i-lucide-maximize-2" @update:open="emit('open')">
     <span />
   </UChatTool>
 </template>

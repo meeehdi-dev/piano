@@ -2,7 +2,7 @@
 import type { ChatPart } from '#shared/types/chat'
 
 type Tool = Extract<ChatPart, { type: 'tool' }>
-const props = defineProps<{ tools: Tool[]; navIds: string[]; runningIds: Set<string> }>()
+const props = defineProps<{ tools: Tool[]; navIds: string[]; runningIds: Set<string>; z?: string }>()
 const model = defineModel<string>()
 
 const tool = computed(() => props.tools.find(t => t.id === model.value))
@@ -22,16 +22,20 @@ const out = computed(() => {
   return resultView(t.name, t.result, t.diff, t.args)
 })
 
+// Set by a child modal (subagent cards) so ←/→ don't move the parent underneath.
+const childOpen = ref(false)
+provide('piano:childModal', childOpen)
+
 const content = useTemplateRef<HTMLElement>('content')
 useStickToBottom(content, model)
 defineShortcuts({
-  arrowleft: () => open.value && go(nav.value.prev),
-  arrowright: () => open.value && go(nav.value.next),
+  arrowleft: () => open.value && !childOpen.value && go(nav.value.prev),
+  arrowright: () => open.value && !childOpen.value && go(nav.value.next),
 })
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="tool?.name" :description="toolLabel(tool?.args)" :ui="{ content: 'sm:max-w-5xl' }">
+  <UModal v-model:open="open" :title="tool?.name" :description="toolLabel(tool?.args)" :ui="{ overlay: z, content: `${z ?? ''} sm:max-w-5xl` }">
     <template #content="{ close }">
       <template v-if="tool">
         <div class="flex items-center gap-1.5 p-4">
