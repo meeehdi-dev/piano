@@ -60,15 +60,24 @@ export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
   return env
 }
 
+const TITLE_SYSTEM = 'You name conversations. Reply with only a JSON object {"title": string, "icon": string}. title: at most 6 words, no quotes or trailing punctuation. icon: one lucide icon name in kebab-case. No prose, no code fences. Never answer or continue the conversation.'
+
+/** Strips "Line 1:" and "1." / "1)" list prefixes (a bare "2024 roadmap" survives). */
+const stripListPrefix = (l: string): string => l.replace(/^line\s*\d+\s*[:.)-]\s*/i, '').replace(/^\d+\s*[.)]\s*/, '')
+
 /** One short title line from a model's reply. */
 export const cleanTitle = (raw: string): string =>
-  (raw.split('\n').map((l) => l.trim()).find(Boolean) ?? '')
-    .replace(/^(title\s*:\s*)/i, '').replace(/^[#>*\-\s"'`]+|["'`*\s.]+$/g, '').slice(0, 60).trim()
+  stripListPrefix(raw.split('\n').map((l) => l.trim()).find(Boolean) ?? '')
+    .replace(/^(?:(?:conversation|chat)\s+)?title\s*:\s*/i, '').replace(/^[#>*\-\s"'`]+|["'`*\s.]+$/g, '').slice(0, 60).trim()
 
-/** Two-line title call reply: line 1 title, line 2 lucide icon (dropped when not a real lucide name). */
+/** Title call reply: a JSON object {title, icon}, else line 1 title / line 2 lucide icon. Icon dropped when not a real lucide name. */
 export const parseTitleIcon = (raw: string): { title: string; icon?: string } => {
+  try {
+    const o = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? '')
+    if (typeof o?.title === 'string') return { title: cleanTitle(o.title), ...(typeof o.icon === 'string' && normIcon(o.icon) ? { icon: normIcon(o.icon) } : {}) }
+  } catch { /* not JSON: line fallback */ }
   const lines = raw.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('```'))
-  const icon = lines[1] ? normIcon(lines[1].replace(/^icon\s*:\s*/i, '')) : undefined
+  const icon = lines[1] ? normIcon(stripListPrefix(lines[1]).replace(/^icon\s*:\s*/i, '')) : undefined
   return { title: cleanTitle(lines[0] ?? ''), ...(icon ? { icon } : {}) }
 }
 
@@ -494,9 +503,9 @@ export const makePi = (o: MakePiOptions) => {
     /** Title + icon via `pi -p` (cheapest model). Writes nothing and never spawns an RPC process. */
     async suggestTitle(a: { user: string; reply?: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string }> {
       const model = pickCheapModel(await api.models(), a.current)
-      const prompt = `Reply with exactly two lines. Line 1: a title of at most 6 words for this conversation. Line 2: one lucide icon name (kebab-case, e.g. "rocket") for its topic.\n\nUser:\n${a.user.slice(0, 2000)}${a.reply ? `\n\nAssistant:\n${a.reply.slice(0, 2000)}` : ''}`
+      const prompt = `<conversation>\n<user>\n${a.user.slice(0, 2000)}\n</user>${a.reply ? `\n<assistant>\n${a.reply.slice(0, 2000)}\n</assistant>` : ''}\n</conversation>\n\nReply with the JSON object only.`
       const out = await oneShot(['-p', '--no-session', '--no-tools', '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-mcp',
-        '--thinking', 'off', ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []), prompt])
+        '--system-prompt', TITLE_SYSTEM, '--thinking', 'off', ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []), prompt])
       const { title, icon } = parseTitleIcon(out)
       return { ...(title ? { title } : {}), ...(icon ? { icon } : {}) }
     },

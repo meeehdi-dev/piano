@@ -32,9 +32,9 @@ let queue = []
 let sessionName
 const dialogs = new Map()
 
-// One-shot title run (`pi -p ...`): print "title\nicon" and exit, optionally after a delay.
+// One-shot title run (`pi -p ...`): print {title, icon} JSON and exit, optionally after a delay.
 if (argv.includes('-p')) {
-  setTimeout(() => { process.stdout.write('Fake Title\nrocket\n'); process.exit(0) }, Number(process.env.FAKE_PI_PRINT_DELAY || 0))
+  setTimeout(() => { process.stdout.write('{"title":"Fake Title","icon":"rocket"}\n'); process.exit(0) }, Number(process.env.FAKE_PI_PRINT_DELAY || 0))
 } else if (process.env.FAKE_PI_CRASH_ON_START) { process.stderr.write('boom\n'); process.exit(3) }
 
 const run = async (message) => {
