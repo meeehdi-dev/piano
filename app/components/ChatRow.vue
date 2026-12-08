@@ -22,14 +22,16 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
     <div class="group relative" :class="indent">
       <NuxtLink
         :to="`/chat/${chat.id}`"
-        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm text-toned hover:bg-elevated" :class="chat.active ? 'pe-16' : 'pe-9'"
+        class="flex items-center rounded-md py-1.5 ps-2 text-sm text-toned hover:bg-elevated" :class="chat.active ? 'pe-16' : 'pe-9'"
         active-class="bg-primary/10 font-medium text-highlighted"
       >
-        <ChatStatusDot :status="chat.status" :icon="chat.icon" />
-        <span class="truncate">{{ title }}</span>
-        <GitSync v-if="chat.branch" :branch="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
-        <GitStat v-if="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
-        <span v-if="chat.missing" class="shrink-0 text-xs text-muted">(removed)</span>
+        <span class="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-0.5">
+          <ChatStatusDot :status="chat.status" :icon="chat.icon" />
+          <span class="min-w-0 truncate">{{ title }}</span>
+          <GitSync icon-only v-if="chat.branch" :branch="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
+          <GitStat v-if="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
+          <span v-if="chat.missing" class="shrink-0 text-xs text-muted">(removed)</span>
+        </span>
       </NuxtLink>
       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
         <UTooltip v-if="chat.active" text="Close">
