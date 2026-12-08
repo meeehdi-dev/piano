@@ -169,7 +169,7 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   const statusFor = (file: string, lastAssistantAt?: number, seenAt?: number): ChatStatus => {
     const live = pi.live(file)
-    return computeStatus({ running: live.status === 'running', blocked: !!live.dialog, lastAssistantAt, seenAt })
+    return computeStatus({ running: live.status === 'running', blocked: !!live.dialogs.length, lastAssistantAt, seenAt })
   }
 
   // ---- list / get / entries ---------------------------------------------------------------------
@@ -449,7 +449,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const loc = yield* locate(id)
       if (pi.has(loc.file)) {
         const live = pi.live(loc.file)
-        if (live.status === 'running' || live.dialog) return yield* new Conflict({ message: 'This chat is in use' })
+        if (live.status === 'running' || live.dialogs.length) return yield* new Conflict({ message: 'This chat is in use' })
         yield* Effect.promise(() => pi.release(loc.file))
       }
       if (!loc.file.endsWith('.jsonl') || dirname(loc.file) !== sessions.dirFor(loc.cwd) || !existsSync(loc.file)) {
@@ -477,7 +477,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       return yield* Effect.gen(function*() {
         if (pi.has(loc.file)) {
           const live = pi.live(loc.file)
-          if (live.status === 'running' || live.dialog) return yield* new Conflict({ message: 'This chat is in use' })
+          if (live.status === 'running' || live.dialogs.length) return yield* new Conflict({ message: 'This chat is in use' })
           yield* Effect.promise(() => pi.release(loc.file))
         }
         const cwd = yield* prepare()

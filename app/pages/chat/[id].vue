@@ -133,15 +133,16 @@ const stop = async () => {
 watch(id, () => { pending.value = [] })
 
 // --- extension dialog
-const answering = ref(false)
-const answer = async (body: { value?: string; confirmed?: boolean; cancelled?: true }) => {
-  const d = live.value.dialog
-  if (!d || answering.value) return
-  answering.value = true
-  try { await $fetch(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId: d.requestId, ...body } }) }
+const answering = reactive(new Set<string>())
+const answer = async (requestId: string, body: { value?: string; confirmed?: boolean; cancelled?: true }) => {
+  if (answering.has(requestId)) return
+  answering.add(requestId)
+  try { await $fetch(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }) }
   catch (e) { toast.add({ title: apiError(e, 'Could not send the answer.').message, color: 'error' }) }
-  finally { answering.value = false }
+  finally { answering.delete(requestId) }
 }
+const widgetsAt = (placement: 'aboveEditor' | 'belowEditor') => Object.entries(live.value.widgets ?? {}).filter(([, w]) => w.placement === placement).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+const statusLine = computed(() => Object.entries(live.value.statuses ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, v]) => v).join(' · '))
 
 // --- load older when the top sentinel scrolls into view, keeping the viewport where it was
 const top = useTemplateRef<HTMLElement>('top')
@@ -269,8 +270,11 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
       <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick()" />
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
-        <ChatDialogCard v-if="live.dialog" :dialog="live.dialog" :busy="answering" @answer="answer" />
+        <pre v-for="[key, w] in widgetsAt('aboveEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
+        <ChatDialogCard v-for="(d, i) in live.dialogs" :key="d.requestId" :dialog="d" :first="i === 0" :busy="answering.has(d.requestId)" @answer="answer(d.requestId, $event)" />
         <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
+        <pre v-for="[key, w] in widgetsAt('belowEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
+        <p v-if="statusLine" class="text-xs text-muted truncate">{{ statusLine }}</p>
       </UContainer>
       </div>
     </template>

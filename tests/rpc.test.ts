@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ensureHost } from '../server/utils/piHost'
-import { makePi } from '../server/services/Pi'
+import { makePi, stripAnsi } from '../server/services/Pi'
 import { LineSplitter, RpcClient } from '../server/utils/rpc'
 import { thinkingLevels } from '../server/utils/thinking'
 
@@ -146,14 +146,63 @@ describe('Pi pool', () => {
     const { pi, cwd } = rig()
     const file = '/tmp/d/s.jsonl'
     await pi.send(file, cwd, 'dialog')
-    await until(() => !!pi.live(file).dialog)
-    expect(pi.live(file).dialog).toMatchObject({ requestId: 'ui1', method: 'select', options: ['Allow', 'Block'] })
+    await until(() => pi.live(file).dialogs.length > 0)
+    expect(pi.live(file).dialogs[0]).toMatchObject({ requestId: 'ui1', method: 'select', options: ['Allow', 'Block'] })
     await sleep(400) // > idleMs: still alive while blocked
     expect(pi.has(file)).toBe(true)
     await pi.answerDialog(file, { requestId: 'ui1', value: 'Allow' })
-    expect(pi.live(file).dialog).toBeUndefined()
+    expect(pi.live(file).dialogs).toEqual([])
     await until(() => pi.live(file).status === 'idle')
     await until(() => !pi.has(file))
+  })
+
+  it('queues dialogs in order; answering ui2 first leaves ui1; no idle close while pending', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/d2/s.jsonl'
+    await pi.send(file, cwd, 'dialog2')
+    await until(() => pi.live(file).dialogs.length === 2)
+    expect(pi.live(file).dialogs.map((d) => d.requestId)).toEqual(['ui1', 'ui2'])
+    await pi.answerDialog(file, { requestId: 'ui2', confirmed: true })
+    expect(pi.live(file).dialogs.map((d) => d.requestId)).toEqual(['ui1'])
+    await sleep(400)
+    expect(pi.has(file)).toBe(true)
+    await expect(pi.answerDialog(file, { requestId: 'ui2', confirmed: true })).rejects.toThrow('No such dialog')
+    await pi.answerDialog(file, { requestId: 'ui1', value: 'A' })
+    await until(() => pi.live(file).status === 'idle')
+    await pi.closeAll()
+  })
+
+  it('abort cancels pending dialogs without killing pi', async () => {
+    const { pi, cwd, log } = rig()
+    const file = '/tmp/d3/s.jsonl'
+    await pi.send(file, cwd, 'dialognosignal')
+    await until(() => pi.live(file).dialogs.length === 1)
+    expect((await pi.abort(file)).killed).toBeUndefined()
+    // abort() only writes the response to stdin; the fake logs it after replying to abort
+    await until(() => log().some((l) => l.type === 'extension_ui_response'))
+    expect(log().find((l) => l.type === 'extension_ui_response')).toMatchObject({ id: 'ui1', cancelled: true })
+    expect(pi.live(file).dialogs).toEqual([])
+    await until(() => pi.live(file).status === 'idle')
+    expect(pi.has(file)).toBe(true)
+    await pi.closeAll()
+  })
+
+  it('settling the run drops its dialogs', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/d4/s.jsonl'
+    await pi.send(file, cwd, 'dialogrun')
+    await until(() => pi.live(file).status === 'idle')
+    expect(pi.live(file).dialogs).toEqual([])
+    await pi.closeAll()
+  })
+
+  it('a dialog with a timeout removes itself', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/d5/s.jsonl'
+    await pi.send(file, cwd, 'dialogtimeout')
+    await until(() => pi.live(file).dialogs.length === 1)
+    await until(() => pi.live(file).dialogs.length === 0)
+    await pi.closeAll()
   })
 
   it('send while running → steer; abort → clear_queue before abort, texts returned', async () => {
@@ -254,6 +303,35 @@ describe('Pi pool', () => {
     await until(() => pi.live(file).status === 'error')
     expect(pi.live(file).error).toMatch(/exited unexpectedly/)
     expect(pi.has(file)).toBe(false)
+  })
+
+  it('stripAnsi removes CSI and OSC', () => {
+    expect(stripAnsi('\x1b[38;5;8mx\x1b[39m')).toBe('x')
+    expect(stripAnsi('\x1b]8;;http://a\x07link\x1b]8;;\x1b\\!')).toBe('link!')
+  })
+
+  it('statuses and widgets: set (ANSI stripped), then cleared', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/ui/s.jsonl'
+    await pi.send(file, cwd, 'uistatus hold')
+    await until(() => !!pi.live(file).statuses.usage && !!pi.live(file).widgets.w)
+    expect(pi.live(file).statuses).toEqual({ usage: 'hi there' })
+    expect(pi.live(file).widgets).toEqual({ w: { lines: ['a', 'b'], placement: 'belowEditor' } })
+    await pi.abort(file) // fake clears both on abort
+    await until(() => !Object.keys(pi.live(file).statuses).length && !Object.keys(pi.live(file).widgets).length)
+    expect(pi.live(file).widgets).toEqual({})
+    await pi.closeAll()
+  })
+
+  it('crash resets statuses and widgets', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/ui2/s.jsonl'
+    await pi.send(file, cwd, 'uistatus crash')
+    await until(() => !!pi.live(file).statuses.usage && !!pi.live(file).widgets.w)
+    await pi.abort(file) // fake exits on abort
+    await until(() => pi.live(file).status === 'error')
+    expect(pi.live(file).statuses).toEqual({})
+    expect(pi.live(file).widgets).toEqual({})
   })
 
   it('models: cached, thinking levels derived', async () => {

@@ -54,7 +54,10 @@ export interface MakePiOptions {
   }
 }
 
-const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle' })
+const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle', dialogs: [], statuses: {}, widgets: {} })
+
+/** Strips CSI and OSC escape sequences (extensions colour text via the theme). */
+export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
 
 /** piano's own runtime context must not leak into pi (Nitro/Nuxt config). HERDR_*: hygiene, so a piano started inside a herdr pane doesn't report its children into that pane. */
 const DROP_ENV = /^(HERDR_|NITRO_|NUXT_)|^(OSC7577_TOKEN|NODE_ENV|PORT|HOST)$/
@@ -102,7 +105,8 @@ interface Proc {
   live: ChatLive
   queue: { steering: string[]; followUp: string[] }
   timer?: NodeJS.Timeout
-  dialogTimer?: NodeJS.Timeout
+  /** Pending dialogs; `run`: it arrived while a run was active (pi drops those when the run settles). */
+  dialogs: Map<string, { timer?: NodeJS.Timeout; run: boolean }>
   closing: boolean
   /** Set when backed by the pi host. */
   host?: HostChild
@@ -132,14 +136,21 @@ export const makePi = (o: MakePiOptions) => {
   /** Idle close: 60 s after the run settled, unless a dialog is pending or a run is active. */
   const touch = (p: Proc) => {
     clearTimeout(p.timer)
-    if (p.live.status === 'running' || p.live.dialog || p.closing || (p.key && holds.get(p.key))) return
+    if (p.live.status === 'running' || p.live.dialogs.length || p.closing || (p.key && holds.get(p.key))) return
     p.timer = setTimeout(() => { void closeProc(p) }, idleMs)
   }
+
+  const dropDialog = (p: Proc, id: string) => {
+    clearTimeout(p.dialogs.get(id)?.timer)
+    p.dialogs.delete(id)
+    p.live.dialogs = p.live.dialogs.filter((d) => d.requestId !== id)
+  }
+  const clearDialogs = (p: Proc) => { for (const id of [...p.dialogs.keys()]) dropDialog(p, id) }
 
   const closeProc = async (p: Proc, termMs?: number) => {
     p.closing = true
     clearTimeout(p.timer)
-    clearTimeout(p.dialogTimer)
+    clearDialogs(p)
     await p.client.close(termMs)
   }
 
@@ -192,6 +203,7 @@ export const makePi = (o: MakePiOptions) => {
       case 'agent_settled':
         live.status = live.error ? 'error' : 'idle'
         live.text = ''; delete live.thinking; live.tools = []
+        for (const [id, d] of [...p.dialogs]) if (d.run) dropDialog(p, id)
         p.queue = { steering: [], followUp: [] }
         touch(p)
         emit(p.key, { type: 'queue', ...p.queue })
@@ -202,21 +214,36 @@ export const makePi = (o: MakePiOptions) => {
         return
       case 'extension_ui_request': {
         if (r.method === 'notify') { emit(p.key, { type: 'notify', message: String(r.message ?? ''), level: r.notifyType ?? 'info' }); return }
+        if (r.method === 'setStatus') {
+          if (typeof r.statusKey !== 'string') return
+          if (typeof r.statusText === 'string') live.statuses[r.statusKey] = stripAnsi(r.statusText).replace(/[\r\n]+/g, ' ')
+          else delete live.statuses[r.statusKey]
+          break
+        }
+        if (r.method === 'setWidget') {
+          if (typeof r.widgetKey !== 'string') return
+          if (Array.isArray(r.widgetLines)) {
+            live.widgets[r.widgetKey] = {
+              lines: r.widgetLines.filter((l: unknown) => typeof l === 'string').map(stripAnsi),
+              placement: r.widgetPlacement === 'belowEditor' ? 'belowEditor' : 'aboveEditor',
+            }
+          } else delete live.widgets[r.widgetKey]
+          break
+        }
         if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
         if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
         if (r.placeholder !== undefined) d.placeholder = r.placeholder
         if (r.prefill !== undefined) d.prefill = r.prefill
-        live.dialog = d
+        dropDialog(p, r.id)
+        live.dialogs.push(d)
         clearTimeout(p.timer)
-        clearTimeout(p.dialogTimer)
         // pi auto-resolves on its own timeout; mirror that so the card does not linger.
-        if (typeof r.timeout === 'number') {
-          p.dialogTimer = setTimeout(() => {
-            if (live.dialog?.requestId === r.id) { delete live.dialog; touch(p); pushLive(p) }
-          }, r.timeout)
-        }
+        const timer = typeof r.timeout === 'number'
+          ? setTimeout(() => { dropDialog(p, r.id); touch(p); pushLive(p) }, r.timeout)
+          : undefined
+        p.dialogs.set(r.id, { timer, run: live.status === 'running' })
         break
       }
       default: return
@@ -227,7 +254,7 @@ export const makePi = (o: MakePiOptions) => {
   const onExit = (p: Proc) => {
     if (p.detached) return
     clearTimeout(p.timer)
-    clearTimeout(p.dialogTimer)
+    clearDialogs(p)
     if (p.key && procs.get(p.key) === p) procs.delete(p.key)
     if (p.closing) {
       p.live = emptyLive()
@@ -235,7 +262,9 @@ export const makePi = (o: MakePiOptions) => {
       const tail = p.client.stderrTail.trim()
       p.live.status = 'error'
       p.live.error = `pi exited unexpectedly${tail ? `: ${tail.slice(-300)}` : ''}`
-      delete p.live.dialog
+      p.live.dialogs = []
+      p.live.statuses = {}
+      p.live.widgets = {}
       if (p.key) crashed.set(p.key, structuredClone(p.live))
     }
     pushLive(p)
@@ -253,7 +282,7 @@ export const makePi = (o: MakePiOptions) => {
   }
 
   const newProc = (child: ConstructorParameters<typeof RpcClient>[0], cwd: string, key?: string): Proc => {
-    const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, closing: false, agentStarts: 0 }
+    const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, dialogs: new Map(), closing: false, agentStarts: 0 }
     if (child instanceof HostChildClass) p.host = child
     p.client.on((r) => onEvent(p, r))
     void p.client.exited.then(() => onExit(p))
@@ -333,7 +362,7 @@ export const makePi = (o: MakePiOptions) => {
         const child = await h.attach(c.id)
         const p = newProc(child, String(c.meta?.cwd ?? ''), key)
         await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
-        if (c.running && p.live.status === 'idle' && !p.live.dialog) p.live.status = 'running'
+        if (c.running && p.live.status === 'idle' && !p.live.dialogs.length) p.live.status = 'running'
         adopt(p)
       } catch (e) { console.error('[piano] pi host: could not attach', c.id, e) }
     }
@@ -425,7 +454,13 @@ export const makePi = (o: MakePiOptions) => {
       let q: { steering?: string[]; followUp?: string[] } | undefined
       try {
         q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
-        await p.client.request({ type: 'abort' }, o.abortMs ?? 60_000)
+        const aborting = p.client.request({ type: 'abort' }, o.abortMs ?? 60_000)
+        // pi never tells us when it drops a dialog; editor() and subagent confirms have no signal, so cancel them or they hang.
+        await Promise.all(p.live.dialogs.map((d) => p.client.send({ type: 'extension_ui_response', id: d.requestId, cancelled: true }).catch(() => {})))
+        clearDialogs(p)
+        touch(p)
+        pushLive(p)
+        await aborting
       } catch (e) {
         if (!p.client.alive) return { cleared: [] }
         const cleared = q ? [...(q.steering ?? []), ...(q.followUp ?? [])] : queuedTexts(p)
@@ -453,11 +488,10 @@ export const makePi = (o: MakePiOptions) => {
     /** Answers the pending dialog (`extension_ui_response`). */
     async answerDialog(file: string, r: { requestId: string; value?: string; confirmed?: boolean; cancelled?: boolean }) {
       const p = procs.get(file)
-      if (!p || p.live.dialog?.requestId !== r.requestId) throw new PiError({ message: 'No such dialog' })
+      if (!p || !p.dialogs.has(r.requestId)) throw new PiError({ message: 'No such dialog' })
       const body = r.cancelled ? { cancelled: true } : r.confirmed !== undefined ? { confirmed: r.confirmed } : { value: r.value ?? '' }
       await p.client.send({ type: 'extension_ui_response', id: r.requestId, ...body })
-      clearTimeout(p.dialogTimer)
-      delete p.live.dialog
+      dropDialog(p, r.requestId)
       touch(p)
       pushLive(p)
     },
@@ -500,7 +534,7 @@ export const makePi = (o: MakePiOptions) => {
       for (const p of [...procs.values()]) {
         if (!p.host) continue
         p.detached = true
-        clearTimeout(p.timer); clearTimeout(p.dialogTimer)
+        clearTimeout(p.timer); clearDialogs(p)
         procs.delete(p.key!)
         p.host.detach()
       }

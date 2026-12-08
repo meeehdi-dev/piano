@@ -55,7 +55,12 @@ export interface ChatLive {
   status: 'idle' | 'running' | 'error'
   /** Set when status is 'error': why the last run ended without an answer. */
   error?: string
-  dialog?: ChatDialog
+  /** Pending extension dialogs, oldest first. */
+  dialogs: ChatDialog[]
+  /** Extension status lines by key (ANSI stripped). */
+  statuses: Record<string, string>
+  /** Extension widgets by key (ANSI stripped). */
+  widgets: Record<string, { lines: string[]; placement: 'aboveEditor' | 'belowEditor' }>
 }
 
 export type ChatStatus = 'idle' | 'running' | 'blocked' | 'done'

@@ -54,7 +54,29 @@ const run = async (message) => {
     if (message.includes('slow')) await new Promise((r) => setTimeout(r, 300))
     out({ type: 'tool_execution_end', toolCallId: 's1', toolName: 'subagent', result: { content: [{ type: 'text', text: 'done' }], details: { mode: 'single', isError: false, results: [{ agent: 'scout', agentSource: 'user', task: 'look', status: 'completed', messages: [] }] } }, isError: false })
   }
-  if (message.includes('dialog')) {
+  if (message.includes('uistatus')) {
+    out({ type: 'extension_ui_request', id: 'u1', method: 'setStatus', statusKey: 'usage', statusText: '\x1b[38;5;8mhi\x1b[39m\nthere' })
+    out({ type: 'extension_ui_request', id: 'u2', method: 'setWidget', widgetKey: 'w', widgetLines: ['\x1b[1ma\x1b[22m', 'b'], widgetPlacement: 'belowEditor' })
+    await new Promise((r) => dialogs.set('abort', r)) // gated on abort, not wall-clock
+    if (!message.includes('crash')) {
+      out({ type: 'extension_ui_request', id: 'u3', method: 'setStatus', statusKey: 'usage' })
+      out({ type: 'extension_ui_request', id: 'u4', method: 'setWidget', widgetKey: 'w' })
+    }
+  }
+  if (message.includes('dialog2')) {
+    out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'One?', options: ['A', 'B'] })
+    out({ type: 'extension_ui_request', id: 'ui2', method: 'confirm', title: 'Two?' })
+    await Promise.all(['ui1', 'ui2'].map((id) => new Promise((r) => dialogs.set(id, r))))
+  } else if (message.includes('dialognosignal')) {
+    // like pi's editor(): no signal, so only a response (or abort) ends it
+    out({ type: 'extension_ui_request', id: 'ui1', method: 'editor', title: 'Edit' })
+    await new Promise((r) => { dialogs.set('ui1', () => { log({ kind: 'got', what: 'response' }); r() }); dialogs.set('abort', () => { log({ kind: 'got', what: 'abort' }); r() }) })
+  } else if (message.includes('dialogrun')) {
+    out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'Allow?', options: ['Allow', 'Block'] })
+  } else if (message.includes('dialogtimeout')) {
+    out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'Allow?', options: ['Allow', 'Block'], timeout: 50 })
+    await new Promise((r) => setTimeout(r, 400))
+  } else if (message.includes('dialog')) {
     out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'Allow?', options: ['Allow', 'Block'] })
     await new Promise((r) => dialogs.set('ui1', r))
   }
@@ -89,7 +111,7 @@ const handle = (c) => {
       void run(c.message)
       return
     case 'clear_queue': { const s = queue; queue = []; return res(c, { steering: s, followUp: [] }) }
-    case 'abort': dialogs.get('hold')?.(); return res(c)
+    case 'abort': dialogs.get('hold')?.(); dialogs.get('abort')?.(); return res(c)
     case 'set_model': return res(c, { provider: c.provider, id: c.modelId })
     case 'set_thinking_level': return res(c)
     case 'set_session_name': sessionName = c.name; return res(c)

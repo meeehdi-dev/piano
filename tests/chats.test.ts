@@ -182,7 +182,7 @@ describe('Chats: model patch, seen, dialog', () => {
     const r = rig()
     r.chatFile(ID, BASIC)
     await Effect.runPromise(r.chats.send(ID, body('dialog')))
-    await until(() => !!r.pi.live(readdirFile(r)).dialog)
+    await until(() => !!r.pi.live(readdirFile(r)).dialogs.length)
     expect((await Effect.runPromise(r.chats.list()))[0]!.status).toBe('blocked')
     await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'ui1', value: 'Allow' }))
     expect((await fail(r.chats.answerUi(ID, { requestId: 'ui1', value: 'Allow' })))._tag).toBe('Conflict')

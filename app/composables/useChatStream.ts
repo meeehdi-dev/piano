@@ -2,7 +2,7 @@ import type { ChatEntriesPage, ChatLive, ChatMessage, ChatUpdate } from '#shared
 
 export interface Notice { message: string; color: 'info' | 'warning' | 'error' }
 
-const IDLE: ChatLive = { text: '', tools: [], status: 'idle' }
+const IDLE: ChatLive = { text: '', tools: [], status: 'idle', dialogs: [], statuses: {}, widgets: {} }
 
 /** Live view of one chat over SSE. Client only; closes on unmount or when `id` changes. */
 export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true), onNotify?: (n: Notice) => void) => {

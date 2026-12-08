@@ -10,17 +10,21 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const H = '__host'
 
+const stickyKey = (m) => m?.type === 'extension_ui_request' && (m.method === 'setStatus' ? `s:${m.statusKey}` : m.method === 'setWidget' ? `w:${m.widgetKey}` : null)
+/** Latest setStatus / setWidget request per key (clears included, so they replay as deletes). */
+const sticky = (buffer) => [...new Map(buffer.flatMap((m) => { const k = stickyKey(m); return k ? [[k, m]] : [] })).values()]
+
 /** Replay buffer: what a late attacher needs to rebuild the live view of the current turn. */
 export function compact(buffer, msg) {
   const t = msg?.type
   if (t === 'response') return buffer
-  if (t === 'agent_start' || t === 'agent_settled') return [msg]
+  if (t === 'agent_start' || t === 'agent_settled') return [...sticky(buffer), msg]
   if (t === 'extension_ui_response') return buffer.filter((m) => !(m.type === 'extension_ui_request' && m.id === msg.id))
   if (t === 'queue_update') return [...buffer.filter((m) => m.type !== 'queue_update'), msg]
   if (t === 'message_start' && msg.message?.role === 'assistant') {
     const q = buffer.findLast((m) => m.type === 'queue_update')
-    const keep = buffer.filter((m) => m.type === 'agent_start' || m === q || m.type === 'extension_ui_request')
-    return [...keep, msg]
+    const keep = buffer.filter((m) => m.type === 'agent_start' || m === q || (m.type === 'extension_ui_request' && !stickyKey(m)))
+    return [...sticky(buffer), ...keep, msg]
   }
   return [...buffer, msg]
 }

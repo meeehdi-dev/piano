@@ -35,6 +35,18 @@ describe('compact', () => {
     expect(compact([as, ui, ui2], { type: 'extension_ui_response', id: 'u1' })).toEqual([as, ui2])
   })
   it('queue_update replaces older', () => expect(compact([as, q1, ui], q2)).toEqual([as, ui, q2]))
+  describe.each([['setStatus', 'statusKey', 'statusText'], ['setWidget', 'widgetKey', 'widgetLines']])('%s', (method, key, val) => {
+    const r = (k: string, v?: string) => ({ type: 'extension_ui_request', id: `${k}${v}`, method, [key]: k, ...(v ? { [val]: v } : {}) })
+    const settled = { type: 'agent_settled' }
+    it('survives resets', () => {
+      expect(compact([as, r('a', 'x'), ui], settled)).toEqual([r('a', 'x'), settled])
+      expect(compact([r('a', 'x'), as], ast)).toEqual([r('a', 'x'), as, ast])
+    })
+    it('later set or clear replaces, other key kept', () => {
+      expect(compact([r('a', 'x'), r('b', 'y'), r('a', 'z')], settled)).toEqual([r('a', 'z'), r('b', 'y'), settled])
+      expect(compact([r('a', 'x'), r('b', 'y'), r('a')], as)).toEqual([r('a'), r('b', 'y'), as])
+    })
+  })
   it('other events append', () => expect(compact([as], { type: 'x' })).toEqual([as, { type: 'x' }]))
 })
 
