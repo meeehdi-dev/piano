@@ -104,9 +104,9 @@ const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? []
         <div class="flex items-center gap-2">
           <IconPicker v-model="ra.editIcon.value" label="Chat icon" fallback="message-square" />
           <UInput v-model="ra.editName.value" required placeholder="Chat name" aria-label="Chat name" class="flex-1" autofocus />
-        </div>
-        <div>
-          <UButton label="Regenerate" icon="i-lucide-sparkles" color="neutral" variant="soft" size="sm" :loading="ra.editSuggesting.value" :aria-busy="ra.editSuggesting.value" @click="ra.regenerate" />
+          <UTooltip text="Regenerate with the small model">
+            <UButton icon="i-lucide-sparkles" color="neutral" variant="soft" aria-label="Regenerate name and icon" :loading="ra.editSuggesting.value" :aria-busy="ra.editSuggesting.value" @click="ra.regenerate" />
+          </UTooltip>
         </div>
         <p v-if="ra.editError.value" role="alert" class="text-sm text-error">{{ ra.editError.value }}</p>
       </form>
