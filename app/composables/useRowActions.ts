@@ -34,18 +34,19 @@ export const useRowActions = () => {
   const openProjectForm = (p?: Project) => { formProject.value = p; formToken.value++; formOpen.value = true }
   const openRepoPicker = (p: Project) => { pickerProject.value = p; pickerOpen.value = true }
 
-  const confirmDeleteChat = async () => {
-    const pending = chatPending.value
-    if (!pending || chatDeleting.value) return
+  const deleteChat = async (chat: ChatSummary, onDone?: () => unknown) => {
+    if (chatDeleting.value) return
     chatDeleting.value = true
     try {
-      await removeChat(pending.chat.id)
-      if (chatPending.value?.chat.id === pending.chat.id) chatPending.value = undefined
-      if (route.path === `/chat/${pending.chat.id}`) await navigateTo(newChatPath(pending.chat))
+      await removeChat(chat.id)
+      if (chatPending.value?.chat.id === chat.id) chatPending.value = undefined
+      if (route.path === `/chat/${chat.id}`) await navigateTo(newChatPath(chat))
       await refreshChats()
-      await pending.onDone?.()
+      await onDone?.()
     } catch (e) { fail(e, 'Could not delete the chat.') } finally { chatDeleting.value = false }
   }
+
+  const confirmDeleteChat = () => chatPending.value && deleteChat(chatPending.value.chat, chatPending.value.onDone)
 
   const confirmMoveChat = async () => {
     const pending = moveChat.value
@@ -159,7 +160,7 @@ export const useRowActions = () => {
     editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
     moveToChat, moveToTarget, moveToError, moveToBusy, chatsCwd, askMoveTo, confirmMoveTo,
     chatItems, projectItems, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm, openRepoPicker, addPickedRepo,
-    confirmDeleteChat, confirmDeleteProject,
+    confirmDeleteChat, deleteChat, confirmDeleteProject,
     chatPending, chatDeleting, projectPending, projectDeleting, formOpen, formToken, formProject, pickerProject, pickerOpen, pickerBusy,
   }
 }
