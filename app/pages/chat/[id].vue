@@ -92,6 +92,8 @@ const { collapsed: toolsCollapsed, lg, open: toolsOpen, expanded: toolsExpanded,
 watch(id, () => { toolsOpen.value = false })
 watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
+const textOf = (m: ChatMessage) => m.parts.flatMap(x => x.type === 'text' ? [x.text] : []).join('\n')
+const history = computed(() => promptHistory([...(chat.value?.prompts ?? []).toReversed(), ...messages.value.filter(m => m.role === 'user').map(textOf), ...open.value.map(p => p.text)]))
 const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
   const text = normalizeMessage(input.value)
@@ -266,7 +268,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick()" />
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <ChatDialogCard v-if="live.dialog" :dialog="live.dialog" :busy="answering" @answer="answer" />
-        <ChatComposer v-model="input" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
+        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
       </UContainer>
       </div>
     </template>

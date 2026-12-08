@@ -2,7 +2,7 @@
 import type { ChatModel } from '#shared/types/chat'
 import type { TokenMap } from '#shared/utils/attachments'
 
-const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string }>(), { status: 'ready' })
+const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string; history?: string[] }>(), { status: 'ready', history: () => [] })
 const emit = defineEmits<{ submit: []; stop: [] }>()
 const text = defineModel<string>({ default: '' })
 const model = defineModel<ChatModel | null>('model', { default: null })
@@ -11,10 +11,13 @@ const model = defineModel<ChatModel | null>('model', { default: null })
 const map: TokenMap = new Map()
 const display = ref(collapse(text.value, map))
 let lastEmitted = text.value
+let nav = -1 // ArrowUp/Down prompt history index, -1 = not browsing
+watch(() => props.history, (h) => { if (nav >= 0) nav = h.indexOf(text.value) }) // keep place when the list refreshes
 watch(display, (d) => { text.value = lastEmitted = expand(d, map) })
 watch(text, (t) => {
   if (t === lastEmitted) return
   lastEmitted = t
+  nav = -1
   if (!t) map.clear()
   display.value = collapse(t, map)
 })
@@ -76,6 +79,18 @@ function onPick(e: Event) {
 
 function onKeydown(e: KeyboardEvent) {
   const el = taEl()
+  if (el && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.isComposing && e.keyCode !== 229 && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && el.selectionStart === el.selectionEnd) {
+    const dir = e.key === 'ArrowUp' ? -1 : 1
+    const atEdge = dir < 0 ? el.selectionStart === 0 : nav >= 0 && el.selectionStart === el.value.length
+    const r = atEdge ? navigateHistory(nav, props.history, dir, expand(display.value, map)) : null
+    if (r) {
+      e.preventDefault()
+      nav = r.index
+      display.value = collapse(r.text, map)
+      setCursor(dir < 0 ? 0 : display.value.length)
+      return
+    }
+  }
   if (!el || (e.key !== 'Backspace' && e.key !== 'Delete') || el.selectionStart !== el.selectionEnd) return
   const r = deleteTokenAt(display.value, el.selectionStart, e.key, map)
   if (!r) return

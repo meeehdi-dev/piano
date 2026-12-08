@@ -101,7 +101,7 @@ describe('Chats: create', () => {
     expect(cmds.indexOf('set_model')).toBeLessThan(cmds.indexOf('prompt'))
     expect(r.piLogs().find((l) => l.kind === 'start').argv).not.toContain('--session')
     expect(await Effect.runPromise(r.chats.list())).toMatchObject([{ id, title: 'first message', status: 'running' }])
-    expect(await Effect.runPromise(r.chats.get(id))).toMatchObject({ cwd: r.chatsCwd, title: 'first message' })
+    expect(await Effect.runPromise(r.chats.get(id))).toMatchObject({ cwd: r.chatsCwd, title: 'first message', prompts: ['first message'] })
     await r.close()
   })
 
