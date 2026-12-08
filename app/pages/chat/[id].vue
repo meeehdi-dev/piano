@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChatDetail, ChatMessage, ChatModel } from '#shared/types/chat'
+import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/types/chat'
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
@@ -12,7 +12,7 @@ const found = computed(() => !!chat.value)
 const title = computed(() => chats.value.find(c => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'))
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
-const { messages, live, queued, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
+const { messages, live, queued, alive, connection, reconnect, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
 const { guard } = useTrust()
 
 // --- optimistic user messages; dropped when the real entry (newer seq, same text) arrives
@@ -56,10 +56,29 @@ watch(() => live.value.status, async (s, prev) => {
   }
 })
 
+const conn = useChatConn()
+watch([connection, chatStatus, alive], () => {
+  conn.value = connection.value !== 'open' || chatStatus.value === 'submitted' ? 'connecting' : alive.value ? 'ready' : 'idle'
+}, { immediate: true })
+onBeforeUnmount(() => { conn.value = null })
+
+// --- tools sidebar: every tool since the last sent user message; opens at the first tool, closes when the user sends
+// shortcut: after a reload subagent cards fall back to the result text, persist details if that matters
+const agentCache = new Map<string, SubagentView[]>()
+watch(() => live.value.tools, (ts) => { for (const t of ts ?? []) if (t.agents) agentCache.set(t.id, t.agents) }, { deep: true, immediate: true })
+watch(id, () => agentCache.clear())
+const tools = computed(() => toolsSinceLastUser(rows.value).map(t => t.agents ? t : { ...t, agents: agentCache.get(t.id) }))
+const toolsShown = computed(() => tools.value.length > 0)
+const toolsRunning = computed(() => running.value ? tools.value.filter(t => t.result === undefined).length : 0)
+const toolsOpen = ref(false)
+watch(id, () => { toolsOpen.value = false })
+watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
+
 const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
   const text = normalizeMessage(input.value)
   if (!text) return
+  if (connection.value !== 'open') reconnect()
   const p: Pending = { requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), queued: running.value }
   pending.value.push(p)
   input.value = ''
@@ -105,7 +124,7 @@ const answer = async (body: { value?: string; confirmed?: boolean; cancelled?: t
 // --- load older when the top sentinel scrolls into view, keeping the viewport where it was
 const top = useTemplateRef<HTMLElement>('top')
 const content = useTemplateRef<HTMLElement>('content')
-const { stuck, stick, anchor } = useStickToBottom(content, id)
+const { stuck, below, stick, anchor } = useStickToBottom(content, id)
 const older = async () => {
   const sc = scrollParent(top.value)
   if (stuck.value && sc && sc.scrollHeight > sc.clientHeight) return
@@ -158,14 +177,23 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 </script>
 
 <template>
-  <UDashboardPanel :ui="{ body: 'p-0 sm:p-0 gap-0' }">
+  <div class="flex min-w-0 flex-1">
+  <UDashboardPanel :ui="{ body: ['p-0 sm:p-0 gap-0', toolsShown && 'lg:rounded-tr-lg'] }">
     <template #header>
       <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
           <UDashboardSidebarCollapse color="neutral" />
         </template>
         <template v-if="found" #right>
-          <span :class="['px-2 text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']" :aria-label="`Context usage ${usage.text}`">{{ usage.text }}</span>
+          <UButton v-if="tools.length" class="relative lg:hidden" icon="i-lucide-list-checks" color="neutral" variant="ghost" aria-label="Tools" @click="toolsOpen = true">
+            <template v-if="toolsRunning" #trailing><UBadge :label="toolsRunning" size="sm" color="warning" /></template>
+          </UButton>
+          <UTooltip :text="`Context usage ${usage.text}`">
+            <span class="flex items-center gap-2 px-2" role="group" :aria-label="`Context usage ${usage.text}`">
+              <UProgress v-if="usage.pct !== undefined" class="w-20" size="xs" :model-value="usage.pct" :color="usage.color ?? 'primary'" :ui="{ base: 'bg-accented' }" aria-hidden="true" />
+              <span :class="['text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']">{{ usage.text }}</span>
+            </span>
+          </UTooltip>
         </template>
       </UDashboardNavbar>
     </template>
@@ -187,10 +215,10 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
-        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
+        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
-              <UChatReasoning v-if="part.type === 'reasoning'" :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text">
+              <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && !live.text" />
               </UChatReasoning>
               <ChatToolCall v-else-if="part.type === 'tool'" :tool="part" :running="!!rowById.get(message.id)?.live || (live.status === 'running' && liveIds.has(part.id))" />
@@ -207,7 +235,8 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
     </template>
 
     <template v-if="found" #footer>
-      <div class="bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
+      <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
+      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick()" />
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <ChatDialogCard v-if="live.dialog" :dialog="live.dialog" :busy="answering" @answer="answer" />
         <ChatComposer v-model="input" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
@@ -215,4 +244,27 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       </div>
     </template>
   </UDashboardPanel>
+
+  <UDashboardSidebar
+    v-if="found"
+    id="tools"
+    side="right"
+    resizable
+    :min-size="240"
+    :max-size="640"
+    :default-size="360"
+    :toggle="false"
+    :auto-close="false"
+    :menu="{ side: 'right' }"
+    :open="toolsOpen"
+    class="min-w-0 bg-(--ui-bg-base)"
+    :class="!toolsShown && 'lg:w-0!'"
+    :inert="!toolsShown"
+    :ui="{ content: 'bg-(--ui-bg-base)', body: 'lg:min-w-(--width)', handle: toolsShown ? '' : 'lg:hidden' }"
+    @update:open="v => { if (!v) toolsOpen = false }"
+  >
+    <template #header><h2 class="text-sm font-semibold text-muted">Tools</h2></template>
+    <ChatToolsPanel :tools="tools" :running="live.status === 'running'" />
+  </UDashboardSidebar>
+  </div>
 </template>

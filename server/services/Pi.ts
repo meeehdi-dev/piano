@@ -7,6 +7,7 @@ import type { ChatDialog, ChatLive, ChatModel, ModelOption } from '../../shared/
 import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, type HostClient, type HostOptions } from '../utils/piHost'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
 import { normIcon } from '../utils/icons'
+import { subagentView } from '../utils/subagent'
 import { thinkingLevels } from '../utils/thinking'
 import { AppConfig } from './Config'
 import { defaultAgentDir, Trust, TrustRequired } from './Trust'
@@ -104,6 +105,8 @@ export const makePi = (o: MakePiOptions) => {
   /** Last live state of sessions whose process crashed, until the next send. */
   const crashed = new Map<string, ChatLive>()
   const subs = new Map<string, Set<(e: PiEvent) => void>>()
+  /** Open SSE streams per session file: no idle close while > 0. */
+  const holds = new Map<string, number>()
   let host: HostClient | undefined
   let modelCache: { at: number; models: ModelOption[] } | undefined
 
@@ -115,7 +118,7 @@ export const makePi = (o: MakePiOptions) => {
   /** Idle close: 60 s after the run settled, unless a dialog is pending or a run is active. */
   const touch = (p: Proc) => {
     clearTimeout(p.timer)
-    if (p.live.status === 'running' || p.live.dialog || p.closing) return
+    if (p.live.status === 'running' || p.live.dialog || p.closing || (p.key && holds.get(p.key))) return
     p.timer = setTimeout(() => { void closeProc(p) }, idleMs)
   }
 
@@ -156,7 +159,18 @@ export const makePi = (o: MakePiOptions) => {
         if (r.message.stopReason === 'error') live.error = String(r.message.errorMessage ?? 'The model request failed')
         break
       case 'tool_execution_start': upsertTool(p, { id: r.toolCallId, name: r.toolName, args: r.args }); break
-      case 'tool_execution_end': upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError }); break
+      case 'tool_execution_update': {
+        // shortcut: keeps the last 4000 chars, raise if real tools need more
+        const agents = subagentView(r.toolName, r.partialResult?.details)
+        upsertTool(p, { id: r.toolCallId, name: r.toolName, partial: text(r.partialResult).slice(-4000), ...(agents ? { agents } : {}) })
+        break
+      }
+      case 'tool_execution_end': {
+        const agents = subagentView(r.toolName, r.result?.details)
+        upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError, ...(agents ? { agents } : {}) })
+        delete p.live.tools.find((x) => x.id === r.toolCallId)!.partial
+        break
+      }
       case 'agent_settled':
         live.status = live.error ? 'error' : 'idle'
         live.text = ''; delete live.thinking; live.tools = []
@@ -231,8 +245,17 @@ export const makePi = (o: MakePiOptions) => {
   /** `direct`: always a plain child (short-lived helpers: models, fork); else through the host when in use. */
   const startChild = async (args: string[], cwd: string, key?: string, direct = false): Promise<Proc> => {
     await ready
-    const p = host && !direct
-      ? newProc(await host.spawn({ args, cwd, env: childEnv(o.env ?? process.env), meta: { ...(key ? { key } : {}), cwd } }), cwd, key)
+    const hostSpawn = (h: HostClient) => h.spawn({ args, cwd, env: childEnv(o.env ?? process.env), meta: { ...(key ? { key } : {}), cwd } })
+    let hc: HostChild | undefined
+    if (host && !direct) {
+      try { hc = await hostSpawn(host) } catch (e: any) {
+        if (e?.code !== 'ENOENT' && e?.code !== 'ECONNREFUSED') throw e
+        const h = await restartHost() // the host exited (idle exit): start a new one
+        if (h) hc = await hostSpawn(h)
+      }
+    }
+    const p = hc
+      ? newProc(hc, cwd, key)
       : newProc(spawn(o.piBin, args, { cwd, env: childEnv(o.env ?? process.env), stdio: ['pipe', 'pipe', 'pipe'] }), cwd, key)
     try {
       const st = await p.client.request<PiState>({ type: 'get_state' })
@@ -243,6 +266,20 @@ export const makePi = (o: MakePiOptions) => {
     }
     return p
   }
+
+  let restarting: Promise<HostClient | undefined> | undefined
+  /** The host is gone: start a fresh one (shared by concurrent callers). undefined = spawn directly from now on. */
+  const restartHost = () => restarting ??= (async () => {
+    try {
+      const h = await ensureHost(o.host!)
+      if ((await h.hello()).version !== hostVersion(o.host!.script)) { await h.retire(); throw new Error('pi host is outdated; retired it') }
+      return host = h
+    } catch (e) {
+      host = undefined
+      console.error('[piano] pi host could not restart, spawning directly:', e instanceof Error ? e.message : e)
+      return undefined
+    }
+  })().finally(() => { restarting = undefined })
 
   const adopt = (p: Proc) => {
     if (!p.key) return
@@ -386,6 +423,20 @@ export const makePi = (o: MakePiOptions) => {
     queued: (file: string) => structuredClone(procs.get(file)?.queue ?? { steering: [], followUp: [] }),
     /** True while a pi process holds the session (or is starting). */
     has: (file: string) => procs.has(file) || spawning.has(file),
+    /** Keeps the process from idle-closing until the returned release runs (idempotent). */
+    hold(file: string): () => void {
+      holds.set(file, (holds.get(file) ?? 0) + 1)
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        const left = (holds.get(file) ?? 1) - 1
+        if (left > 0) { holds.set(file, left); return }
+        holds.delete(file)
+        const p = procs.get(file)
+        if (p) touch(p)
+      }
+    },
     subscribe(file: string, cb: (e: PiEvent) => void) {
       let s = subs.get(file)
       if (!s) subs.set(file, s = new Set())

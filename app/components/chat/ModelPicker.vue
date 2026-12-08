@@ -16,7 +16,8 @@ const setLevel = (thinkingLevel: string) => {
 }
 
 const isDefault = computed(() => !!current.value && isPiDefault(current.value))
-const label = computed(() => triggerLabel(current.value, model.value?.thinkingLevel) || 'Model')
+const label = computed(() => (current.value && shortName(current.value.name)) || 'Model')
+const level = computed(() => capitalise(model.value?.thinkingLevel ?? ''))
 
 const modelItem = (m: (typeof models.value)[number]): DropdownMenuItem => ({
   label: shortName(m.name),
@@ -32,38 +33,46 @@ const items = computed<DropdownMenuItem[][]>(() => {
   const first = top.map(modelItem)
   if (current.value && other.includes(current.value)) first.push(modelItem(current.value))
   if (other.length) first.push({ label: 'Other', icon: 'i-lucide-ellipsis', children: other.map(modelItem) })
-  const groups: DropdownMenuItem[][] = [first]
-  if (levels.value.length) {
-    groups.push([{
-      label: 'Thinking',
-      icon: 'i-lucide-brain',
-      children: levels.value.map(l => ({
-        label: capitalise(l),
-        type: 'checkbox' as const,
-        checked: model.value?.thinkingLevel === l,
-        onUpdateChecked: () => setLevel(l),
-      })),
-    }])
-  }
-  return groups
+  return [first]
 })
+
+const levelItems = computed<DropdownMenuItem[]>(() => levels.value.map(l => ({
+  label: capitalise(l),
+  type: 'checkbox' as const,
+  checked: model.value?.thinkingLevel === l,
+  onUpdateChecked: () => setLevel(l),
+  onSelect: (e: Event) => e.preventDefault(),
+})))
 </script>
 
 <template>
-  <UDropdownMenu :items="items" :content="{ align: 'start' }">
-    <UButton
-      color="neutral"
-      variant="ghost"
-      size="sm"
-      trailing-icon="i-lucide-chevron-down"
-      :icon="isDefault ? 'i-lucide-pin' : undefined"
-      :title="isDefault ? 'pi default' : undefined"
-      :aria-label="`Model: ${label}${isDefault ? ', pi default' : ''}`"
-      :ui="{ label: 'truncate max-w-24 sm:max-w-64' }"
-      :label="label"
-    />
-    <template #item-label="{ item }">
-      {{ item.label }}<span v-if="item.srHint" class="sr-only">{{ item.srHint }}</span>
-    </template>
-  </UDropdownMenu>
+  <div class="flex gap-1">
+    <UDropdownMenu :items="items" :content="{ align: 'start' }">
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        icon="i-lucide-cpu"
+        trailing-icon="i-lucide-chevron-down"
+        :title="isDefault ? 'pi default' : undefined"
+        :aria-label="`Model: ${label}${isDefault ? ', pi default' : ''}`"
+        :ui="{ label: 'truncate max-w-24 sm:max-w-64' }"
+        :label="label"
+      />
+      <template #item-label="{ item }">
+        {{ item.label }}<span v-if="item.srHint" class="sr-only">{{ item.srHint }}</span>
+      </template>
+    </UDropdownMenu>
+    <UDropdownMenu v-if="levels.length" :items="levelItems" :content="{ align: 'start' }">
+      <UButton
+        color="neutral"
+        variant="ghost"
+        size="sm"
+        icon="i-lucide-brain"
+        trailing-icon="i-lucide-chevron-down"
+        :aria-label="`Thinking: ${level}`"
+        :label="level"
+      />
+    </UDropdownMenu>
+  </div>
 </template>

@@ -1,6 +1,8 @@
+export const NEAR = 24
+
 // Stuck stays true until the user scrolls away; layout shifts and clamping never unstick.
 export const nextStuck = (stuck: boolean, distanceFromBottom: number, userIntent: boolean): boolean =>
-  distanceFromBottom <= 2 ? true : userIntent ? false : stuck
+  distanceFromBottom <= NEAR ? true : userIntent ? false : stuck
 
 // Keeps the visible bottom edge at the same content position when the viewport height changes.
 export const keepBottom = (prevH: number, h: number, top: number): number => Math.max(0, top + (prevH - h))

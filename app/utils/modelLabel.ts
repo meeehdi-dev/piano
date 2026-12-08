@@ -9,10 +9,6 @@ export const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export const selectableLevels = (m?: ModelOption) =>
   m?.reasoning && m.thinkingLevels.some(l => l !== 'off') ? m.thinkingLevels : []
 
-/** e.g. 'Opus 5.5 · Medium'; the level is omitted when absent or not selectable. */
-export const triggerLabel = (m: ModelOption | undefined, level?: string) =>
-  !m ? '' : [shortName(m.name), level && selectableLevels(m).length ? capitalise(level) : ''].filter(Boolean).join(' · ')
-
 /** Level to use after switching to `next`: keep, else access default, else lowest above 'off', else 'off'. */
 export const levelFor = (next: ModelOption, current?: string, accessDefault?: string | null) => {
   const ok = next.thinkingLevels

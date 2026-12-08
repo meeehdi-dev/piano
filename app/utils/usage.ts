@@ -8,12 +8,18 @@ export const formatTokens = (n: number): string => {
 }
 
 /** Context usage text like pi's footer: `12.3%/200k (auto)`. */
-export const contextLabel = (tokens: number | null, window: number | undefined, auto: boolean): { text: string; color?: 'warning' | 'error' } => {
+export const contextLabel = (tokens: number | null, window: number | undefined, auto: boolean): { text: string; color?: 'warning' | 'error'; pct?: number } => {
   const a = auto ? ' (auto)' : ''
   if (window && window > 0) {
     if (tokens === null) return { text: `?/${formatTokens(window)}${a}` }
     const pct = tokens / window * 100
-    return { text: `${pct.toFixed(1)}%/${formatTokens(window)}${a}`, color: pct > 90 ? 'error' : pct > 70 ? 'warning' : undefined }
+    return { text: `${pct.toFixed(1)}%/${formatTokens(window)}${a}`, color: pct > 90 ? 'error' : pct > 70 ? 'warning' : undefined, pct: Math.min(100, Math.max(0, pct)) }
   }
   return { text: `${tokens === null ? '?' : formatTokens(tokens)}${a}` }
 }
+
+/** Remaining % of a 5h/7d usage window. */
+export const remaining = (usedPct: number): number => Math.min(100, Math.max(0, 100 - usedPct))
+
+/** Inverse of the used thresholds (>90 / >70 used). */
+export const remainingColor = (r: number): 'error' | 'warning' | 'primary' => r < 10 ? 'error' : r < 30 ? 'warning' : 'primary'

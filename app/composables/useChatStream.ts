@@ -13,6 +13,8 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   /** Server-reported queued steer texts; undefined until the server sends them. */
   const queued = ref<string[]>()
   const loadingOlder = ref(false)
+  /** pi process is running for this chat (latest frame). */
+  const alive = ref(false)
   let cursor = 0
   let es: EventSource | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -36,6 +38,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
       if (u.reset) { messages.value = []; hasMore.value = true }
       merge(u.messages)
       live.value = u.live
+      alive.value = !!u.alive
       queued.value = u.queued
       for (const n of u.notify ?? []) onNotify?.({ message: n.message, color: n.notifyType === 'error' ? 'error' : n.notifyType })
       cursor = Math.max(cursor, u.cursor)
@@ -50,6 +53,9 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
     source.addEventListener('error', retry) // also covers the server's `event: error`
   }
 
+  /** Drop the backoff and reconnect now. */
+  const reconnect = () => { attempt = 0; if (enabled.value) open() }
+
   const loadOlder = async () => {
     const first = messages.value[0]
     if (loadingOlder.value || !hasMore.value || !first) return
@@ -62,7 +68,7 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   }
 
   watch(id, () => {
-    messages.value = []; live.value = IDLE; queued.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
+    messages.value = []; live.value = IDLE; alive.value = false; queued.value = undefined; cursor = 0; attempt = 0; hasMore.value = true
     connection.value = 'connecting'
     if (enabled.value) open()
   })
@@ -70,5 +76,5 @@ export const useChatStream = (id: Ref<string>, enabled: Ref<boolean> = ref(true)
   onMounted(() => { if (enabled.value) open() })
   onBeforeUnmount(close)
 
-  return { messages, live, queued, connection, hasMore, loadingOlder, loadOlder }
+  return { messages, live, queued, alive, reconnect, connection, hasMore, loadingOlder, loadOlder }
 }

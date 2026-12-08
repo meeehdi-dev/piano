@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { anchoredTarget, keepBottom, nextStuck } from '../app/utils/stick'
+import { NEAR, anchoredTarget, keepBottom, nextStuck } from '../app/utils/stick'
 
 describe('nextStuck', () => {
   it('sticks at the bottom', () => {
     expect(nextStuck(false, 0, false)).toBe(true)
-    expect(nextStuck(false, 2, true)).toBe(true)
+    expect(nextStuck(false, NEAR, true)).toBe(true)
+    expect(nextStuck(false, NEAR, false)).toBe(true)
+    expect(nextStuck(true, NEAR + 1, true)).toBe(false)
   })
   it('unsticks only on user intent', () => {
     expect(nextStuck(true, 300, true)).toBe(false)

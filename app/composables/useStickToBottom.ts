@@ -7,10 +7,12 @@ export const scrollParent = (el: HTMLElement | null) => {
 // Keeps the scroller pinned to the bottom of `content` until the user scrolls away.
 export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref<unknown>) => {
   const stuck = ref(true)
+  const below = ref(false)
   let sc: HTMLElement | undefined
   let lastIntent = 0
   const intent = () => { lastIntent = Date.now() }
-  const toBottom = () => { if (sc) sc.scrollTop = sc.scrollHeight }
+  const measure = () => { if (sc) below.value = sc.scrollHeight - sc.scrollTop - sc.clientHeight > NEAR }
+  const toBottom = () => { if (sc) { sc.scrollTop = sc.scrollHeight; measure() } }
   // Set while a just-sent message is kept in view (see anchoredTarget); cleared by user intent, overflow or chat change.
   let anchorEl: HTMLElement | null = null
   const settle = () => {
@@ -22,6 +24,7 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
   }
 
   const onScroll = () => {
+    measure()
     if (anchorEl) {
       if (Date.now() - lastIntent >= 500) return
       anchorEl = null
@@ -47,6 +50,7 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
       else if (stuck.value) toBottom()
       else if (h !== prevH) s.scrollTop = keepBottom(prevH, h, s.scrollTop) // no user intent, so the scroll handler can't unstick
       prevH = h
+      measure()
     })
     ro.observe(el)
     ro.observe(s)
@@ -75,5 +79,5 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
     stuck.value = false
     settle()
   }
-  return { stuck, stick, anchor }
+  return { stuck, below, stick, anchor }
 }

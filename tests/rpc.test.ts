@@ -85,6 +85,46 @@ describe('Pi pool', () => {
     expect(pi.live(r.sessionFile).status).toBe('idle')
   })
 
+  it('subagent: live partial + agents, partial cleared and agents finalised on end', async () => {
+    const { pi, cwd } = rig({ idleMs: 10_000 })
+    const file = '/tmp/sa/s.jsonl'
+    const seen: any[] = []
+    await pi.send(file, cwd, 'subagent')
+    pi.subscribe(file, (e) => e.type === 'live' && seen.push(e.live.tools[0]))
+    await until(() => pi.live(file).status === 'idle')
+    const mid = seen.find((t) => t?.partial === 'working')
+    expect(mid?.agents?.[0]).toMatchObject({ agent: 'scout', status: 'running', items: [{ type: 'text', text: 'hmm' }, { type: 'tool', name: 'bash', arg: 'ls' }] })
+    await pi.closeAll()
+  })
+
+  it('subagent: end clears partial', async () => {
+    const { pi, cwd } = rig({ idleMs: 10_000 })
+    const file = '/tmp/sb/s.jsonl'
+    await pi.send(file, cwd, 'subagent slow hold')
+    await until(() => pi.live(file).tools[0]?.partial === 'working')
+    expect(pi.live(file).tools[0]!.agents![0]!.status).toBe('running')
+    await until(() => pi.live(file).tools[0]?.result === 'done')
+    const t = pi.live(file).tools[0]!
+    expect(t.partial).toBeUndefined()
+    expect(t.agents![0]!.status).toBe('completed')
+    await pi.abort(file); await pi.closeAll()
+  })
+
+  it('hold: no idle close until released (idempotent)', async () => {
+    const { pi, cwd } = rig()
+    const file = '/tmp/hd/s.jsonl'
+    await pi.send(file, cwd, 'hi')
+    const a = pi.hold(file); const b = pi.hold(file)
+    await until(() => pi.live(file).status === 'idle')
+    await sleep(400) // > idleMs
+    expect(pi.has(file)).toBe(true)
+    a(); a()
+    await sleep(400)
+    expect(pi.has(file)).toBe(true) // b still holds
+    b()
+    await until(() => !pi.has(file))
+  })
+
   it('model: set_model then set_thinking_level, never a settings write', async () => {
     const { pi, cwd, log } = rig()
     const r = await pi.start({ cwd, text: 'x', model: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: 'high' } })
@@ -275,5 +315,18 @@ describe('pi host', () => {
     expect((await (await ensureHost(hostOpts)).hello()).proto).toBe(1)
     await sleep(300)
     expect((await (await ensureHost(hostOpts)).hello()).children).toEqual([])
+  })
+
+  it('restarts a host that exited, transparently', async () => {
+    const r = rig({ host: hostOpts })
+    expect(await r.pi.ready).toBe(true)
+    await (await ensureHost(hostOpts)).retire() // no children: the host exits
+    await until(() => !existsSync(hostOpts.socket), 5000).catch(() => {}) // socket may stay stale (ECONNREFUSED)
+    await sleep(200)
+    const file = '/tmp/hh/restart.jsonl'
+    await r.pi.send(file, r.cwd, 'hi')
+    expect(r.pi.has(file)).toBe(true)
+    expect(r.pi.hostActive()).toBe(true)
+    expect((await (await ensureHost(hostOpts)).hello()).children).toHaveLength(1) // it lives in the new host
   })
 })

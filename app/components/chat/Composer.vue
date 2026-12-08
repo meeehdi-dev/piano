@@ -52,7 +52,7 @@ onBeforeUnmount(() => {
       v-model="text"
       :autoresize="false"
       class="[--ui-bg-field:var(--ui-bg-base)]"
-      :ui="{ root: 'flex-row items-end', body: 'min-w-0 flex-1', footer: 'shrink-0', base: 'max-h-[50dvh] overflow-y-auto' }"
+      :ui="{ footer: 'w-full flex items-center justify-end gap-1', base: 'max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none' }"
       placeholder="Message piano…"
       enterkeyhint="send"
       aria-label="Message"
@@ -60,10 +60,8 @@ onBeforeUnmount(() => {
       @submit="emit('submit')"
     >
       <template #footer>
-        <div class="flex min-w-0 items-center justify-end gap-1">
-          <ChatModelPicker v-model="model" />
-          <UChatPromptSubmit :status="props.status" :disabled="!text.trim() && props.status === 'ready'" @stop="emit('stop')" />
-        </div>
+        <ChatModelPicker v-model="model" />
+        <UChatPromptSubmit :status="props.status" :disabled="!text.trim() && props.status === 'ready'" @stop="emit('stop')" />
       </template>
     </UChatPrompt>
     <p v-if="error" class="mt-2 text-sm text-error" role="alert">{{ error }}</p>

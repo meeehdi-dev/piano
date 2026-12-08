@@ -323,6 +323,20 @@ describe('Chats: stream', () => {
     await a.stop(); await r.close()
   })
 
+  it('alive while pi runs, gone after close; the stream holds the process', async () => {
+    const r = rig()
+    const file = r.chatFile(ID, BASIC)
+    const a = collect(r)
+    await until(() => a.frames.length >= 1)
+    expect(a.frames[0]!.alive).toBeUndefined()
+    await Effect.runPromise(r.chats.send(ID, body('hi')))
+    await until(() => a.frames.some((f) => f.alive))
+    await r.pi.release(file)
+    await until(() => !r.pi.has(file))
+    await until(() => a.frames.at(-1)!.alive === undefined)
+    await a.stop(); await r.close()
+  })
+
   it('cleans up on disconnect, including an immediate one', async () => {
     let subs = 0
     const r = rig({ spyPi: (pi) => ({ ...pi, subscribe: (f: string, cb: any) => { subs++; const off = pi.subscribe(f, cb); return () => { subs--; off() } } }) as PiApi })
@@ -535,6 +549,17 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     await sleep(200)
     expect(calls).toEqual(['first|reply one'])
     expect((await listed(r))[ID].icon).toBe('bug')
+    await r.close()
+  })
+
+  it('maybeTitle skips a tool-call-only first assistant message and uses the first one with text', async () => {
+    const calls: string[] = []
+    const r = rig({ spyPi: (pi) => ({ ...pi, autoTitle: async (a) => { calls.push(a.user + '|' + a.reply); return { title: 'T', icon: 'rocket' } } }) as PiApi })
+    const tool = line({ type: 'message', id: 'a1', parentId: 'u1', timestamp: '2026-01-01T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }, { type: 'toolCall', id: 'c1', name: 'ls', arguments: {} }], provider: 'p', model: 'm', stopReason: 'toolUse' } })
+    const file = r.chatFile(ID, user('u1', null, 'first') + tool + asst('a2', 'a1', 'final answer'))
+    await go(r.chats.send(ID, body('go')))
+    await until(() => r.pi.live(file).status === 'idle' && calls.length > 0)
+    expect(calls).toEqual(['first|final answer'])
     await r.close()
   })
 

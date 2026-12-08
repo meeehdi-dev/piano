@@ -17,16 +17,17 @@ watch(chats, (list) => {
   if (finished(prev, list).length) play()
   prev = new Map(list.map(c => [c.id, c.status]))
 })
-const pctClass = (p: number) => p > 90 ? 'text-error' : p > 70 ? 'text-warning' : ''
+const conn = useChatConn()
+const connInfo = { ready: ['i-lucide-circle-check', 'pi ready'], idle: ['i-lucide-moon', 'pi idle – next message starts it'], connecting: ['i-lucide-loader-circle', 'Connecting…'] } as const
 const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
 const windows = computed(() => {
   const l = status.value?.limits
   if (!l) return []
   const now = Date.now()
   return [{ label: '5h', w: l.fiveHour }, { label: '7d', w: l.sevenDay }]
-    .flatMap(({ label, w }) => w && w.resetsAt >= now ? [{ label, pct: Math.round(w.pct), resetsAt: w.resetsAt }] : [])
+    .flatMap(({ label, w }) => w && w.resetsAt >= now ? [{ label, left: Math.round(remaining(w.pct)), resetsAt: w.resetsAt }] : [])
 })
-const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} resets ${fmt(w.resetsAt)}`).join(''))
+const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`).join(''))
 const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
 const repoPaths = computed(() => new Set(projects.value.flatMap(p => p.repos.map(r => r.path))))
 const projectIds = computed(() => new Set(projects.value.map(p => p.id)))
@@ -205,12 +206,21 @@ const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-
               <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
             </UTooltip>
             <UTooltip v-else>
-              <span class="truncate text-xs tabular-nums text-muted">
-                <template v-for="(w, i) in windows" :key="w.label"><template v-if="i"> · </template>{{ w.label }} <span :class="pctClass(w.pct)">{{ w.pct }}%</span></template>
+              <span class="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted">
+                <span v-for="w in windows" :key="w.label" class="flex w-16 flex-col gap-0.5">
+                  <span>{{ w.label }} {{ w.left }}%</span>
+                  <UProgress :model-value="w.left" size="xs" :color="remainingColor(w.left)" :aria-label="`${w.label} remaining`" :ui="{ base: 'bg-accented' }" />
+                </span>
               </span>
               <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
             </UTooltip>
           </template>
+          <UTooltip v-if="conn" :text="connInfo[conn][1]" :content="{ side: collapsed ? 'right' : 'top' }">
+            <UIcon
+              :name="connInfo[conn][0]" class="size-4 text-muted" :class="conn === 'connecting' && 'animate-spin motion-reduce:animate-none'"
+              role="status" :aria-label="connInfo[conn][1]"
+            />
+          </UTooltip>
           <span v-if="!collapsed" class="ml-auto truncate text-xs text-muted">{{ statusLabel }}</span>
         </div>
       </template>

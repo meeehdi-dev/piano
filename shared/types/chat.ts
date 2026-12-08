@@ -1,9 +1,24 @@
 /** DTOs shared by the chats API (server/api/chats/**) and the chat UI. Chat id = pi session id. */
 
+/** Compact view of one `subagent` run (live tools only). */
+export interface SubagentView {
+  agent: string
+  source: string
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'aborted'
+  step?: number
+  task: string
+  error?: string
+  items: Array<{ type: 'text'; text: string } | { type: 'tool'; name: string; arg: string }>
+  /** Older items dropped from `items`. */
+  skipped: number
+  usage?: { turns: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; contextTokens: number }
+  model?: string
+}
+
 export type ChatPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
-  | { type: 'tool'; id: string; name: string; args: unknown; result?: string; isError?: boolean }
+  | { type: 'tool'; id: string; name: string; args: unknown; result?: string; isError?: boolean; partial?: string; agents?: SubagentView[] }
   /** Compaction / branch summary, shown muted. */
   | { type: 'note'; text: string }
 
@@ -100,6 +115,8 @@ export interface ChatUpdate {
   status?: ChatStatus
   /** Texts queued behind the running turn (steer + follow-up), piano-owned only. */
   queued?: string[]
+  /** pi process is running for this chat (keep-alive marker). */
+  alive?: true
   /** Extension `notify` calls since the previous frame. */
   notify?: Array<{ message: string; notifyType: 'info' | 'warning' | 'error' }>
 }

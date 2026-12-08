@@ -41,7 +41,7 @@ export const useRowActions = () => {
     try {
       await removeChat(pending.chat.id)
       if (chatPending.value?.chat.id === pending.chat.id) chatPending.value = undefined
-      if (route.path === `/chat/${pending.chat.id}`) await navigateTo('/')
+      if (route.path === `/chat/${pending.chat.id}`) await navigateTo(newChatPath(pending.chat))
       await refreshChats()
       await pending.onDone?.()
     } catch (e) { fail(e, 'Could not delete the chat.') } finally { chatDeleting.value = false }

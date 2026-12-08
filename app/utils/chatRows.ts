@@ -17,3 +17,10 @@ export const mergeLiveTools = <M extends Pick<ChatMessage, 'parts'>>(messages: M
   }))
   return { messages: merged, rest: liveTools.filter(t => !seen.has(t.id)) }
 }
+
+/** Tool parts after the last sent user row (queued steer rows don't reset), in order. */
+export const toolsSinceLastUser = <R extends { role: string; queued?: boolean; parts: ChatMessage['parts'] }>(rows: R[]): Tool[] => {
+  let start = 0
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.role === 'user' && !rows[i]!.queued) { start = i + 1; break }
+  return rows.slice(start).flatMap(r => r.parts.filter((p): p is Tool => p.type === 'tool'))
+}

@@ -242,7 +242,9 @@ export const makeChats = (d: MakeChatsDeps) => {
       const view = yield* sessions.read(loc.file)
       if (!view.info || view.info.name) { titled.add(loc.file); return }
       const textOf = (role: 'user' | 'assistant') =>
-        (view.messages.find((m) => m.role === role)?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
+        view.messages.filter((m) => m.role === role)
+          .map((m) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n'))
+          .find(Boolean) ?? ''
       const reply = textOf('assistant')
       if (!reply) return // not settled into an answer yet: try again after the next run
       titled.add(loc.file)
@@ -398,7 +400,9 @@ export const makeChats = (d: MakeChatsDeps) => {
       const loc = yield* locate(id)
       const view = yield* readView(id, loc)
       const textOf = (role: 'user' | 'assistant') =>
-        (view.messages.find((m) => m.role === role)?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
+        view.messages.filter((m) => m.role === role)
+          .map((m) => m.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n'))
+          .find(Boolean) ?? ''
       const user = textOf('user')
       if (!user.trim()) return yield* new BadRequest({ message: 'This chat has no message yet' })
       const reply = textOf('assistant')
@@ -554,6 +558,7 @@ export const makeChats = (d: MakeChatsDeps) => {
               live,
               status: statusFor(loc.file, view.info?.lastAssistantAt, (yield* seenMap).get(id)),
               queued: pi.has(loc.file) ? [...q.steering, ...q.followUp] : [],
+              ...(pi.has(loc.file) ? { alive: true as const } : {}),
             }
             const key = JSON.stringify(rest)
             const first = prev === undefined
@@ -599,6 +604,7 @@ export const makeChats = (d: MakeChatsDeps) => {
             })),
             (off) => Effect.sync(off),
           )
+          yield* Effect.acquireRelease(Effect.sync(() => pi.hold(loc.file)), (release) => Effect.sync(release))
           yield* Effect.promise(tick) // first frame right away
         }))
     })

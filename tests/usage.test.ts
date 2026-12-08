@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contextLabel, formatTokens } from '../app/utils/usage'
+import { contextLabel, formatTokens, remaining, remainingColor } from '../app/utils/usage'
 
 describe('formatTokens', () => {
   it('matches pi', () => {
@@ -9,7 +9,7 @@ describe('formatTokens', () => {
 
 describe('contextLabel', () => {
   it('window + tokens', () => {
-    expect(contextLabel(50000, 200000, false)).toEqual({ text: '25.0%/200k', color: undefined })
+    expect(contextLabel(50000, 200000, false)).toEqual({ text: '25.0%/200k', color: undefined, pct: 25 })
     expect(contextLabel(50000, 200000, true).text).toBe('25.0%/200k (auto)')
   })
   it('window, unknown tokens', () => {
@@ -27,5 +27,23 @@ describe('contextLabel', () => {
     expect(contextLabel(70.1, 100, false).color).toBe('warning')
     expect(contextLabel(90, 100, false).color).toBe('warning')
     expect(contextLabel(90.1, 100, false).color).toBe('error')
+  })
+})
+
+describe('pct', () => {
+  it('used percent, clamped, undefined when unknown', () => {
+    expect(contextLabel(50000, 200000, false).pct).toBe(25)
+    expect(contextLabel(300, 100, false).pct).toBe(100)
+    expect(contextLabel(null, 200000, false).pct).toBeUndefined()
+    expect(contextLabel(1500, undefined, false).pct).toBeUndefined()
+  })
+})
+
+describe('remaining', () => {
+  it('clamps', () => {
+    expect([0, 100, 150, -5, 30].map(remaining)).toEqual([100, 0, 0, 100, 70])
+  })
+  it('colors', () => {
+    expect([0, 9.9, 10, 29.9, 30, 100].map(remainingColor)).toEqual(['error', 'error', 'warning', 'warning', 'primary', 'primary'])
   })
 })

@@ -47,6 +47,13 @@ const run = async (message) => {
     out({ type: 'tool_execution_start', toolCallId: 't1', toolName: 'bash', args: { command: 'ls' } })
     out({ type: 'tool_execution_end', toolCallId: 't1', toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] }, isError: false })
   }
+  if (message.includes('subagent')) {
+    const asst = (content) => ({ role: 'assistant', content })
+    out({ type: 'tool_execution_start', toolCallId: 's1', toolName: 'subagent', args: { agent: 'scout', task: 'look' } })
+    out({ type: 'tool_execution_update', toolCallId: 's1', toolName: 'subagent', args: {}, partialResult: { content: [{ type: 'text', text: 'working' }], details: { mode: 'single', isError: false, results: [{ agent: 'scout', agentSource: 'user', task: 'look', status: 'running', messages: [asst([{ type: 'text', text: 'hmm' }, { type: 'toolCall', name: 'bash', arguments: { command: 'ls' } }])] }] } } })
+    if (message.includes('slow')) await new Promise((r) => setTimeout(r, 300))
+    out({ type: 'tool_execution_end', toolCallId: 's1', toolName: 'subagent', result: { content: [{ type: 'text', text: 'done' }], details: { mode: 'single', isError: false, results: [{ agent: 'scout', agentSource: 'user', task: 'look', status: 'completed', messages: [] }] } }, isError: false })
+  }
   if (message.includes('dialog')) {
     out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'Allow?', options: ['Allow', 'Block'] })
     await new Promise((r) => dialogs.set('ui1', r))

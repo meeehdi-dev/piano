@@ -4,8 +4,14 @@ import type { ChatSummary } from '#shared/types/chat'
 const props = defineProps<{ chat: ChatSummary, onDone?: () => unknown, indent?: string }>()
 const { chatItems } = useChatMenu()
 const { closeChat } = useChats()
+const route = useRoute()
 const items = computed(() => chatItems(props.chat, props.onDone))
 const title = computed(() => props.chat.title || 'New chat')
+const close = async () => {
+  const here = route.path === `/chat/${props.chat.id}`
+  void closeChat(props.chat.id)
+  if (here) await navigateTo(newChatPath(props.chat))
+}
 // hover-only on desktop; always visible on touch
 const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 </script>
@@ -29,7 +35,7 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
         <UTooltip v-if="chat.active" text="Close">
           <UButton
             icon="i-lucide-x" color="neutral" variant="ghost" size="xs" :aria-label="`Close ${title}`"
-            @click="closeChat(chat.id)"
+            @click="close"
           />
         </UTooltip>
         <UDropdownMenu :items="items" :content="{ align: 'end' }">

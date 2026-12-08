@@ -10,10 +10,10 @@ const target = computed(() => {
   const q = (v: unknown) => typeof v === 'string' ? v : ''
   const repo = q(route.query.cwd), pid = q(route.query.project)
   if (repo) {
-    for (const p of projects.value) { const r = p.repos.find(r => r.path === repo); if (r) return { cwd: repo, label: `${p.name} · ${r.name}`, name: p.name } }
+    for (const p of projects.value) { const r = p.repos.find(r => r.path === repo); if (r) return { cwd: repo, name: p.name, icon: `i-lucide-${p.icon ?? 'folder'}`, repo: r.name } }
   }
   const p = pid ? projects.value.find(p => p.id === pid) : undefined
-  return p ? { cwd: p.cwd, label: p.name, name: p.name } : undefined
+  return p ? { cwd: p.cwd, name: p.name, icon: `i-lucide-${p.icon ?? 'folder'}`, repo: undefined } : undefined
 })
 const cwd = computed(() => target.value?.cwd)
 const text = useDraft(() => `new:${cwd.value ?? ''}`)
@@ -47,7 +47,12 @@ const start = async () => {
       <div class="flex w-full max-w-2xl flex-col items-center gap-6 text-center">
         <span class="grid size-11 place-items-center rounded-xl bg-primary text-inverted"><UIcon name="i-lucide-piano" class="size-6" /></span>
         <div>
-          <p class="text-sm text-muted">{{ target ? `New chat in ${target.label}` : greeting }}</p>
+          <p v-if="!target" class="text-sm text-muted">{{ greeting }}</p>
+          <p v-else class="flex items-center justify-center gap-1.5 text-sm text-muted">
+            <span class="sr-only">New chat in </span>
+            <UIcon :name="target.icon" aria-hidden="true" />{{ target.name }}
+            <template v-if="target.repo"><span aria-hidden="true">·</span><UIcon name="i-lucide-git-branch" aria-hidden="true" />{{ target.repo }}</template>
+          </p>
           <h1 class="text-2xl font-semibold">What are we working on?</h1>
         </div>
         <ChatComposer v-model="text" v-model:model="model" class="text-left" :status="busy ? 'submitted' : 'ready'" :disabled="busy" :error="error" @submit="start()" />
