@@ -91,6 +91,8 @@ export interface ChatDetail {
   context: { tokens: number | null; autoCompact: boolean }
   /** Project this chat's cwd belongs to, if any. */
   project?: { id: string; name: string; icon: string | null }
+  /** The chat's past user prompts, newest first (de-duplicated, capped): the ArrowUp history. */
+  prompts: string[]
 }
 
 /** GET /api/chats/:id/entries */

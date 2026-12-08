@@ -7,6 +7,7 @@ import type {
   ChatDetail, ChatEntriesPage, ChatLive, ChatModel, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
 } from '../../shared/types/chat'
 import { firstLine, pageOf, type RateLimit, type SessionView } from '../utils/sessionFile'
+import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
 import { Db } from './Db'
 import { BadRequest, Conflict, NotFound } from './Errors'
@@ -211,6 +212,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const detail: ChatDetail = {
         id, title: view.info?.title ?? 'New chat', cwd, model: view.info?.model ?? null,
         context: { tokens: view.info?.contextTokens ?? 0, autoCompact: pi.autoCompact() },
+        prompts: promptHistory(view.messages.length ? view.messages.filter((m) => m.role === 'user').map((m) => m.parts.flatMap((x) => x.type === 'text' ? [x.text] : []).join('\n')) : [pending.get(id)?.text ?? '']), // pending chats: file not written yet
         ...(proj ? { project: { id: proj.project.id, name: proj.project.name, icon: proj.project.icon } } : {}),
       }
       return detail
