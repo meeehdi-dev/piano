@@ -34,7 +34,7 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
         <UTooltip v-if="chat.active" text="Close">
           <UButton
-            icon="i-lucide-x" color="neutral" variant="ghost" size="xs" :aria-label="`Close ${title}`"
+            icon="i-lucide-archive" color="neutral" variant="ghost" size="xs" :aria-label="`Close ${title}`"
             @click="close"
           />
         </UTooltip>
