@@ -228,8 +228,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               </UTooltip>
               <UTooltip v-else>
                 <span class="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted">
-                  <span v-for="w in windows" :key="w.label" class="flex w-20 flex-col gap-0.5 text-center" :aria-label="`${w.label}: ${w.left}% left, resets in ${w.until}`">
-                    <span aria-hidden="true">{{ w.until }} · {{ w.left }}%</span>
+                  <span v-for="w in windows" :key="w.label" class="flex min-w-20 flex-col gap-0.5 text-center" :aria-label="`${w.label}: ${w.left}% left, resets in ${w.until}`">
+                    <span class="whitespace-nowrap" aria-hidden="true">{{ w.until }} · {{ w.left }}%</span>
                     <UProgress :model-value="w.left" size="xs" :color="remainingColor(w.left)" :aria-label="`${w.label} remaining`" :ui="{ base: 'bg-accented' }" />
                   </span>
                 </span>

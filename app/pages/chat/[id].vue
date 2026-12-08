@@ -203,8 +203,8 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
             <template v-if="toolsRunning" #trailing><UBadge :label="toolsRunning" size="sm" color="warning" /></template>
           </UButton>
           <UTooltip :text="`Context usage ${usage.text}`">
-            <span class="flex w-28 flex-col items-center gap-0.5 px-2" role="group" :aria-label="`Context usage ${usage.text}`">
-              <span :class="['text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']">{{ usage.text }}</span>
+            <span class="flex min-w-28 flex-col items-center gap-0.5 px-2" role="group" :aria-label="`Context usage ${usage.text}`">
+              <span :class="['whitespace-nowrap text-xs tabular-nums', usage.color === 'error' ? 'text-error' : usage.color === 'warning' ? 'text-warning' : 'text-muted']">{{ usage.text }}</span>
               <UProgress v-if="usage.pct !== undefined" class="w-full" size="xs" :model-value="usage.pct" :color="usage.color ?? 'primary'" :ui="{ base: 'bg-accented' }" aria-hidden="true" />
             </span>
           </UTooltip>
