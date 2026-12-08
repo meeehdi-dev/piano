@@ -27,10 +27,7 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
       >
         <ChatStatusDot :status="chat.status" :icon="chat.icon" />
         <span class="truncate">{{ title }}</span>
-        <span v-if="chat.branch" class="flex min-w-0 shrink-0 items-center gap-1 text-xs text-muted">
-          <UIcon name="i-lucide-git-branch" class="size-3.5 shrink-0" aria-hidden="true" /><span class="max-w-24 truncate">{{ chat.branch }}</span>
-        </span>
-        <GitSync v-if="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
+        <GitSync v-if="chat.branch" :branch="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
         <GitStat v-if="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
         <span v-if="chat.missing" class="shrink-0 text-xs text-muted">(removed)</span>
       </NuxtLink>

@@ -653,3 +653,76 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     expect(raw.prepare('SELECT COUNT(*) AS n FROM chat_active').get()).toEqual({ n: 0 })
   })
 })
+
+describe('Chats: project AGENTS.md', () => {
+  const starts = (r: ReturnType<typeof rig>) => r.piLogs().filter((l) => l.kind === 'start').length
+  const settle = async (r: ReturnType<typeof rig>, file: string) => { await until(() => r.pi.live(file).status === 'idle'); await sleep(100) }
+  const setup = async () => {
+    const r = rig()
+    const repo = mkRepo(r.dir, r.fake)
+    const p = await go(r.projects.create('P'))
+    await go(r.projects.addRepo(p.id, repo))
+    const agents = join(p.cwd, 'AGENTS.md')
+    const file = r.chatFile(ID, BASIC, p.cwd)
+    return { ...r, repo, p, agents, file }
+  }
+  /** Sends once (spawns), waits idle; the next send tells whether it restarted. */
+  const prime = async (s: Awaited<ReturnType<typeof setup>>) => {
+    await go(s.chats.send(ID, body('one'))); await settle(s, s.file)
+    expect(starts(s)).toBe(1)
+  }
+  const again = async (s: Awaited<ReturnType<typeof setup>>) => {
+    await go(s.chats.send(ID, body('next'))); await settle(s, s.file)
+    return starts(s)
+  }
+
+  it('create writes the file before the first spawn; repo chats write none', async () => {
+    const s = await setup()
+    expect(existsSync(s.agents)).toBe(false)
+    await go(s.chats.create({ text: 'hi', cwd: s.p.cwd }))
+    expect(readFileSync(s.agents, 'utf8')).toContain(s.repo)
+    await go(s.chats.create({ text: 'hi', cwd: s.repo }))
+    expect(existsSync(join(s.repo, 'AGENTS.md'))).toBe(false)
+    await s.close()
+  })
+
+  it('no change → no restart', async () => {
+    const s = await setup()
+    await prime(s)
+    expect(await again(s)).toBe(1)
+    await s.close()
+  })
+
+  it('hand note outside the block → restart', async () => {
+    const s = await setup()
+    await prime(s)
+    writeFileSync(s.agents, readFileSync(s.agents, 'utf8') + 'note\n')
+    expect(await again(s)).toBe(2)
+    await s.close()
+  })
+
+  it('addRepo → restart', async () => {
+    const s = await setup()
+    await prime(s)
+    const r2 = join(s.dir, 'repo2'); mkdirSync(r2); s.fake.repos.add(r2)
+    await go(s.projects.addRepo(s.p.id, r2))
+    expect(await again(s)).toBe(2)
+    await s.close()
+  })
+
+  it('new worktree and main-branch switch → restart (after the 10 s cache)', async () => {
+    const s = await setup()
+    await prime(s)
+    let off = 0; const now = Date.now
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now() + off)
+    try {
+      off += 11_000
+      s.fake.worktrees.push({ repo: s.repo, path: join(s.dir, 'wt'), branch: 'feat' }); mkdirSync(join(s.dir, 'wt'))
+      expect(await again(s)).toBe(2)
+      off += 11_000
+      s.fake.on('worktree list', { out: `worktree ${s.repo}\nHEAD abc\nbranch refs/heads/dev\n` })
+      expect(await again(s)).toBe(3)
+    } finally { spy.mockRestore() }
+    await s.close()
+  })
+})

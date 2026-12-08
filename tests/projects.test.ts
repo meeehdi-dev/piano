@@ -1,12 +1,12 @@
 import { Effect } from 'effect'
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { fakeGit } from './fake-git'
-import { makeProjects } from '../server/services/Projects'
+import { agentsBlock, makeProjects, spliceBlock } from '../server/services/Projects'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const fail = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(e))) as any
@@ -108,5 +108,58 @@ describe('Projects: own folder', () => {
     const h = await go(p.byCwd(proj.cwd))
     expect(h?.project.id).toBe(proj.id)
     expect(h?.repo).toBeUndefined()
+  })
+})
+
+describe('Projects: cwds head', () => {
+  it('repo entry carries head, worktrees carry branch', async () => {
+    const { p, repo } = setup()
+    const r = repo(); const proj = await go(p.create('A'))
+    await go(p.addRepo(proj.id, r))
+    expect(await go(p.cwds())).toContainEqual({ cwd: r, repo: r, head: 'main', projectId: proj.id })
+    expect((await go(p.byCwd(r)))?.branch).toBeUndefined()
+  })
+})
+
+describe('project AGENTS.md', () => {
+  const proj = { name: 'Shop', repos: [{ path: '/a/web', name: 'web' }, { path: '/a/api', name: 'api' }] }
+  it('agentsBlock: repos in order, main branch, detached, missing worktree omitted', () => {
+    const b = agentsBlock(proj, [
+      { main: 'main', list: [{ path: '/w/feat', branch: 'feat' }, { path: '/w/gone', branch: 'gone', missing: true }] },
+      { list: [] },
+    ])
+    expect(b.startsWith('<!-- piano:begin -->')).toBe(true)
+    expect(b.endsWith('<!-- piano:end -->')).toBe(true)
+    expect(b).toContain('Shop')
+    expect(b).toContain('- web (main): /a/web\n  - worktree feat: /w/feat\n- api: /a/api')
+    expect(b).not.toContain('gone')
+    expect(b.indexOf('/a/web')).toBeLessThan(b.indexOf('/a/api'))
+  })
+  it('agentsBlock: no repos', () => {
+    expect(agentsBlock({ name: 'E', repos: [] }, [])).toContain('no repos yet')
+  })
+  it('spliceBlock: create, replace preserving outside, prepend, idempotent', () => {
+    const b1 = agentsBlock({ name: 'A', repos: [] }, []); const b2 = agentsBlock({ name: 'B', repos: [] }, [])
+    expect(spliceBlock(undefined, b1)).toBe(b1 + '\n')
+    const mine = `intro\n\n${b1}\n\nmy notes\n`
+    const out = spliceBlock(mine, b2)
+    expect(out).toBe(`intro\n\n${b2}\n\nmy notes\n`)
+    expect(spliceBlock(out, b2)).toBe(out)
+    expect(spliceBlock('notes\n', b1)).toBe(`${b1}\n\nnotes\n`)
+    const swapped = '<!-- piano:end -->\nx\n<!-- piano:begin -->\n'
+    expect(spliceBlock(swapped, b1)).toBe(`${b1}\n\n${swapped}`)
+    expect(spliceBlock('<!-- piano:begin -->\nno end', b1)).toBe(`${b1}\n\n<!-- piano:begin -->\nno end`)
+  })
+  it('syncAgents writes the file, keeps owner notes, skips unchanged writes', async () => {
+    const { p, repo } = setup()
+    const r = repo(); const x = await go(p.create('A'))
+    await go(p.addRepo(x.id, r))
+    const t1 = await go(p.syncAgents(x.id))
+    const file = join(x.cwd, 'AGENTS.md')
+    expect(readFileSync(file, 'utf8')).toBe(t1)
+    expect(t1).toContain(`(main): ${r}`)
+    writeFileSync(file, t1 + 'mine\n')
+    expect(await go(p.syncAgents(x.id))).toBe(t1 + 'mine\n')
+    expect(existsSync(file + `.${process.pid}.tmp`)).toBe(false)
   })
 })

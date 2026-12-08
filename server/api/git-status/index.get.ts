@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
     const all = (yield* Projects.use((p) => p.cwds())).filter((c) => c.repo && !c.missing)
     const stats = yield* Effect.forEach(all, (c) => diffStat(c.cwd), { concurrency: 4 })
     const out: Record<string, GitStat> = {}
-    all.forEach((c, i) => { const s = stats[i]; if (s) out[c.cwd] = s })
+    all.forEach((c, i) => { const s = stats[i]; if (s) out[c.cwd] = { ...s, branch: c.head ?? c.branch } })
     return out
   }), event)
 })

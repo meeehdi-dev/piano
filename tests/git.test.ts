@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { makeProjects } from '../server/services/Projects'
-import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isWorktreeOf, listWorktrees, numstatFiles, parseNumstat, parseWorktrees, syncRepo } from '../server/utils/git'
+import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees, syncRepo } from '../server/utils/git'
 import { fakeGit } from './fake-git'
 
 const fake = () => {
@@ -18,6 +18,15 @@ const fake = () => {
 const ok = (out = '') => ({ out })
 const fail = (err = 'boom') => ({ ok: false, err })
 const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'git-')))
+
+describe('mainBranch', () => {
+  it('reads the first block; detached; undefined for empty/bare', () => {
+    expect(mainBranch('worktree /r\nHEAD a\nbranch refs/heads/feat/x\n\nworktree /w\nbranch refs/heads/o\n')).toBe('feat/x')
+    expect(mainBranch('worktree /r\nHEAD a\ndetached\n')).toBe('detached')
+    expect(mainBranch('')).toBeUndefined()
+    expect(mainBranch('worktree /r.git\nbare\n')).toBeUndefined()
+  })
+})
 
 describe('parseWorktrees', () => {
   it('skips main and bare, reads branch or detached', () => {
@@ -48,7 +57,7 @@ describe('addWorktree', () => {
     const dir = tmp(); const wt = join(dir, 'wt', 'feat')
     await go(addWorktree('/r', wt, 'feat'))
     expect(g.calls[0]!.args).toEqual(['-C', '/r', 'worktree', 'add', '-b', 'feat', wt, 'HEAD'])
-    expect(await go(listWorktrees('/r'))).toEqual([{ path: wt, branch: 'feat' }])
+    expect(await go(listWorktrees('/r'))).toEqual({ main: 'main', list: [{ path: wt, branch: 'feat' }] })
     expect(await go(isWorktreeOf('/r', wt, 'feat'))).toBe(true)
     expect(await go(isWorktreeOf('/r', wt, 'other'))).toBe(false)
     expect((await bad(addWorktree('/r', join(dir, 'w2'), 'feat'))).message).toMatch(/feat/)
@@ -75,7 +84,7 @@ describe('Projects worktrees', () => {
     await go(Effect.sync(() => { g.worktrees.length = 0; rmSync(wt, { recursive: true }) }))
     const p2 = makeProjects(makeDb(raw), dir, g.exec) // fresh cache
     expect((await go(p2.cwds())).filter((c) => c.repo)).toEqual([
-      { cwd: repo, repo, projectId: proj.id },
+      { cwd: repo, repo, head: 'main', projectId: proj.id },
       { cwd: wt, repo, branch: 'feat', missing: true, projectId: proj.id },
     ])
     await go(p2.removeRepo(proj.id, repo))

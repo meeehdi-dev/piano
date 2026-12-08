@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { GitStat } from '#shared/types/project'
 
-const props = defineProps<{ stat?: GitStat; cwd: string }>()
+const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string }>()
 const { refreshGit } = useProjects()
 const toast = useToast()
 const open = ref(false)
@@ -13,8 +13,9 @@ const ahead = computed(() => props.stat?.ahead ?? 0)
 const plural = (n: number) => `${n} ${n === 1 ? 'commit' : 'commits'}`
 const label = computed(() => {
   const parts = [behind.value && `${behind.value} behind`, ahead.value && `${ahead.value} ahead`].filter(Boolean)
-  return `${parts.join(', ')} of upstream. Sync`
+  return `${[props.branch && `branch ${props.branch}`, ...parts].filter(Boolean).join(', ')} of upstream. Sync`
 })
+const pill = 'shrink-0 rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs tabular-nums text-muted'
 const summary = computed(() => {
   const pull = `pull ${plural(behind.value)} (rebase)`
   const push = `push ${ahead.value}`
@@ -41,14 +42,9 @@ async function sync() {
 
 <template>
   <UPopover v-if="behind || ahead" v-model:open="open" :content="{ side: 'right', align: 'start' }" :dismissible="!busy">
-    <button
-      type="button"
-      :title="label"
-      :aria-label="label"
-      class="shrink-0 cursor-pointer rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs tabular-nums text-muted"
-      @click.stop.prevent
-    >
+    <button type="button" :title="label" :aria-label="label" :class="pill" class="cursor-pointer" @click.stop.prevent>
       <span aria-hidden="true" class="inline-flex items-center gap-1">
+        <UIcon v-if="branch" name="i-lucide-git-branch" class="size-3 shrink-0" /><span v-if="branch" class="max-w-24 truncate">{{ branch }}</span>
         <span v-if="behind" class="inline-flex items-center gap-0.5 text-warning"><UIcon name="i-lucide-arrow-down" class="size-3" />{{ behind }}</span>
         <span v-if="ahead" class="inline-flex items-center gap-0.5 text-info"><UIcon name="i-lucide-arrow-up" class="size-3" />{{ ahead }}</span>
       </span>
@@ -64,4 +60,7 @@ async function sync() {
       </div>
     </template>
   </UPopover>
+  <span v-else-if="branch" :title="`branch ${branch}`" :aria-label="`branch ${branch}`" :class="pill">
+    <span aria-hidden="true" class="inline-flex items-center gap-1"><UIcon name="i-lucide-git-branch" class="size-3 shrink-0" /><span class="max-w-24 truncate">{{ branch }}</span></span>
+  </span>
 </template>

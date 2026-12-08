@@ -75,6 +75,8 @@ export const makeChats = (d: MakeChatsDeps) => {
   const located = new Map<string, Loc>()
   /** File size our process last left behind; a different size when idle = another writer appended. */
   const lastSize = new Map<string, number>()
+  /** AGENTS.md text a project-folder process was spawned with (pi reads context files only at startup). */
+  const agentsSeen = new Map<string, string>()
   const tracked = new Set<string>()
   /** requestId → response: a retried POST must not prompt twice. */
   const answers = new Map<string, { disposition: string }>()
@@ -269,6 +271,12 @@ export const makeChats = (d: MakeChatsDeps) => {
   const cwdAllowed = (cwd: string) => cwdKind(cwd).pipe(Effect.map((k) => !!k))
   const mkFolder = (cwd: string) => Effect.try({ try: () => { mkdirSync(cwd, { recursive: true }) }, catch: () => new BadRequest({ message: 'Could not create the project folder' }) })
 
+  /** Syncs the project AGENTS.md when `cwd` is a project folder; undefined otherwise (repos/worktrees never get one). */
+  const syncFolder = (cwd: string) =>
+    projects.byCwd(cwd).pipe(
+      Effect.flatMap((h) => (h && !h.repo ? projects.syncAgents(h.project.id) : Effect.succeed(undefined))),
+      Effect.orElseSucceed(() => undefined))
+
   const create = (body: unknown) =>
     Effect.gen(function*() {
       const b = (body ?? {}) as Record<string, unknown>
@@ -278,13 +286,15 @@ export const makeChats = (d: MakeChatsDeps) => {
       const cwd = typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd
       const kind = yield* cwdKind(cwd)
       if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, a project folder or a project repo' })
-      if (kind === 'folder') yield* mkFolder(cwd)
+      let agents: string | undefined
+      if (kind === 'folder') { yield* mkFolder(cwd); agents = yield* syncFolder(cwd) }
       // Only set the model when the picker differs from pi's defaults.
       const def = pi.defaults()
       const differs = !!model && (!def || def.provider !== model.provider || def.modelId !== model.modelId
         || (model.thinkingLevel !== undefined && model.thinkingLevel !== def.thinkingLevel))
       const r = yield* piEffect(() => pi.start({ cwd, text, ...(differs ? { model } : {}) }))
       const loc = { file: r.sessionFile, cwd }
+      if (agents !== undefined) agentsSeen.set(r.sessionFile, agents)
       // Handled by an extension: no session file will appear, so there is no chat to open.
       if (r.disposition === 'handled') return { id: null, disposition: 'handled' as const }
       pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
@@ -307,11 +317,16 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   const exclusive = (loc: Loc) =>
     Effect.gen(function*() {
+      const agents = yield* syncFolder(loc.cwd)
       if (pi.has(loc.file) && pi.live(loc.file).status !== 'running') {
         const known = lastSize.get(loc.file)
-        if (known !== undefined && known !== (yield* sizeOf(loc.file))) yield* Effect.promise(() => pi.release(loc.file))
+        if ((known !== undefined && known !== (yield* sizeOf(loc.file))) || (agents !== undefined && agents !== agentsSeen.get(loc.file)))
+          yield* Effect.promise(() => pi.release(loc.file))
       }
-      if (!pi.has(loc.file)) yield* remember(loc.file) // the process we spawn loads the file as it is now
+      if (!pi.has(loc.file)) { // the process we spawn loads the file and AGENTS.md as they are now
+        yield* remember(loc.file)
+        if (agents !== undefined) agentsSeen.set(loc.file, agents)
+      }
     })
 
   const send = (id: string, body: unknown) =>
@@ -438,7 +453,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         try: () => new Promise<void>((ok, fail) => execFile(trashBin, [loc.file], { timeout: 10_000 }, (e) => (e ? fail(e) : ok()))),
         catch: () => new Conflict({ message: 'Could not move the chat to the trash' }),
       })
-      located.delete(id); pending.delete(id); lastSize.delete(loc.file)
+      located.delete(id); pending.delete(id); lastSize.delete(loc.file); agentsSeen.delete(loc.file)
       yield* db.run('DELETE FROM session_seen WHERE session_id = ?', id).pipe(Effect.ignore)
       yield* db.run('DELETE FROM chat_icon WHERE session_id = ?', id).pipe(Effect.ignore)
       yield* db.run('DELETE FROM chat_active WHERE session_id = ?', id).pipe(Effect.ignore)

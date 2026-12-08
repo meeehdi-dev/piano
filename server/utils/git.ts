@@ -31,21 +31,32 @@ const NET_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=y
 
 export const canon = (p: string) => { try { return realpathSync(p) } catch { return resolve(p) } }
 
+const blocks = (out: string) => out.split(/\n\s*\n/).filter((b) => b.trim())
+const branchOf = (lines: string[]) => {
+  const ref = lines.find((l) => l.startsWith('branch '))?.slice(7)
+  return ref?.startsWith('refs/heads/') ? ref.slice(11) : 'detached'
+}
+
 /** Parses `git worktree list --porcelain`; skips the main (first) and bare entries. */
 export const parseWorktrees = (out: string): { path: string; branch: string }[] =>
-  out.split(/\n\s*\n/).filter((b) => b.trim()).slice(1).flatMap((block) => {
+  blocks(out).slice(1).flatMap((block) => {
     const lines = block.split('\n')
     const path = lines.find((l) => l.startsWith('worktree '))?.slice(9)
     if (!path || lines.includes('bare')) return []
-    const ref = lines.find((l) => l.startsWith('branch '))?.slice(7)
-    return [{ path: canon(path), branch: ref?.startsWith('refs/heads/') ? ref.slice(11) : 'detached' }]
+    return [{ path: canon(path), branch: branchOf(lines) }]
   })
 
-export const listWorktrees = (repo: string): Effect.Effect<{ path: string; branch: string }[], BadRequest> =>
+/** Branch of the main (first) checkout, or `detached`; undefined when empty or bare. */
+export const mainBranch = (out: string): string | undefined => {
+  const lines = blocks(out)[0]?.split('\n')
+  return lines && !lines.includes('bare') ? branchOf(lines) : undefined
+}
+
+export const listWorktrees = (repo: string): Effect.Effect<{ main?: string; list: { path: string; branch: string }[] }, BadRequest> =>
   Effect.gen(function*() {
     const r = yield* git(['-C', repo, 'worktree', 'list', '--porcelain'])
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree list failed' })
-    return parseWorktrees(r.out)
+    return { main: mainBranch(r.out), list: parseWorktrees(r.out) }
   })
 
 export const checkBranch = (repo: string, b: string): Effect.Effect<void, BadRequest> =>
@@ -67,7 +78,7 @@ export const addWorktree = (repo: string, path: string, b: string): Effect.Effec
 /** For idempotent retries: is `path` already a worktree of `repo` on branch `b`? */
 export const isWorktreeOf = (repo: string, path: string, b: string): Effect.Effect<boolean> =>
   listWorktrees(repo).pipe(
-    Effect.map((l) => l.some((w) => w.path === canon(path) && w.branch === b)),
+    Effect.map(({ list }) => list.some((w) => w.path === canon(path) && w.branch === b)),
     Effect.orElseSucceed(() => false))
 
 /** Parses `git diff --numstat -z --no-renames` per file; binary (`-\t-`) has 0 lines. */
