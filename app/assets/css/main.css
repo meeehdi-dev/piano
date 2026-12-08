@@ -55,6 +55,22 @@
   }
 }
 
+/* Header shadow once its sibling body is scrolled (scroll-driven; no shadow where unsupported or not scrollable). */
+@keyframes scroll-shadow {
+  to { box-shadow: 0 6px 12px -6px rgb(0 0 0 / 0.35); }
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-shadow { timeline-scope: --scroll-shadow; }
+  .scroll-shadow > [data-slot='body'] { scroll-timeline: --scroll-shadow y; }
+  .scroll-shadow > :first-child {
+    position: relative;
+    z-index: 1;
+    animation: scroll-shadow linear both;
+    animation-timeline: --scroll-shadow;
+    animation-range: 0 1.5rem;
+  }
+}
+
 /* Streamed text fades in; the class alternates per render so the animation restarts. Opacity only: no reflow. */
 @keyframes sf-0 {
   from { opacity: 0; }

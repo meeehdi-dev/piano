@@ -3,10 +3,11 @@ import type { ChatPart } from '#shared/types/chat'
 
 const props = defineProps<{ tools: Array<Extract<ChatPart, { type: 'tool' }>>; running?: boolean }>()
 const root = useTemplateRef<HTMLElement>('root')
-useStickToBottom(root, computed(() => props.tools[0]?.id))
+const { stuck, below, stick } = useStickToBottom(root, computed(() => props.tools[0]?.id))
 </script>
 
 <template>
+  <div>
   <div ref="root" class="space-y-2">
     <div v-if="!tools.length" class="flex items-center justify-center gap-1.5 text-center text-sm text-muted">
       <UIcon name="i-lucide-inbox" class="size-4 shrink-0" aria-hidden="true" />
@@ -26,5 +27,10 @@ useStickToBottom(root, computed(() => props.tools[0]?.id))
         <pre class="whitespace-pre-wrap break-words p-2 text-xs" :class="t.isError ? 'text-error' : 'text-toned'">{{ t.partial ?? t.result }}</pre>
       </div>
     </section>
+  </div>
+  <!-- h-0 so the sticky button takes no room; it floats above the scroller's bottom edge -->
+  <div v-if="!stuck && below" class="pointer-events-none sticky bottom-2 flex h-0 justify-center">
+    <UButton class="pointer-events-auto -translate-y-full rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest tool" @click="stick()" />
+  </div>
   </div>
 </template>

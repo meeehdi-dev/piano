@@ -190,7 +190,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
 <template>
   <div class="flex min-w-0 flex-1">
-  <UDashboardPanel :ui="{ body: ['p-0 sm:p-0 gap-0', !toolsCollapsed && 'lg:rounded-tr-lg'] }">
+  <UDashboardPanel class="scroll-shadow" :ui="{ body: ['p-0 sm:p-0 gap-0', !toolsCollapsed && 'lg:rounded-tr-lg'] }">
     <template #header>
       <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
@@ -254,7 +254,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
     <template v-if="found" #footer>
       <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
-      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick()" />
+      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick()" />
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <ChatDialogCard v-if="live.dialog" :dialog="live.dialog" :busy="answering" @answer="answer" />
         <ChatComposer v-model="input" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
