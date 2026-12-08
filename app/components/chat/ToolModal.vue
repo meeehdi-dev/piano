@@ -46,13 +46,13 @@ defineShortcuts({
         <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           <div ref="content" class="space-y-2 text-xs">
             <ChatToolBlocks v-if="argView" :blocks="argView" />
-            <pre v-else-if="args && args !== '{}'" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted">{{ args }}</pre>
+            <pre v-else-if="args && args !== '{}'" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted"><ChatPathText :text="args" /></pre>
             <ChatSubagentCards v-if="tool.agents?.length" :agents="tool.agents" />
             <template v-else-if="out">
               <ChatToolBlocks :blocks="out.blocks" />
               <p v-if="out.notice" class="text-muted">{{ out.notice }}</p>
             </template>
-            <pre v-else-if="tool.partial ?? tool.result" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2" :class="tool.isError ? 'text-error' : 'text-toned'">{{ tool.partial ?? tool.result }}</pre>
+            <pre v-else-if="tool.partial ?? tool.result" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2" :class="tool.isError ? 'text-error' : 'text-toned'"><template v-if="tool.partial !== undefined">{{ tool.partial }}</template><ChatPathText v-else :text="String(tool.result)" /></pre>
           </div>
         </div>
       </template>

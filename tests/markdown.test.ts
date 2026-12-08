@@ -125,3 +125,45 @@ describe('syntax highlighting', () => {
     expect(styled(await parseLiveMarkdown(live, 'x\n\n```ts\nconst a = 1\n```')).length).toBeGreaterThan(0)
   })
 })
+
+describe('file links', () => {
+  const links = (doc: { nodes: any[] }) => tags(doc, 'file-link')
+
+  it('wraps an inline code path', async () => {
+    const [l] = links(await parseMarkdown('open `src/a.ts:12` now'))
+    expect(l![1]).toEqual({ path: 'src/a.ts', line: 12 })
+    expect(l![2][0]).toBe('code')
+  })
+
+  it('finds paths in plain text only, not in links or code blocks (a whole code span may be a bare name.ext)', async () => {
+    const doc = await parseMarkdown('see src/a.ts and `console.log`\n\n[to ./b/c.ts](https://e.com)\n\n```\n/x/y.ts\n```')
+    expect(links(doc).map(l => l[1].path)).toEqual(['src/a.ts', 'console.log'])
+  })
+
+  it('turns a local link into a file-link without the a', async () => {
+    const doc = await parseMarkdown('[x](src/a.ts#L5)')
+    expect(links(doc)[0]!.slice(1)).toEqual([{ path: 'src/a.ts', line: 5 }, 'x'])
+    expect(tags(doc, 'a')).toEqual([])
+  })
+
+  it('keeps external links as a with target _blank', async () => {
+    const doc = await parseMarkdown('[x](https://e.com)')
+    expect(links(doc)).toEqual([])
+    expect(tags(doc, 'a')[0]![1].target).toBe('_blank')
+  })
+
+  it('leaves footnote links alone', async () => {
+    const doc = await parseMarkdown('Hi[^x]\n\n[^x]: see src/a.ts')
+    expect(tags(doc, 'a').filter(a => a[1].href?.startsWith('#')).length).toBeGreaterThan(0)
+    expect(links(doc).map(l => l[1].path)).toEqual(['src/a.ts'])
+  })
+
+  it('never makes a file-link from javascript:', async () => {
+    expect(links(await parseMarkdown('[x](javascript:alert(1))'))).toEqual([])
+  })
+
+  it('handles a ~/ link (actual markdown-it behaviour)', async () => {
+    const doc = await parseMarkdown('[x](~/x.md)')
+    expect(links(doc)[0]?.[1]).toEqual({ path: '~/x.md' })
+  })
+})

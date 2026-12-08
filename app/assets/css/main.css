@@ -76,3 +76,6 @@
 .dark .shiki span {
   color: var(--shiki-dark) !important;
 }
+/* file viewer: light tokens, our panel background, one block per line */
+.file-code .shiki { background: transparent !important; }
+.file-code .shiki span { color: var(--shiki-light); }

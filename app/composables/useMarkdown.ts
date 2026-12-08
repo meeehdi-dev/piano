@@ -4,6 +4,7 @@ import footnotes from 'comark/plugins/footnotes'
 import linkify from 'comark/plugins/linkify'
 import security from 'comark/plugins/security'
 import taskList from 'comark/plugins/task-list'
+import { findPaths, parseFileRef } from '../../shared/utils/filePaths'
 import shiki from '@comark/plugin-shiki/core'
 
 const fnv1a = (s: string) => {
@@ -41,6 +42,46 @@ const chatLinks = defineComarkPlugin(() => ({
   },
 }))
 
+/** Paths in text, inline code and local links become `file-link` nodes for the viewer. Replaces nodes, never mutates. */
+const filePaths = defineComarkPlugin(() => ({
+  name: 'file-paths',
+  post(state) {
+    const nodes = state.tree.nodes
+    const skip = state.reusableNodes?.length ?? 0
+    const ref = (r: { path: string; line?: number }) => (r.line === undefined ? { path: r.path } : { path: r.path, line: r.line })
+    const walk = (n: Node): Node | Node[] => { // a string yields a list of nodes, an element yields one node
+      
+      if (typeof n === 'string') {
+        const found = findPaths(n)
+        if (!found.length) return n
+        const out: Node[] = []
+        let at = 0
+        for (const f of found) {
+          if (f.start > at) out.push(n.slice(at, f.start))
+          out.push(['file-link', ref(f), n.slice(f.start, f.end)] as Node)
+          at = f.end
+        }
+        if (at < n.length) out.push(n.slice(at))
+        return out
+      }
+      if (!Array.isArray(n)) return n
+      const [tag, attrs, ...kids] = n
+      if (tag === 'pre') return n
+      if (tag === 'code') {
+        const t = kids.length === 1 && typeof kids[0] === 'string' ? kids[0] : ''
+        const [f] = findPaths(t, { whole: true })
+        return f && f.start === 0 && f.end === t.length ? ['file-link', ref(f), n] as Node : n
+      }
+      if (tag === 'a') {
+        const r = typeof attrs?.href === 'string' && !attrs.href.startsWith('#') ? parseFileRef(attrs.href) : null
+        return r ? ['file-link', ref(r), ...kids] as Node : n
+      }
+      return [tag, attrs, ...kids.flatMap(k => { const w = walk(k as Node); return typeof k === 'string' ? w as Node[] : [w as Node] })] as Node
+    }
+    for (let i = skip; i < nodes.length; i++) nodes[i] = walk(nodes[i]!) as Node
+  },
+}))
+
 /** footnotes() expects `[^x]` as a span token that only components() emits (and components() also eats `[x]`, `:x`). This emits just that. */
 const footnoteRefs = defineComarkPlugin(() => ({
   name: 'footnote-refs',
@@ -59,7 +100,7 @@ const footnoteRefs = defineComarkPlugin(() => ({
   }],
 }))
 
-const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), externalLinks({ target: '_blank' }), security()]
+const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), filePaths(), externalLinks({ target: '_blank' }), security()]
 
 /** Grammars and themes load on first parse, as their own chunk. */
 let optionsP: Promise<ParserOptions> | undefined

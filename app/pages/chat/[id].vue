@@ -15,6 +15,7 @@ useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
 const { messages, live, queued, alive, loaded, connection, reconnect, loadingOlder, loadOlder } = useChatStream(id, found, n => toast.add({ title: n.message, color: n.color }))
 const { guard } = useTrust()
+provide('fileCwd', computed(() => chat.value?.cwd))
 
 // --- optimistic user messages; dropped when the real entry (newer seq, same text) arrives
 interface Pending { requestId: string; text: string; baseSeq: number; queued: boolean }
@@ -54,6 +55,7 @@ const chatStatus = computed(() => !running.value ? 'ready' : live.value.text || 
 watch(() => live.value.status, async (s, prev) => {
   if (prev === 'running' && s !== 'running') {
     void refresh()
+    forgetMissing()
     const d = await $fetch<ChatDetail>(`/api/chats/${id.value}`).catch(() => undefined)
     if (d) chat.value = d
   }
@@ -278,5 +280,6 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
     <ChatToolsPanel :tools="tools" :running="live.status === 'running'" @open="toolId = $event" />
   </ChatToolsSidebar>
   <ChatToolModal v-model="toolId" :tools="allTools" :nav-ids="tools.map(t => t.id)" :running-ids="runningIds" />
+  <ChatFileViewer />
   </div>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { fade } from 'comark/effects'
 import type { MarkdownDocument } from 'comark'
+import FileLink from './FileLink.vue'
 import { createLiveParser, parseLiveMarkdown, parseMarkdown, peekMarkdown } from '~/composables/useMarkdown'
 
 const props = withDefaults(defineProps<{ text: string; streaming?: boolean }>(), { streaming: false })
@@ -36,6 +37,6 @@ onBeforeUnmount(() => { dead = true })
 </script>
 
 <template>
-  <MarkdownDocument v-if="tree" :value="tree" :streaming="streaming" :effects="effects" class="min-w-0 space-y-2 break-words" />
+  <MarkdownDocument v-if="tree" :value="tree" :streaming="streaming" :effects="effects" :components="streaming ? {} : { FileLink }" class="min-w-0 space-y-2 break-words" />
   <p v-else class="min-w-0 whitespace-pre-wrap break-words">{{ text }}</p>
 </template>

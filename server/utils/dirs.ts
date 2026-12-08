@@ -13,6 +13,19 @@ const msg = (e: unknown) => {
     : 'Cannot read folder'
 }
 
+/** Real path of absolute `p`, which must lie inside `root`. Throws BadRequest outside; fs errors from realpath pass through. */
+export const resolveUnderRoot = (p: string, root: string): string => {
+  const rootRaw = resolve(root)
+  const rootReal = realpathSync(rootRaw)
+  const under = (x: string) => [rootReal, rootRaw].some((r) => x === r || x.startsWith(r + '/'))
+  const outside = new BadRequest({ message: 'Outside your home folder' })
+  // Check before realpath so paths outside root don't leak whether they exist.
+  if (!under(resolve(p))) throw outside
+  const real = realpathSync(p)
+  if (!under(real)) throw outside
+  return real
+}
+
 /** Subfolders of an absolute path inside `root` (default: home). Never lists files or contents. */
 export const listDirs = (
   pathIn?: unknown,
@@ -24,14 +37,10 @@ export const listDirs = (
       const rootReal = realpathSync(rootRaw)
       const p = pathIn ?? rootReal
       if (typeof p !== 'string' || !isAbsolute(p)) throw new BadRequest({ message: 'Path must be absolute' })
-      const under = (x: string) => [rootReal, rootRaw].some((r) => x === r || x.startsWith(r + '/'))
-      const outside = new BadRequest({ message: 'Outside your home folder' })
-      // Check before realpath so paths outside home don't leak whether they exist.
-      if (!under(resolve(p))) throw outside
-      const real = realpathSync(p)
-      if (!under(real)) throw outside
+      const real = resolveUnderRoot(p, rootRaw)
       if (!statSync(real).isDirectory()) throw new BadRequest({ message: 'Not a folder' })
       const limit = opts.limit ?? 1000
+      const under = (x: string) => [rootReal, rootRaw].some((r) => x === r || x.startsWith(r + '/'))
       // Symlinks only count when they resolve to a folder inside the root.
       const linkOk = (path: string) => { try { const r = realpathSync(path); return under(r) && statSync(r).isDirectory() } catch { return false } }
       const all = readdirSync(real, { withFileTypes: true })
