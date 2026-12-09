@@ -50,6 +50,9 @@ export const useChatMenu = () => {
     closeWtToken.value++
   }
   const { projects, gitStats } = useProjects()
+  const toast = useToast()
+  const copyId = (c: ChatSummary) => navigator.clipboard.writeText(c.id)
+    .then(() => toast.add({ title: 'Chat id copied' }), () => toast.add({ title: 'Could not copy the id', color: 'error' }))
   const chatItems = (c: ChatSummary, onDone?: () => unknown) => [[
     { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
     { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
@@ -57,6 +60,7 @@ export const useChatMenu = () => {
     ...(c.branch ? [c.missing
       ? { label: 'Move back to repo…', icon: 'i-lucide-undo-2', onSelect: () => askCloseWorktree(c, onDone) }
       : { label: 'Close worktree…', icon: 'i-lucide-git-branch-minus', disabled: !(gitStats.value[c.cwd]?.merged && gitStats.value[c.cwd]?.files === 0), onSelect: () => askCloseWorktree(c, onDone) }] : []),
+    { label: 'Copy id', icon: 'i-lucide-copy', onSelect: () => { void copyId(c) } },
     { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteChat(c, onDone) },
   ]]
 
