@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import type { GitStat } from '#shared/types/project'
+import type { GitFileStat, GitStat } from '#shared/types/project'
 import { BadRequest } from '../services/Errors'
 
 export interface ExecResult { ok: boolean; out: string; err: string; killed?: boolean }
@@ -91,8 +91,6 @@ export const isWorktreeOf = (repo: string, path: string, b: string): Effect.Effe
     Effect.map(({ list }) => list.some((w) => w.path === canon(path) && w.branch === b)),
     Effect.orElseSucceed(() => false))
 
-interface GitFileStat { path: string; added: number; removed: number; binary?: boolean }
-
 /** Parses `git diff --numstat -z --no-renames` per file; binary (`-\t-`) has 0 lines. */
 export const numstatFiles = (out: string): GitFileStat[] =>
   out.split('\0').flatMap((rec) => {
@@ -137,6 +135,13 @@ export const diffStat = (cwd: string): Effect.Effect<GitStat | undefined> =>
     untracked: r.untracked.length,
     ...(r.ahead !== undefined && { ahead: r.ahead, behind: r.behind }),
   }))
+
+/** Per-file changes vs HEAD (untracked appended with 0 lines), sorted by path. Any git failure => undefined. */
+export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined> =>
+  diffRaw(cwd).pipe(Effect.map((r) => r && [
+    ...r.tracked,
+    ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true })),
+  ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))))
 
 /** Display only: `branch` has commits since creation (reflog > 1) and they're all in `base`. Squash merges aren't detected. */
 export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { makeProjects } from '../server/services/Projects'
-import { addWorktree, checkBranch, diffStat, fetchAll, GitExec, isMerged, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees } from '../server/utils/git'
+import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isMerged, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees } from '../server/utils/git'
 import { fakeGit } from './fake-git'
 
 const fake = () => {
@@ -136,6 +136,21 @@ describe('numstatFiles', () => {
       { path: 'dir/b.txt', added: 0, removed: 2 },
     ])
     expect(numstatFiles('')).toEqual([])
+  })
+})
+
+describe('diffFiles', () => {
+  it('lists tracked and untracked sorted by path', async () => {
+    const { g, go } = fake(); stats(g, { diff: NUMSTAT, others: 'b.txt\0' })
+    expect(await go(diffFiles('/r'))).toEqual([
+      { path: 'a.txt', added: 1, removed: 0 },
+      { path: 'b.txt', added: 0, removed: 0, untracked: true },
+      { path: 'img.bin', added: 0, removed: 0, binary: true },
+    ])
+  })
+  it('undefined on git failure', async () => {
+    const { g, go } = fake(); g.on('diff HEAD', fail()); g.on('ls-files', ok()); g.on('rev-list', fail())
+    expect(await go(diffFiles('/r'))).toBeUndefined()
   })
 })
 

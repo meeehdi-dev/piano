@@ -229,7 +229,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           :count="chatsBadge(repoChats(r.path), r.name).n" :status="chatsBadge(repoChats(r.path), r.name).status" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
                           @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
                         />
-                          <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" class="ms-auto" /></NuxtLink>
+                          <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
                       </div>
                       <TreeBranch
                         v-if="repoChats(r.path).length && (!isCollapsed(`repo:${r.path}`) || !shownOf(repoChats(r.path)))" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"

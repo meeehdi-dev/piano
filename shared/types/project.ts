@@ -25,3 +25,5 @@ export interface GitStat { files: number; added: number; removed: number; untrac
   branch?: string
   /** Worktree branch fully merged into the repo's main-checkout branch (display only). */
   merged?: true }
+/** GET /api/git-status/files: one changed file vs HEAD (display only). */
+export interface GitFileStat { path: string; added: number; removed: number; binary?: boolean; untracked?: boolean }
