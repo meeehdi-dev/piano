@@ -21,7 +21,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
       <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
       <p v-if="dialog.message" class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>
     </div>
-    <ChatQuestionnaireCard v-if="dialog.questionnaire" :questions="dialog.questionnaire" :busy="busy" :first="first" @answer="emit('answer', $event)" />
+    <ChatQuestionnaireCard v-if="dialog.questionnaire" :request-id="dialog.requestId" :questions="dialog.questionnaire" :busy="busy" :first="first" @answer="emit('answer', $event)" />
     <template v-else-if="dialog.newChat">
       <div>
         <h2 class="text-sm font-medium text-highlighted">Start a chat in {{ dialog.newChat.label }}</h2>

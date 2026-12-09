@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import type { ChatDialog } from '#shared/types/chat'
-import { buildAnswers, type Pick } from '#shared/utils/questionnaire'
+import { buildAnswers, decodeDraft, encodeDraft, OTHER, type Pick, type Sel } from '#shared/utils/questionnaire'
 
-const props = defineProps<{ questions: NonNullable<ChatDialog['questionnaire']>; busy?: boolean; first?: boolean }>()
+const props = defineProps<{ requestId: string; questions: NonNullable<ChatDialog['questionnaire']>; busy?: boolean; first?: boolean }>()
 const emit = defineEmits<{ answer: [body: { value?: string; cancelled?: true }] }>()
 
-const OTHER = Symbol('other')
 const n = computed(() => props.questions.length)
 const multi = computed(() => n.value > 1)
 const steps = computed(() => (multi.value ? n.value + 1 : 1)) // last one = Review
-const step = ref(0)
-const sel = ref<(string | typeof OTHER | undefined)[]>(props.questions.map(() => undefined))
-const texts = ref<string[]>(props.questions.map(() => '')) // Other text / free text; kept when switching options
+const draftKey = `questionnaire:${props.requestId}`
+const saved = decodeDraft(readDraft(draftKey), props.questions) // survives unmount and reload until answered
+const step = ref(saved?.step ?? 0)
+const sel = ref<Sel[]>(saved?.sel ?? props.questions.map(() => undefined))
+const texts = ref<string[]>(saved?.texts ?? props.questions.map(() => '')) // Other text / free text; kept when switching options
+watch([step, sel, texts], () => writeDraft(draftKey, encodeDraft({ step: step.value, sel: sel.value, texts: texts.value })), { deep: true })
 const body = useTemplateRef<HTMLElement>('body')
 
 const isChoice = (i: number) => !!props.questions[i]!.options

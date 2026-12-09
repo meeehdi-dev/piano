@@ -40,3 +40,30 @@ export const parseQuestionnaire = (raw: unknown): Question[] | undefined => {
 /** The answer value piano sends back: `{"answers":[{id,answer,custom}]}` in question order. */
 export const buildAnswers = (qs: Question[], picks: Pick[]): string =>
   JSON.stringify({ answers: qs.map((q, i) => ({ id: q.id, answer: picks[i]?.answer ?? '', custom: picks[i]?.custom ?? false })) })
+
+export const OTHER = Symbol('other')
+export type Sel = string | typeof OTHER | undefined
+export type Draft = { step: number; sel: Sel[]; texts: string[] }
+
+/** JSON for a draft: unset → null, Other → `{other:true}`, option → its string. */
+export const encodeDraft = (d: Draft): string =>
+  JSON.stringify({ step: d.step, sel: d.sel.map(s => (s === OTHER ? { other: true } : s ?? null)), texts: d.texts })
+
+/** Restores a draft; undefined when junk or it no longer fits `qs`. */
+export const decodeDraft = (raw: string, qs: Question[]): Draft | undefined => {
+  let a: any
+  try { a = JSON.parse(raw) } catch { return }
+  const n = qs.length
+  if (!a || !Array.isArray(a.sel) || !Array.isArray(a.texts) || a.sel.length !== n || a.texts.length !== n) return
+  if (!Number.isInteger(a.step) || a.step < 0 || a.step > (n > 1 ? n : 0)) return
+  if (!a.texts.every((t: unknown) => typeof t === 'string' && t.length <= 4000)) return
+  const sel: Sel[] = []
+  for (let i = 0; i < n; i++) {
+    const s = a.sel[i], q = qs[i]!
+    if (s === null) sel.push(undefined)
+    else if (typeof s === 'string' && q.options?.includes(s)) sel.push(s)
+    else if (s && s.other === true && q.options && q.allowOther) sel.push(OTHER)
+    else return
+  }
+  return { step: a.step, sel, texts: a.texts }
+}

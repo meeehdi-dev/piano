@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildAnswers, parseQuestionnaire } from '../shared/utils/questionnaire'
+import { buildAnswers, decodeDraft, encodeDraft, OTHER, parseQuestionnaire } from '../shared/utils/questionnaire'
 
 const j = (questions: unknown) => JSON.stringify({ questions })
 
@@ -40,5 +40,23 @@ describe('buildAnswers', () => {
     expect(JSON.parse(buildAnswers(qs, [{ answer: 'x', custom: false }, { answer: 'mine', custom: true }, { answer: 'free', custom: true }, undefined]))).toEqual({
       answers: [{ id: 'a', answer: 'x', custom: false }, { id: 'b', answer: 'mine', custom: true }, { id: 'c', answer: 'free', custom: true }, { id: 'd', answer: '', custom: false }],
     })
+  })
+})
+
+describe('questionnaire draft', () => {
+  const qs = parseQuestionnaire(j([{ id: 'a', prompt: 'A?', options: ['x', 'y'] }, { id: 'b', prompt: 'B?' }]))!
+  it('round-trips including Other', () => {
+    const d = { step: 1, sel: [OTHER, undefined], texts: ['mine', 'free'] }
+    expect(decodeDraft(encodeDraft(d), qs)).toEqual(d)
+    const e = { step: 0, sel: ['y', undefined], texts: ['', ''] }
+    expect(decodeDraft(encodeDraft(e), qs)).toEqual(e)
+  })
+  it('rejects junk, length mismatch, out-of-range, unknown option', () => {
+    const ok = { step: 0, sel: [null, null], texts: ['', ''] }
+    expect(decodeDraft(JSON.stringify(ok), qs)).toBeDefined()
+    for (const bad of [{ ...ok, step: 3 }, { ...ok, step: -1 }, { ...ok, sel: [null] }, { ...ok, texts: [''] }, { ...ok, sel: ['z', null] }, { ...ok, sel: [null, { other: true }] }, { ...ok, texts: [1, ''] }])
+      expect(decodeDraft(JSON.stringify(bad), qs)).toBeUndefined()
+    expect(decodeDraft('', qs)).toBeUndefined()
+    expect(decodeDraft('nope', qs)).toBeUndefined()
   })
 })

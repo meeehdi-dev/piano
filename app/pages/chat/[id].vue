@@ -202,6 +202,7 @@ const answer = async (requestId: string, body: { value?: string; confirmed?: boo
   answering.add(requestId)
   try {
     const r = await guard(() => $fetch<{ ok: true; id?: string }>(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }))
+    dropDraft(`questionnaire:${requestId}`)
     if (r?.id) {
       const started = r.id
       void refresh() // show the new (active) chat in the sidebar right away
