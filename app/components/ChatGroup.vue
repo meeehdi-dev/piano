@@ -28,7 +28,8 @@ const groups = computed(() => [{
 
 <template>
   <template v-for="g in days" :key="g.label">
-    <li :class="levelClass"><h3 class="px-2 pt-1 text-xs font-medium text-muted"><span class="sr-only">{{ label }} </span>{{ g.label }}</h3></li>
+    <!-- Not clickable: no branch curve, only the straight line continuing down. -->
+    <li :class="[levelClass, 'before:hidden']"><h3 class="px-2 pt-1 text-xs font-medium text-muted"><span class="sr-only">{{ label }} </span>{{ g.label }}</h3></li>
     <li v-for="c in g.items" :key="c.id" :class="levelClass"><ChatRow :chat="c" /></li>
   </template>
   <li v-if="vis.hidden > 0" :class="levelClass">
