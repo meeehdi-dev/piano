@@ -1,36 +1,103 @@
 <script setup lang="ts">
+import type { Editor } from '@tiptap/core'
 import type { ChatModel } from '#shared/types/chat'
-import type { TokenMap } from '#shared/utils/attachments'
+import type { MarkdownLike } from '~/utils/composer-editor'
 
 const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string; history?: string[] }>(), { status: 'ready', history: () => [] })
 const emit = defineEmits<{ submit: []; stop: [] }>()
+// RAW markdown with full temp paths: what is submitted, drafted and recalled from history.
 const text = defineModel<string>({ default: '' })
 const model = defineModel<ChatModel | null>('model', { default: null })
 
-// `text` is the RAW model (full temp paths); `display` is what the textarea shows ([name.ext] tokens).
-const map: TokenMap = new Map()
-const display = ref(collapse(text.value, map))
+// The editor is not bound with v-model: it writes `text` on update, and `text` is pushed back only for external changes.
+const ed = useTemplateRef<{ editor?: Editor }>('ed')
+const wrap = useTemplateRef<HTMLDivElement>('wrap')
+const editor = () => ed.value?.editor
+const md = () => (editor() as unknown as { markdown: MarkdownLike }).markdown
 let lastEmitted = text.value
 let nav = -1 // ArrowUp/Down prompt history index, -1 = not browsing
 watch(() => props.history, (h) => { if (nav >= 0) nav = h.indexOf(text.value) }) // keep place when the list refreshes
-watch(display, (d) => { text.value = lastEmitted = expand(d, map) })
+
+const paths = ref<string[]>([]) // attachment paths in the doc, in order, no repeats
+function refresh() {
+  const found = new Set<string>()
+  editor()?.state.doc.descendants((n) => { if (n.type.name === 'attachment') found.add(n.attrs.path) })
+  paths.value = [...found]
+}
+
+function load(t: string) {
+  const e = editor()
+  if (!e) return
+  e.commands.setContent(toDoc(t, md()), { emitUpdate: false })
+  refresh()
+}
+
+function onUpdate() {
+  const e = editor()
+  if (!e) return
+  text.value = lastEmitted = editorMarkdown(e)
+  refresh()
+}
+
 watch(text, (t) => {
   if (t === lastEmitted) return
   lastEmitted = t
   nav = -1
-  if (!t) map.clear()
-  display.value = collapse(t, map)
+  load(t)
 })
+
+function onHistory(dir: 'up' | 'down') {
+  const d = dir === 'up' ? -1 : 1
+  const r = navigateHistory(nav, props.history, d, text.value)
+  if (!r) return
+  nav = r.index
+  text.value = lastEmitted = r.text
+  load(r.text)
+  editor()?.commands.focus(d < 0 ? 'start' : 'end')
+}
+
+function onSubmit() {
+  if (!uploading.value.length) emit('submit')
+}
 
 const uploading = ref<{ id: number; name: string }[]>([])
 const dragging = ref(false)
 const picker = useTemplateRef<HTMLInputElement>('picker')
 const toast = useToast()
-const taEl = () => prompt.value?.textareaRef
 let nextId = 0
 
-function setCursor(pos: number) {
-  nextTick(() => { const el = taEl(); el?.focus(); el?.setSelectionRange(pos, pos) })
+// A chip goes in at the cursor with a space on each side unless whitespace is already there.
+function insertAttachment(path: string) {
+  const e = editor()
+  if (!e) return
+  const { $from, $to } = e.state.selection
+  if (e.isActive('codeBlock')) return void e.chain().focus().insertContent(path).run()
+  const before = $from.parentOffset > 0 && !/\s/.test($from.parent.textBetween($from.parentOffset - 1, $from.parentOffset, undefined, '\0'))
+  const after = $to.parentOffset >= $to.parent.content.size || !/\s/.test($to.parent.textBetween($to.parentOffset, $to.parentOffset + 1, undefined, '\0'))
+  e.chain().focus().insertContent([
+    ...before ? [{ type: 'text', text: ' ' }] : [],
+    { type: 'attachment', attrs: { path } },
+    ...after ? [{ type: 'text', text: ' ' }] : [],
+  ]).run()
+}
+
+// Tile ✕: drop the first chip with that path plus one adjacent space (after, else before).
+function removeAttachment(path: string) {
+  const e = editor()
+  if (!e) return
+  const { doc } = e.state
+  let at = -1
+  doc.descendants((n, pos) => {
+    if (at < 0 && n.type.name === 'attachment' && n.attrs.path === path) at = pos
+    return at < 0
+  })
+  if (at < 0) return
+  let from = at
+  let to = at + 1
+  const char = (a: number, b: number) => doc.textBetween(a, b, '', '')
+  if (to < doc.content.size && char(to, to + 1) === ' ') to++
+  else if (from > 0 && char(from - 1, from) === ' ') from--
+  e.commands.deleteRange({ from, to })
 }
 
 async function upload(files: File[]) {
@@ -39,10 +106,7 @@ async function upload(files: File[]) {
     uploading.value.push({ id, name: f.name || 'image.png' })
     try {
       const { path } = await uploadFile(f)
-      const el = taEl()
-      const r = insertToken(display.value, el?.selectionStart ?? display.value.length, el?.selectionEnd ?? display.value.length, tokenFor(map, path))
-      display.value = r.text
-      setCursor(r.cursor)
+      insertAttachment(path)
     } catch (e) {
       toast.add({ title: `Couldn't attach ${f.name || 'file'}`, description: e instanceof Error ? e.message : undefined, color: 'error' })
     } finally {
@@ -51,19 +115,23 @@ async function upload(files: File[]) {
   }))
 }
 
-function onPaste(e: ClipboardEvent) {
-  const files = [...e.clipboardData?.files ?? []]
-  if (files.length) {
+// Files upload; text/plain goes through pasteText (formatted when lossless, else literal); HTML-only pastes are dropped.
+const editorProps = {
+  attributes: { enterkeyhint: 'send', 'aria-label': 'Message', 'aria-multiline': 'true' },
+  handlePaste(view: unknown, e: ClipboardEvent) {
+    const files = [...e.clipboardData?.files ?? []]
+    if (files.length) {
+      e.preventDefault()
+      void upload(files)
+      return true
+    }
+    const e2 = editor()
+    if (e2 && e.clipboardData?.getData('text/plain')) return pasteText(e2)(view, e)
     e.preventDefault()
-    return void upload(files)
-  }
-  const el = taEl()
-  const t = e.clipboardData?.getData('text/plain') ?? ''
-  const c = collapse(t, map)
-  if (!el || c === t) return
-  e.preventDefault()
-  el.setRangeText(c, el.selectionStart, el.selectionEnd, 'end')
-  el.dispatchEvent(new Event('input', { bubbles: true }))
+    return true
+  },
+  // Dropped files are uploaded by the wrapper's drop handler; keep ProseMirror from inserting them.
+  handleDrop: (_view: unknown, e: DragEvent) => !!e.dataTransfer?.files.length,
 }
 
 function onDrop(e: DragEvent) {
@@ -77,142 +145,76 @@ function onPick(e: Event) {
   input.value = ''
 }
 
-function onKeydown(e: KeyboardEvent) {
-  // Ctrl+C clears the input like pi's editor (Cmd+C still copies on the Mac).
-  if (e.key === 'c' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-    e.preventDefault()
-    const ta = taEl()
-    if (!ta?.value) return
-    ta.select()
-    // execCommand keeps the clear on the native undo stack (Cmd+Z); fall back if unsupported.
-    if (!document.execCommand('delete')) text.value = ''
-    return
-  }
-  const el = taEl()
-  if (el && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.isComposing && e.keyCode !== 229 && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && el.selectionStart === el.selectionEnd) {
-    const dir = e.key === 'ArrowUp' ? -1 : 1
-    const atEdge = dir < 0 ? el.selectionStart === 0 : nav >= 0 && el.selectionStart === el.value.length
-    const r = atEdge ? navigateHistory(nav, props.history, dir, expand(display.value, map)) : null
-    if (r) {
-      e.preventDefault()
-      nav = r.index
-      display.value = collapse(r.text, map)
-      setCursor(dir < 0 ? 0 : display.value.length)
-      return
-    }
-  }
-  if (!el || (e.key !== 'Backspace' && e.key !== 'Delete') || el.selectionStart !== el.selectionEnd) return
-  const r = deleteTokenAt(display.value, el.selectionStart, e.key, map)
-  if (!r) return
-  e.preventDefault()
-  display.value = r.text
-  setCursor(r.cursor)
-}
-
-function onSubmit() {
-  if (!uploading.value.length) emit('submit')
-}
-
 // per-path missing-file state (useFileState is a composable: run it in the setup context, once per path)
 const nuxtApp = useNuxtApp()
 const scope = effectScope()
 type FileState = 'unknown' | 'ok' | 'missing'
-const states = new Map<string, ComputedRef<FileState>>()
-const tokens = computed(() => presentTokens(display.value, map))
-watch(tokens, (ts) => {
-  for (const t of ts) {
-    const p = map.get(t)!
+const states = shallowReactive(new Map<string, ComputedRef<FileState>>()) // reactive so chips update when a state arrives
+watch(paths, (ps) => {
+  for (const p of ps) {
     if (!states.has(p)) states.set(p, nuxtApp.runWithContext(() => scope.run(() => useFileState(p))!) as ComputedRef<FileState>)
   }
 }, { immediate: true })
-const missing = (t: string) => states.get(map.get(t) ?? '')?.value === 'missing'
-const tiles = computed(() => tokens.value.flatMap((token) => {
-  const file = parseAttachmentPath(map.get(token)!)
-  return file ? [{ token, file, missing: missing(token) }] : []
+const isMissing = (p: string) => states.get(p)?.value === 'missing'
+const extensions = composerExtensions({ onSubmit, onHistory, isMissing })
+const tiles = computed(() => paths.value.flatMap((p) => {
+  const file = parseAttachmentPath(p)
+  return file ? [{ file, missing: isMissing(p) }] : []
 }))
-const segments = computed(() => display.value.split(/(\[[^\][]*\])/).map(s => ({ s, mark: map.has(s), missing: missing(s) })))
 
-const prompt = useTemplateRef<{ textareaRef?: HTMLTextAreaElement | null }>('prompt')
-const mirror = useTemplateRef<HTMLDivElement>('mirror')
-const MIRROR_PROPS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight', 'textTransform', 'textIndent', 'tabSize',
-  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'boxSizing', 'wordBreak', 'overflowWrap'] as const
-
-// Size the textarea from a hidden mirror so it never shrinks first (that reset scrollTop in Firefox).
+// Grow with the content up to half the window; the wrapper's height transitions.
 function fit() {
-  const el = prompt.value?.textareaRef
-  const m = mirror.value
-  if (!el || !m) return
-  const cs = getComputedStyle(el)
-  for (const k of MIRROR_PROPS) m.style[k] = cs[k]
-  m.style.width = `${el.clientWidth}px`
-  m.textContent = `${display.value}\u200b` // ZWSP keeps an empty value or a trailing newline one line tall
+  const el = wrap.value
+  const e = editor()
+  if (!el || !e) return
   const { height, pin } = fitComposer({
-    contentH: m.scrollHeight + (el.offsetHeight - el.clientHeight),
+    contentH: e.view.dom.offsetHeight,
     maxH: window.innerHeight / 2,
-    selEnd: el.selectionEnd,
-    len: el.value.length
+    selEnd: e.state.selection.to,
+    len: e.state.doc.content.size - 1
   })
   el.style.height = `${height}px`
   if (pin) el.scrollTop = el.scrollHeight
 }
 
-// the highlight layer copies the textarea's box and follows its scroll
-const layer = useTemplateRef<HTMLDivElement>('layer')
-function syncLayer() {
-  const el = taEl()
-  const l = layer.value
-  if (!el || !l) return
-  const cs = getComputedStyle(el)
-  for (const k of MIRROR_PROPS) l.style[k] = cs[k]
-  l.style.width = `${el.clientWidth}px`
-  l.scrollTop = el.scrollTop
-}
-watch(display, () => { fit(); nextTick(syncLayer) }, { flush: 'post' })
-let ro: ResizeObserver | undefined
-onMounted(() => {
+watch(() => props.disabled, d => editor()?.setEditable(!d))
+watch(() => ed.value?.editor, (e, _, onCleanup) => {
+  if (!e) return
+  if (text.value) load(text.value)
+  else refresh()
+  if (!props.disabled) e.commands.focus('end')
   fit()
-  syncLayer()
-  const el = prompt.value?.textareaRef
-  el?.addEventListener('scroll', syncLayer)
-  if (el) (ro = new ResizeObserver(() => { fit(); syncLayer() })).observe(el)
-  window.addEventListener('resize', fit)
-})
+  const ro = new ResizeObserver(fit)
+  ro.observe(e.view.dom)
+  onCleanup(() => ro.disconnect())
+}, { immediate: true })
+onMounted(() => window.addEventListener('resize', fit))
 onBeforeUnmount(() => {
-  ro?.disconnect()
   scope.stop()
-  prompt.value?.textareaRef?.removeEventListener('scroll', syncLayer)
   window.removeEventListener('resize', fit)
 })
 </script>
 
 <template>
   <div class="relative w-full" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop">
-    <div ref="mirror" aria-hidden="true" class="pointer-events-none invisible absolute left-0 top-0 -z-10 whitespace-pre-wrap" />
     <UChatPrompt
-      ref="prompt"
-      v-model="display"
-      :autoresize="false"
+      v-model="text"
       class="[--ui-bg-field:var(--ui-bg-base)]"
       :class="dragging && 'bg-elevated'"
-      :ui="{ footer: 'w-full flex items-center justify-end gap-1', base: 'relative z-[1] bg-transparent py-0 resize-none max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none' }"
-      placeholder="Message piano…"
-      enterkeyhint="send"
-      aria-label="Message"
+      :ui="{ footer: 'w-full flex items-center justify-end gap-1' }"
       :disabled="disabled"
       @submit="onSubmit"
-      @paste="onPaste"
-      @keydown="onKeydown"
     >
       <template v-if="tiles.length || uploading.length" #header>
         <ul class="flex flex-wrap gap-3 pb-2">
-          <li v-for="t in tiles" :key="t.token" class="relative flex w-16 flex-col gap-1">
+          <li v-for="t in tiles" :key="t.file.path" class="relative flex w-16 flex-col gap-1">
             <div class="grid size-16 place-items-center overflow-hidden rounded-md bg-(--ui-bg-panel)" :class="t.missing && 'bg-error/20 text-error'">
               <UIcon v-if="t.missing" name="i-lucide-triangle-alert" class="size-6" />
               <img v-else-if="t.file.image" :src="uploadUrl(t.file.path)" :alt="t.file.name" class="size-full object-cover" @error="markMissing(t.file.path)">
               <UIcon v-else name="i-lucide-paperclip" class="size-6" />
             </div>
             <span class="truncate text-center text-xs" :class="t.missing ? 'text-error' : 'text-muted'" :title="t.file.name">{{ t.missing ? 'File missing' : t.file.name }}</span>
-            <UButton icon="i-lucide-x" size="xs" color="neutral" variant="solid" class="absolute -right-1.5 -top-1.5 rounded-full" :aria-label="`Remove ${t.file.name}`" @click="display = removeToken(display, t.token)" />
+            <UButton icon="i-lucide-x" size="xs" color="neutral" variant="solid" class="absolute -right-1.5 -top-1.5 rounded-full" :aria-label="`Remove ${t.file.name}`" @click="removeAttachment(t.file.path)" />
           </li>
           <li v-for="u in uploading" :key="u.id" class="flex w-16 flex-col gap-1">
             <div class="grid size-16 place-items-center rounded-md bg-(--ui-bg-panel)"><UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-muted" /></div>
@@ -220,12 +222,29 @@ onBeforeUnmount(() => {
           </li>
         </ul>
       </template>
-      <div ref="layer" aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap text-transparent"><template v-for="(g, i) in segments" :key="i"><mark v-if="g.mark" class="rounded-sm text-transparent" :class="g.missing ? 'bg-error/20' : 'bg-primary/20'">{{ g.s }}</mark><template v-else>{{ g.s }}</template></template></div>
+      <template #body>
+        <div ref="wrap" class="max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none">
+          <UEditor
+            ref="ed"
+            content-type="markdown"
+            :placeholder="{ placeholder: 'Message piano…', mode: 'firstLine' }"
+            :editable="!disabled"
+            :mention="false"
+            :image="false"
+            :starter-kit="composerProps.starterKit"
+            :markdown="composerProps.markdown"
+            :extensions="extensions"
+            :editor-props="editorProps"
+            :ui="{ base: 'px-0 py-0 sm:px-0' }"
+            @update:model-value="onUpdate"
+          />
+        </div>
+      </template>
       <template #footer>
         <UButton icon="i-lucide-paperclip" color="neutral" variant="ghost" aria-label="Attach files" class="mr-auto" @click="picker?.click()" />
         <input ref="picker" type="file" multiple hidden @change="onPick">
         <ChatModelPicker v-model="model" />
-        <UChatPromptSubmit :status="props.status" :disabled="(!display.trim() && props.status === 'ready') || uploading.length > 0" @stop="emit('stop')" />
+        <UChatPromptSubmit :status="props.status" :disabled="(!text.trim() && props.status === 'ready') || uploading.length > 0" @stop="emit('stop')" />
       </template>
     </UChatPrompt>
     <p v-if="error" class="mt-2 text-sm text-error" role="alert">{{ error }}</p>

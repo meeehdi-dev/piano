@@ -118,6 +118,23 @@ export default defineAppConfig({
     dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) px-2 sm:px-2' } }, // same padding as the sidebars
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
+    // Composer (UEditor): no borders or rings on code, quotes, rules or links; code and quotes take the panel color
+    // (the composer field is the base color). Tables scroll sideways inside their wrapper; task checkboxes sit inline.
+    editor: {
+      slots: {
+        base: [
+          'text-base *:my-2 [&_p]:leading-6',
+          '[&_a]:border-b-0 [&_a]:hover:border-transparent [&_a>code]:border-0 [&_a:hover>code]:border-transparent',
+          '[&_blockquote]:border-s-0 [&_blockquote]:bg-(--ui-bg-panel) [&_blockquote]:rounded-md [&_blockquote]:px-4 [&_blockquote]:py-2',
+          '[&_hr]:border-t-0 [&_hr]:h-px [&_hr]:bg-(--ui-bg-panel)',
+          '[&_pre]:border-0 [&_pre]:bg-(--ui-bg-panel)',
+          '[&_code]:border-0 [&_code]:bg-(--ui-bg-panel)',
+          '[&_.tableWrapper]:overflow-x-auto [&_table]:rounded-md [&_table]:overflow-hidden',
+          '[&_th]:bg-(--ui-bg-panel) [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-start [&_td]:px-3 [&_td]:py-1.5 [&_.selectedCell]:bg-primary/20',
+          '[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-type=taskItem]]:flex [&_li[data-type=taskItem]]:items-start [&_li[data-type=taskItem]]:gap-2 [&_li[data-type=taskItem]]:ps-0 [&_li[data-type=taskItem]>div]:flex-1 [&_li[data-type=taskItem]>label]:mt-1.5',
+        ],
+      },
+    },
     // Markdown in chat (Comark): code blocks and inline code take the base surface, no border.
     prose: {
       p: { base: 'my-0 not-first:mt-4' }, // no outer margin; keep spacing between paragraphs
