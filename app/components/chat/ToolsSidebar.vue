@@ -9,7 +9,7 @@ const open = defineModel<boolean>('open', { default: false })
     side="right"
     resizable
     :min-size="240"
-    :max-size="640"
+    :max-size="480"
     :default-size="360"
     :toggle="false"
     :auto-close="false"
