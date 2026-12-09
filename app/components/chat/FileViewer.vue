@@ -4,6 +4,7 @@ const open = computed({ get: () => !!view.value, set: (v) => { if (!v) view.valu
 const name = computed(() => view.value?.path.split('/').pop() ?? '')
 const isMd = computed(() => /\.(md|markdown)$/i.test(name.value))
 const raw = ref(false)
+const track = useTrack()
 const media = computed(() => view.value ? mediaOf(view.value.path) : null)
 const rawUrl = computed(() => view.value && `/api/files/raw?${new URLSearchParams({ path: view.value.path, ...(view.value.cwd ? { cwd: view.value.cwd } : {}) })}`)
 
@@ -36,6 +37,7 @@ function jump() {
 let seq = 0
 watch(view, async (v) => {
   file.value = undefined; error.value = ''; html.value = ''; raw.value = false
+  if (v && media.value) track('file-viewer.media')
   if (!v || media.value) return
   const id = ++seq
   loading.value = true
@@ -77,7 +79,7 @@ watch(raw, async (r) => {
       <p v-else-if="file?.binary" class="text-sm text-muted">Binary file, not shown</p>
       <template v-else-if="file?.text !== undefined">
         <div class="mb-2 flex items-center gap-2 text-xs text-muted">
-          <UButton v-if="isMd" size="xs" color="neutral" variant="soft" :label="raw ? 'Rendered' : 'Raw'" @click="raw = !raw" />
+          <UButton v-if="isMd" size="xs" color="neutral" variant="soft" :label="raw ? 'Rendered' : 'Raw'" @click="raw = !raw; track('file-viewer.raw')" />
           <span v-if="file.truncated">Truncated: showing the start of the file</span>
         </div>
         <div ref="body" class="max-h-[70vh] overflow-auto rounded-md bg-(--ui-bg-panel) p-3 text-xs">

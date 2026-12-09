@@ -4,11 +4,12 @@ import type { ChatPart } from '#shared/types/chat'
 type Tool = Extract<ChatPart, { type: 'tool' }>
 const props = defineProps<{ tools: Tool[]; navIds: string[]; runningIds: Set<string>; z?: string }>()
 const model = defineModel<string>()
+const track = useTrack()
 
 const tool = computed(() => props.tools.find(t => t.id === model.value))
 const open = computed({ get: () => !!tool.value, set: (v) => { if (!v) model.value = undefined } })
 const nav = computed(() => toolNeighbors(props.navIds, model.value))
-const go = (id?: string) => { if (id) model.value = id }
+const go = (id?: string, via: 'button' | 'key' = 'button') => { if (id) { model.value = id; track(`tool-modal.nav-${via}`) } }
 const args = computed(() => {
   const a = tool.value?.args
   return typeof a === 'string' ? a : JSON.stringify(a, null, 2)
@@ -29,8 +30,8 @@ provide('piano:childModal', childOpen)
 const content = useTemplateRef<HTMLElement>('content')
 useStickToBottom(content, model)
 defineShortcuts({
-  arrowleft: () => open.value && !childOpen.value && go(nav.value.prev),
-  arrowright: () => open.value && !childOpen.value && go(nav.value.next),
+  arrowleft: () => open.value && !childOpen.value && go(nav.value.prev, 'key'),
+  arrowright: () => open.value && !childOpen.value && go(nav.value.next, 'key'),
 })
 </script>
 

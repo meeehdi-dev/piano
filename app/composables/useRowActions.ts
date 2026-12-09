@@ -96,6 +96,7 @@ export const useRowActions = () => {
     } finally { if (editToken.value === token) editSuggesting.value = false }
   }
 
+  const track = useTrack()
   const confirmEditChat = async () => {
     const pending = editChat.value
     const name = editName.value.trim()
@@ -108,6 +109,8 @@ export const useRowActions = () => {
     const token = editToken.value
     try {
       if (Object.keys(body).length) await guard(() => patchChat(pending.chat.id, body))
+      if ('name' in body) track('chat.rename')
+      if ('icon' in body) track('chat.icon-change')
       if (editToken.value === token) editChat.value = undefined
       await refreshChats()
       await pending.onDone?.()

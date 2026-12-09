@@ -17,6 +17,7 @@ const status = ref<PianoStatus>()
 const loadStatus = async () => { status.value = await $fetch<PianoStatus>('/api/status').catch(() => undefined) }
 usePoll(loadStatus, 15000)
 const { muted, play } = useChime()
+const track = useTrack()
 let prev = new Map<string, ChatStatus>()
 watch(chats, (list) => {
   if (finished(prev, list).length) play()
@@ -128,7 +129,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
           <NuxtLink to="/" class="flex items-center justify-center gap-2 text-2xl font-bold text-primary" aria-label="piano">
             <UIcon name="i-lucide-piano" class="size-6 shrink-0" aria-hidden="true" /><span>piano</span>
           </NuxtLink>
-          <UDashboardSidebarCollapse color="neutral" variant="ghost" class="absolute end-0" />
+          <UDashboardSidebarCollapse color="neutral" variant="ghost" class="absolute end-0" @click="track('sidebar.collapse')" />
         </div>
       </template>
       <template #default="{ collapsed }">
@@ -289,7 +290,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
           <UTooltip :text="muted ? 'Unmute sound' : 'Mute sound'" :content="{ side: collapsed ? 'right' : 'top' }">
             <UButton
               :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'" :color="muted ? 'error' : 'neutral'" variant="ghost"
-              :aria-label="muted ? 'Unmute sound' : 'Mute sound'" :aria-pressed="muted" @click="muted = !muted"
+              :aria-label="muted ? 'Unmute sound' : 'Mute sound'" :aria-pressed="muted" @click="muted = !muted; track('sound.mute')"
             />
           </UTooltip>
           <div v-if="windows.length || !collapsed" class="flex justify-center">
@@ -320,6 +321,9 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               />
             </UTooltip>
             <span v-if="!collapsed" class="truncate text-xs text-muted">{{ statusLabel }}</span>
+            <UTooltip text="Usage" :content="{ side: collapsed ? 'right' : 'top' }">
+              <UButton to="/usage" icon="i-lucide-chart-no-axes-column" color="neutral" variant="ghost" aria-label="Usage" />
+            </UTooltip>
           </div>
         </div>
       </template>

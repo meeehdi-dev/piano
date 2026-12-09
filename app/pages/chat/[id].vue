@@ -5,6 +5,7 @@ const route = useRoute()
 const id = computed(() => String(route.params.id))
 const { chats, refresh, markSeen, closeChat } = useChats()
 const toast = useToast()
+const track = useTrack()
 
 const { data: chat, error: loadError, status: loadStatus } = await useAsyncData(() => `chat-${id.value}`, () => $fetch<ChatDetail>(`/api/chats/${id.value}`), { watch: [id] })
 const notFound = computed(() => (loadError.value as { statusCode?: number } | undefined)?.statusCode === 404)
@@ -108,6 +109,7 @@ const lastTextIndex = (id: string) => rowById.value.get(id)?.parts.findLastIndex
 const copiedId = ref<string>()
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 const copyMessage = (id: string) => {
+  track('message.copy')
   navigator.clipboard.writeText(messageText(rowById.value.get(id) ?? { role: '', parts: [] }))
     .then(() => {
       clearTimeout(copiedTimer)
@@ -179,7 +181,7 @@ const restore = async (pick?: { index: number; text: string }, rowId?: string) =
 watch(id, () => { pending.value = [] })
 // Esc stops the run like pi, unless it's closing an open modal/popover or cancelling IME composition.
 const onEsc = (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) void stop()
+  if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) { track('key.stop'); void stop() }
 }
 // Ctrl+D archives (closes) the chat; like pi, only when the composer is empty, else it stays forward-delete.
 // Capture phase: the editor's own Ctrl-d (forward-delete) consumes the key even when empty.
@@ -189,6 +191,7 @@ const onCtrlD = (e: KeyboardEvent) => {
   if (!c?.active) return
   e.preventDefault()
   e.stopPropagation()
+  track('key.close-chat')
   closeChat(c.id).catch(err => toast.add({ title: apiError(err, 'Could not close the chat.').message, color: 'error' }))
   void navigateTo(newChatPath(c))
 }
@@ -199,6 +202,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onEsc); window.rem
 const answering = reactive(new Set<string>())
 const answer = async (requestId: string, body: { value?: string; confirmed?: boolean; cancelled?: true }) => {
   if (answering.has(requestId)) return
+  if (body.confirmed && live.value.dialogs.find(d => d.requestId === requestId)?.sendChat) track('dialog.send-chat-accept')
   answering.add(requestId)
   try {
     const r = await guard(() => $fetch<{ ok: true; id?: string }>(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }))
@@ -249,6 +253,7 @@ const model = computed({
     if (!next) return
     const prev = modelState.value
     modelState.value = next
+    track('chat.model-change')
     try {
       const saved = await $fetch<ChatModel>(`/api/chats/${id.value}`, { method: 'PATCH', body: next })
       if (modelState.value === next && saved) modelState.value = saved // a newer pick wins
@@ -316,7 +321,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
               </UChatReasoning>
-              <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id" />
+              <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id; track('tool-modal.open-chat')" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
                 <template v-for="u in [userView(part.text)]" :key="0">
@@ -344,7 +349,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               </template>
               <template v-else>
                 <span>Queued for the next turn</span>
-                <UButton icon="i-lucide-undo-2" size="xs" color="neutral" variant="link" title="Move back to composer (⌥↑ restores all)" aria-label="Move this queued message back to the composer" :loading="restoringId === message.id" :disabled="restoring || rowById.get(message.id)?.qIndex === undefined" @click="restore({ index: rowById.get(message.id)!.qIndex!, text: textOf({ parts: rowById.get(message.id)!.parts } as ChatMessage) }, message.id)" />
+                <UButton icon="i-lucide-undo-2" size="xs" color="neutral" variant="link" title="Move back to composer (⌥↑ restores all)" aria-label="Move this queued message back to the composer" :loading="restoringId === message.id" :disabled="restoring || rowById.get(message.id)?.qIndex === undefined" @click="track('message.undo'); restore({ index: rowById.get(message.id)!.qIndex!, text: textOf({ parts: rowById.get(message.id)!.parts } as ChatMessage) }, message.id)" />
               </template>
             </div>
             <p v-if="rowById.get(message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rowById.get(message.id)?.error }}</p>
@@ -362,11 +367,11 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
     <template v-if="found" #footer>
       <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
-      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick()" />
+      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick(); track('chat.jump-latest')" />
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <pre v-for="[key, w] in widgetsAt('aboveEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <ChatDialogCard v-for="(d, i) in live.dialogs" :key="d.requestId" :dialog="d" :first="i === 0" :busy="answering.has(d.requestId)" @answer="answer(d.requestId, $event)" />
-        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" dequeue @submit="send" @stop="stop" @dequeue="restore()" />
+        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" dequeue @submit="send" @stop="stop" @dequeue="track('key.restore-all'); restore()" />
         <pre v-for="[key, w] in widgetsAt('belowEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <p v-if="statusLine" class="text-xs text-muted truncate">{{ statusLine }}</p>
       </UContainer>
@@ -375,7 +380,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
   </UDashboardPanel>
 
   <ChatToolsSidebar v-if="found" v-model:open="toolsOpen" :collapsed="toolsCollapsed" :lg="lg">
-    <ChatToolsPanel :tools="tools" :running="live.status === 'running'" @open="toolId = $event" />
+    <ChatToolsPanel :tools="tools" :running="live.status === 'running'" @open="toolId = $event; track('tool-modal.open-panel')" />
   </ChatToolsSidebar>
   <ChatToolModal v-model="toolId" :tools="allTools" :nav-ids="tools.map(t => t.id)" :running-ids="runningIds" />
   <ChatFileViewer />

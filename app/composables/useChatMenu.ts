@@ -51,8 +51,9 @@ export const useChatMenu = () => {
   }
   const { projects, gitStats } = useProjects()
   const toast = useToast()
-  const copyId = (c: ChatSummary) => navigator.clipboard.writeText(c.id)
-    .then(() => toast.add({ title: 'Chat id copied' }), () => toast.add({ title: 'Could not copy the id', color: 'error' }))
+  const track = useTrack()
+  const copyId = (c: ChatSummary) => { track('chat.copy-id'); return navigator.clipboard.writeText(c.id)
+    .then(() => toast.add({ title: 'Chat id copied' }), () => toast.add({ title: 'Could not copy the id', color: 'error' })) }
   const chatItems = (c: ChatSummary, onDone?: () => unknown) => [[
     { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
     { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
