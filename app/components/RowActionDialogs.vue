@@ -24,7 +24,7 @@ const submit = async () => {
     if (target) await update(target, { name: n, icon: icon.value })
     else {
       const p = await create(n, icon.value)
-      await navigateTo(`/project/${p.id}`)
+      await navigateTo(`/?project=${p.id}`)
     }
     if (same()) formOpen.value = false
   } catch (e) {
@@ -55,6 +55,7 @@ const targets = computed(() => {
 })
 const targetLabel = computed(() => targets.value.flat().find(t => t.value === ra.moveToTarget.value)?.label ?? 'the target')
 const projectOpen = computed({ get: () => !!projectPending.value, set: (v) => { if (!v) projectPending.value = undefined } })
+const repoOpen = computed({ get: () => !!ra.repoPending.value, set: (v) => { if (!v) ra.repoPending.value = undefined } })
 const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? [])
 </script>
 
@@ -169,6 +170,15 @@ const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? []
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancel" color="neutral" variant="soft" @click="projectPending = undefined" />
         <UButton label="Delete" color="error" :loading="ra.projectDeleting.value" @click="ra.confirmDeleteProject" />
+      </div>
+    </template>
+  </UModal>
+
+  <UModal v-model:open="repoOpen" :title="`Remove ${ra.repoPending.value?.path.split('/').pop() || 'this repo'} from ${ra.repoPending.value?.project.name || 'the project'}?`" description="Only piano's record is removed. The folder and its chats stay.">
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancel" color="neutral" variant="soft" @click="ra.repoPending.value = undefined" />
+        <UButton label="Remove" color="error" :loading="ra.repoRemoving.value" @click="ra.confirmRemoveRepo" />
       </div>
     </template>
   </UModal>

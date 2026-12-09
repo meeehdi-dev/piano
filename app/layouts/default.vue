@@ -7,7 +7,7 @@ const nuxtApp = useNuxtApp()
 useChatsPolling()
 const { projects, refresh: refreshProjects, gitStats, refreshGit, fetchGit } = useProjects()
 const { agents, refresh: refreshAgents } = useAgents()
-const { projectItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
+const { projectItems, repoItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
 usePoll(refreshAgents, 15000)
 usePoll(refreshProjects, 15000)
 usePoll(refreshGit, 15000)
@@ -193,8 +193,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       <NuxtLink
                         :to="`/?project=${p.id}`"
                         class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
-                        :class="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
-                        :aria-current="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'page' : undefined"
+                        :class="newIn('project', p.id) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
+                        :aria-current="newIn('project', p.id) ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <TreeBadge
                           v-if="isCollapsed(`project:${p.id}`) && shownOf(projectChats(p.id))" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
@@ -226,21 +226,32 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   </TreeBranch>
                   <TreeBranch v-if="p.repos.length && !isCollapsed(`repos:${p.id}`)" :dom-id="`rs-${p.id}`" what="repos" :name="p.name" :level="1" collapsible @toggle="toggle(`repos:${p.id}`, `rs-${p.id}-badge`)">
                     <li v-for="(r, i) in p.repos" :key="r.path" :class="tree1">
-                      <div class="flex items-center">
+                      <UContextMenu :items="repoItems(p, r.path)">
+                      <div class="group relative flex items-center">
                         <NuxtLink
                           :to="`/?cwd=${encodeURIComponent(r.path)}`"
-                          class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pe-2 ps-2 text-sm hover:bg-elevated"
+                          class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
                           :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
                           :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
                           ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span>
+                          <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" />
                         <TreeBadge
                           v-if="isCollapsed(`repo:${r.path}`) && shownOf(repoChats(r.path))" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(repoChats(r.path), r.name).n" :status="chatsBadge(repoChats(r.path), r.name).status" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
                           @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
                         />
                         <ChatBadge v-for="c in repoLive(r.path)" :key="c.id" :chat="c" />
-                          <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
+                        </NuxtLink>
+                        <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                          <UDropdownMenu :items="repoItems(p, r.path)" :content="{ align: 'end' }">
+                            <UButton
+                              icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${r.name}`"
+                              class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                            />
+                          </UDropdownMenu>
+                        </div>
                       </div>
+                      </UContextMenu>
                       <TreeBranch
                         v-if="repoChats(r.path).length && (!isCollapsed(`repo:${r.path}`) || !shownOf(repoChats(r.path)))" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"
                         :collapsible="!!shownOf(repoChats(r.path))" @toggle="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-badge`)"
@@ -276,7 +287,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             <li v-for="p in projects" :key="p.id">
               <UContextMenu :items="projectItems(p)">
                 <UTooltip :text="p.name" :content="{ side: 'right' }">
-                  <NuxtLink :to="`/?project=${p.id}`" :class="[railLink, (newIn('project', p.id) || route.path === `/project/${p.id}`) && 'bg-primary/10 text-highlighted']" :aria-current="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'page' : undefined">
+                  <NuxtLink :to="`/?project=${p.id}`" :class="[railLink, (newIn('project', p.id)) && 'bg-primary/10 text-highlighted']" :aria-current="newIn('project', p.id) ? 'page' : undefined">
                     <UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ p.name }}</span>
                   </NuxtLink>
                 </UTooltip>

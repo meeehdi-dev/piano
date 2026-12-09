@@ -169,7 +169,6 @@ export const useRowActions = () => {
     try {
       await $fetch(`/api/projects/${p.id}`, { method: 'DELETE' })
       if (projectPending.value?.id === p.id) projectPending.value = undefined
-      if (route.path === `/project/${p.id}`) await navigateTo('/')
       await refreshProjects()
     } catch (e) { fail(e, 'Could not delete the project.') } finally { projectDeleting.value = false }
   }
@@ -196,8 +195,23 @@ export const useRowActions = () => {
     } catch (e) { fail(e, 'Could not add the repo.') } finally { pickerBusy.value = false }
   }
 
+  const repoPending = useState<{ project: Project, path: string } | undefined>('ra-repo-remove')
+  const repoRemoving = useState('ra-repo-removing', () => false)
+  const confirmRemoveRepo = async () => {
+    const r = repoPending.value
+    if (!r || repoRemoving.value) return
+    repoRemoving.value = true
+    try {
+      await $fetch(`/api/projects/${r.project.id}/repos`, { method: 'DELETE', query: { path: r.path } })
+      if (repoPending.value === r) repoPending.value = undefined
+      await refreshProjects()
+    } catch (e) { fail(e, 'Could not remove the repo.') } finally { repoRemoving.value = false }
+  }
+  const repoItems = (p: Project, path: string) => [[
+    { label: 'Remove repo', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => { repoPending.value = { project: p, path } } },
+  ]]
+
   const projectItems = (p: Project) => [[
-    { label: 'Settings', icon: 'i-lucide-settings', to: `/project/${p.id}` },
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
     { label: 'Add repo…', icon: 'i-lucide-folder-plus', onSelect: () => openRepoPicker(p) },
     { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },
@@ -213,7 +227,7 @@ export const useRowActions = () => {
     editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
     moveToChat, moveToTarget, moveToError, moveToBusy, chatsCwd, askMoveTo, confirmMoveTo,
     closeWtChat, closeWtError, closeWtBusy, askCloseWorktree, confirmCloseWorktree,
-    chatItems, projectItems, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm, openRepoPicker, addPickedRepo,
+    chatItems, projectItems, repoItems, repoPending, repoRemoving, confirmRemoveRepo, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm, openRepoPicker, addPickedRepo,
     confirmDeleteChat, deleteChat, confirmDeleteProject,
     chatPending, chatDeleting, projectPending, projectDeleting, formOpen, formToken, formProject, pickerProject, pickerOpen, pickerBusy,
   }
