@@ -54,6 +54,13 @@ const tree2 = tree1
 const { isCollapsed, toggle, expand } = useTreeCollapse()
 const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
 const shownOf = (list: ChatSummary[]) => visibleChats(list, openId.value).shown.length
+const live = (list: ChatSummary[]) => list.filter(c => c.status !== 'idle')
+// Running, waiting or unread chats hidden by a collapse, shown on the nearest visible row (the project row also covers its collapsed repos branch).
+const projectLive = (p: { id: string, repos: { path: string }[] }) => live([
+  ...(isCollapsed(`project:${p.id}`) ? projectChats(p.id) : []),
+  ...(isCollapsed(`repos:${p.id}`) ? p.repos.flatMap(r => repoChats(r.path)) : []),
+])
+const repoLive = (path: string) => isCollapsed(`repo:${path}`) ? live(repoChats(path)) : []
 const chatsBadge = (list: ChatSummary[], name: string) => {
   const n = shownOf(list)
   const blocked = list.filter(c => c.status === 'blocked').length
@@ -198,6 +205,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           :count="p.repos.length" :tip="`${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'}`" :label="`Show ${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'} of ${p.name}`"
                           @click.stop.prevent="toggle(`repos:${p.id}`, `rs-${p.id}-strip`)"
                         />
+                        <ChatBadge v-for="c in projectLive(p)" :key="c.id" :chat="c" />
                       </NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
@@ -229,6 +237,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           :count="chatsBadge(repoChats(r.path), r.name).n" :status="chatsBadge(repoChats(r.path), r.name).status" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
                           @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
                         />
+                        <ChatBadge v-for="c in repoLive(r.path)" :key="c.id" :chat="c" />
                           <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
                       </div>
                       <TreeBranch
