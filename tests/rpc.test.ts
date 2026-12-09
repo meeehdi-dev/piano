@@ -364,6 +364,76 @@ describe('Pi pool', () => {
     await pi.closeAll()
   })
 
+  describe('dequeue', () => {
+    const held = async () => {
+      const r = rig()
+      const file = '/tmp/dq/s.jsonl'
+      await r.pi.send(file, r.cwd, 'hold')
+      await until(() => r.pi.live(file).status === 'running')
+      await r.pi.send(file, r.cwd, 'a'); await r.pi.send(file, r.cwd, 'b', 'followUp'); await r.pi.send(file, r.cwd, 'c')
+      await until(() => r.pi.queued(file).steering.length === 2 && r.pi.queued(file).followUp.length === 1)
+      return { ...r, file }
+    }
+    const types = (log: () => any[]) => log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+
+    it('all: returns steering then followUp, no abort, still running', async () => {
+      const { pi, file, log } = await held()
+      expect(await pi.dequeue(file)).toEqual({ cleared: ['a', 'c', 'b'] })
+      expect(types(log)).not.toContain('abort')
+      expect(pi.live(file).status).toBe('running')
+      await until(() => pi.queued(file).steering.length === 0 && pi.queued(file).followUp.length === 0)
+      await pi.abort(file); await pi.closeAll()
+    })
+    it('one: removes it and re-queues the rest in order with their behavior', async () => {
+      const { pi, file, log } = await held()
+      expect(await pi.dequeue(file, { index: 1, text: 'c' })).toEqual({ cleared: ['c'] })
+      const after = log().filter((l) => l.kind === 'cmd').slice(log().findIndex((l) => l.type === 'clear_queue'))
+      expect(after.filter((l) => l.type === 'prompt').map((l) => [l.message, l.streamingBehavior])).toEqual([['a', 'steer'], ['b', 'followUp']])
+      await until(() => pi.queued(file).followUp.length === 1)
+      expect(pi.queued(file)).toEqual({ steering: ['a'], followUp: ['b'] })
+      await pi.abort(file); await pi.closeAll()
+    })
+    it('mismatch removes nothing; shifted index still finds the text', async () => {
+      const { pi, file } = await held()
+      expect(await pi.dequeue(file, { index: 0, text: 'zzz' })).toEqual({ cleared: [] })
+      await until(() => pi.queued(file).followUp.length === 1 && pi.queued(file).steering.length === 2)
+      expect(pi.queued(file)).toEqual({ steering: ['a', 'c'], followUp: ['b'] })
+      expect(await pi.dequeue(file, { index: 0, text: 'b' })).toEqual({ cleared: ['b'] })
+      await pi.abort(file); await pi.closeAll()
+    })
+    it('a send in parallel is not lost', async () => {
+      const { pi, cwd, file } = await held()
+      const [r] = await Promise.all([pi.dequeue(file, { index: 0, text: 'a' }), pi.send(file, cwd, 'd')])
+      expect(r).toEqual({ cleared: ['a'] })
+      await until(() => pi.queued(file).steering.length === 2 && pi.queued(file).followUp.length === 1)
+      expect(pi.queued(file).steering).toEqual(['c', 'd'])
+      expect(pi.queued(file).followUp).toEqual(['b'])
+      await pi.abort(file); await pi.closeAll()
+    })
+    it('a re-queue that fails sends the remaining texts back too', async () => {
+      const r = rig()
+      const file = '/tmp/dq/f.jsonl'
+      await r.pi.send(file, r.cwd, 'hold')
+      await until(() => r.pi.live(file).status === 'running')
+      for (const t of ['a', 'flaky', 'c']) await r.pi.send(file, r.cwd, t)
+      await until(() => r.pi.queued(file).steering.length === 3)
+      expect(await r.pi.dequeue(file, { index: 0, text: 'a' })).toEqual({ cleared: ['a', 'flaky', 'c'] })
+      await r.pi.abort(file); await r.pi.closeAll()
+    })
+    it('abort during a single dequeue gets all remaining texts and nothing is sent after it', async () => {
+      const { pi, file, log } = await held()
+      const [, a] = await Promise.all([pi.dequeue(file, { index: 0, text: 'a' }), pi.abort(file)])
+      expect(a).toEqual({ cleared: ['c', 'b'] })
+      const cmds = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+      expect(cmds.slice(cmds.lastIndexOf('abort'))).toEqual(['abort'])
+      await pi.closeAll()
+    })
+    it('unknown file → nothing', async () => {
+      const { pi } = rig()
+      expect(await pi.dequeue('/tmp/nope.jsonl')).toEqual({ cleared: [] })
+    })
+  })
+
   it('wedged pi: abort times out → killed, process gone, chat idle', async () => {
     const { pi, cwd } = rig({ abortMs: 200 })
     const file = '/tmp/w/s.jsonl'

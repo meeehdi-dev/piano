@@ -37,8 +37,11 @@ if (process.env.FAKE_PI_NO_MODEL_STARTS) {
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const res = (c, data) => out({ id: c.id, type: 'response', command: c.type, success: true, ...(data === undefined ? {} : { data }) })
 let running = false
-let queue = []
+let steering = []
+let followUp = []
+const qu = () => out({ type: 'queue_update', steering, followUp })
 let sessionName
+const flaky = new Set()
 const dialogs = new Map()
 
 // One-shot title run (`pi -p ...`): print {title, icon} JSON and exit, optionally after a delay.
@@ -133,8 +136,11 @@ const handle = (c) => {
     case 'prompt':
       if (running) {
         if (!c.streamingBehavior) return out({ id: c.id, type: 'response', command: 'prompt', success: false, error: 'Agent is streaming' })
-        queue.push(c.message)
-        out({ type: 'queue_update', steering: queue, followUp: [] })
+        // knob: a 'flaky…' message is queued the first time and rejected on every later prompt
+        if (c.message.startsWith('flaky') && flaky.has(c.message)) return out({ id: c.id, type: 'response', command: 'prompt', success: false, error: 'rejected' })
+        if (c.message.startsWith('flaky')) flaky.add(c.message)
+        ;(c.streamingBehavior === 'followUp' ? followUp : steering).push(c.message)
+        qu()
         return res(c, { disposition: 'queued' })
       }
       running = true
@@ -142,7 +148,7 @@ const handle = (c) => {
       res(c, { disposition: 'started' })
       void run(c.message)
       return
-    case 'clear_queue': { const s = queue; queue = []; return res(c, { steering: s, followUp: [] }) }
+    case 'clear_queue': { const r = { steering, followUp }; steering = []; followUp = []; qu(); return res(c, r) }
     case 'abort': dialogs.get('hold')?.(); dialogs.get('abort')?.(); return res(c)
     case 'set_model': return res(c, { provider: c.provider, id: c.modelId })
     case 'set_thinking_level': return res(c)

@@ -134,6 +134,8 @@ interface Proc {
   detached?: boolean
   /** `agent_start` events seen since the last prompt was sent. */
   agentStarts: number
+  /** Tail of the dequeue operations; `prompt` waits for it so a send never lands inside a clear/re-queue. */
+  queueOp?: Promise<unknown>
 }
 
 export const makePi = (o: MakePiOptions) => {
@@ -287,14 +289,14 @@ export const makePi = (o: MakePiOptions) => {
           } else delete live.widgets[r.widgetKey]
           break
         }
-        if (o.ext && r.method === 'input' && ['piano:targets', 'piano:new_chat', 'piano:chats', 'piano:send_chat'].includes(r.title)) { void pianoRequest(p, r); return }
-        if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
         if (r.method === 'input' && r.title === 'piano:questionnaire') {
           const questionnaire = parseQuestionnaire(r.placeholder)
           if (!questionnaire) { void p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify({ error: 'invalid questionnaire' }) }).catch(() => {}); return }
           addDialog(p, r, { requestId: r.id, method: 'input', title: 'Questionnaire', questionnaire })
           break
         }
+        if (o.ext && r.method === 'input' && ['piano:targets', 'piano:new_chat', 'piano:chats', 'piano:send_chat'].includes(r.title)) { void pianoRequest(p, r); return }
+        if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
         if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
@@ -460,7 +462,8 @@ export const makePi = (o: MakePiOptions) => {
   sweeper.unref()
   void ready.then(sweep) // re-attached host children carry their cwd from host meta
 
-  const prompt = async (p: Proc, message: string, behavior: 'steer' | 'followUp' = 'steer'): Promise<Disposition> => {
+  const prompt = async (p: Proc, message: string, behavior: 'steer' | 'followUp' = 'steer', inOp = false): Promise<Disposition> => {
+    if (!inOp && p.queueOp) await p.queueOp
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
     p.agentStarts = 0
@@ -529,6 +532,11 @@ export const makePi = (o: MakePiOptions) => {
       if (cwdGone(p)) { const cleared = queuedTexts(p); await closeProc(p, 1000); return { cleared, killed: true } }
       let q: { steering?: string[]; followUp?: string[] } | undefined
       try {
+        // Wait for an in-flight dequeue so its re-queued items land in our clear_queue; bounded, so a hung one falls into the kill below.
+        if (p.queueOp) {
+          let t: ReturnType<typeof setTimeout> | undefined
+          try { await Promise.race([p.queueOp, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('dequeue did not finish')), o.abortMs ?? 60_000) })]) } finally { clearTimeout(t) }
+        }
         q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
         const aborting = p.client.request({ type: 'abort' }, o.abortMs ?? 60_000)
         // pi never tells us when it drops a dialog; editor() and subagent confirms have no signal, so cancel them or they hang.
@@ -544,6 +552,27 @@ export const makePi = (o: MakePiOptions) => {
         return { cleared, killed: true }
       }
       return { cleared: [...(q?.steering ?? []), ...(q?.followUp ?? [])] }
+    },
+    /** Takes the queued messages back (`clear_queue`) and re-queues all but `pick` (matched by index+text, else first same text). No abort. */
+    async dequeue(file: string, pick?: { index: number; text: string }): Promise<{ cleared: string[] }> {
+      const p = procs.get(file)
+      if (!p || !p.client.alive) return { cleared: [] }
+      const op = async (): Promise<string[]> => {
+        let q: { steering?: string[]; followUp?: string[] } | undefined
+        try { q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' }) } catch { return queuedTexts(p) } // like abort: don't lose the texts
+        const all = [...(q?.steering ?? []).map((t) => ({ t, b: 'steer' as const })), ...(q?.followUp ?? []).map((t) => ({ t, b: 'followUp' as const }))]
+        const at = !pick ? -1 : all[pick.index]?.t === pick.text ? pick.index : all.findIndex((x) => x.t === pick.text)
+        const cleared = pick ? (at >= 0 ? [all[at]!.t] : []) : all.map((x) => x.t)
+        const rest = pick ? all.filter((_, i) => i !== at) : []
+        for (let i = 0; i < rest.length; i++) {
+          try { await prompt(p, rest[i]!.t, rest[i]!.b, true) } catch { cleared.push(...rest.slice(i).map((x) => x.t)); break }
+        }
+        touch(p)
+        return cleared
+      }
+      const run = (p.queueOp ?? Promise.resolve()).then(op, op)
+      p.queueOp = run.catch(() => {})
+      return { cleared: await run }
     },
     async setModel(file: string, cwd: string, m: ChatModel) {
       const p = await ensure(file, cwd)

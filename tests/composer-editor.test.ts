@@ -11,12 +11,12 @@ const { StarterKit } = req('@tiptap/starter-kit')
 
 const calls: string[] = []
 // No DOM in node tests: the editor runs headless on JSON content, which is all these tests need.
-const make = (md = '') => {
+const make = (md = '', onDequeue?: () => boolean) => {
   const e = new Editor({
     extensions: [
       Markdown.configure({ markedOptions: composerProps.markdown.markedOptions }),
       StarterKit.configure(composerProps.starterKit),
-      ...composerExtensions({ onSubmit: () => calls.push('submit'), onHistory: d => calls.push(d) }),
+      ...composerExtensions({ onSubmit: () => calls.push('submit'), onHistory: d => calls.push(d), onDequeue }),
     ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
   })
@@ -194,6 +194,12 @@ describe('keys', () => {
     expect(key(e, 'ArrowDown')).toBe(true)
     expect(key(e, 'ArrowUp')).toBe(false)
     expect(calls).toEqual(['up', 'down'])
+  })
+
+  it('Alt-ArrowUp is handled only when onDequeue returns true', () => {
+    expect(key(make(), 'Alt-ArrowUp')).toBe(false)
+    expect(key(make('', () => false), 'Alt-ArrowUp')).toBe(false)
+    expect(key(make('', () => true), 'Alt-ArrowUp')).toBe(true)
   })
 
   it('Ctrl+C (not Cmd) is bound to clear', () => {

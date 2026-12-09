@@ -23,11 +23,13 @@ const pending = ref<Pending[]>([])
 const lastSeq = () => messages.value.at(-1)?.seq ?? -1
 const open = computed(() => pending.value.filter(p => !messages.value.some(m => m.role === 'user' && m.seq > p.baseSeq && m.parts.some(x => x.type === 'text' && x.text === p.text))))
 
-type Row = { id: string; role: 'user' | 'assistant'; parts: ChatMessage['parts']; error?: string; live?: boolean; queued?: boolean }
+type Row = { id: string; role: 'user' | 'assistant'; parts: ChatMessage['parts']; error?: string; live?: boolean; queued?: boolean; qIndex?: number; moved?: boolean }
+// Dequeued bubbles stay a moment, showing "Moved to composer", before they go.
+const held = ref<Row[]>([])
 const rows = computed<Row[]>(() => {
   const merged = mergeLiveTools(messages.value, live.value.tools)
   const out: Row[] = merged.messages.map(m => ({ id: m.id, role: m.role, parts: m.parts, error: m.error }))
-  const user = (p: { requestId?: string; text: string }, i: number, q: boolean): Row => ({ id: `opt-${p.requestId ?? `q${i}`}`, role: 'user', parts: [{ type: 'text', text: p.text }], queued: q })
+  const user = (p: { requestId?: string; text: string }, i: number, q: boolean, qIndex?: number): Row => ({ id: `opt-${p.requestId ?? `q${i}`}`, role: 'user', parts: [{ type: 'text', text: p.text }], queued: q, qIndex })
   open.value.filter(p => !p.queued).forEach((p, i) => out.push(user(p, i, false)))
   const l = live.value
   if (l.status === 'running' || l.text || l.thinking || merged.rest.length) {
@@ -37,10 +39,18 @@ const rows = computed<Row[]>(() => {
     if (l.text) parts.push({ type: 'text', text: l.text })
     out.push({ id: 'live', role: 'assistant', parts, live: true })
   }
-  // Steer messages waiting for the next turn: ours, plus any the server reports.
+  // Steer messages waiting for the next turn, in server order (qIndex); ours keep their requestId key.
+  // Ours the server hasn't reported yet go last, without qIndex.
   const mine = open.value.filter(p => p.queued)
-  mine.forEach((p, i) => out.push(user(p, i, true)))
-  ;(queued.value ?? []).filter(t => !mine.some(p => p.text === t)).forEach((t, i) => out.push(user({ text: t }, i + mine.length, true)))
+  const used = new Set<Pending>()
+  const server = queued.value ?? []
+  server.forEach((t, i) => {
+    const p = mine.find(x => !used.has(x) && x.text === t)
+    if (p) used.add(p)
+    out.push(user(p ?? { text: t }, i, true, i))
+  })
+  mine.filter(p => !used.has(p)).forEach((p, i) => out.push(user(p, i + server.length, true)))
+  out.push(...held.value)
   return out
 })
 const liveIds = computed(() => new Set(live.value.tools?.map(t => t.id)))
@@ -111,8 +121,8 @@ const send = async () => {
   const text = normalizeMessage(input.value)
   if (!text) return
   if (connection.value !== 'open') reconnect()
-  const p: Pending = { requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), queued: running.value }
-  pending.value.push(p)
+  pending.value.push({ requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), queued: running.value })
+  const p = pending.value.at(-1)! // the reactive proxy: setting `queued` on the raw object wouldn't update the UI
   input.value = ''
   if (p.queued) stick()
   else {
@@ -141,15 +151,40 @@ const stop = async () => {
     if (texts.length) input.value = [...texts, input.value].filter(Boolean).join('\n\n')
   } catch (e) { toast.add({ title: apiError(e, 'Could not stop the run.').message, color: 'error' }) }
 }
+// ⌥↑ / bubble button: queued texts come back into the composer (all, or just `pick` from bubble `rowId`).
+const restoring = ref(false)
+const restoringId = ref<string>()
+let heldN = 0
+const restore = async (pick?: { index: number; text: string }, rowId?: string) => {
+  if (restoring.value) return
+  restoring.value = true
+  restoringId.value = rowId
+  try {
+    const { cleared } = await $fetch<{ cleared: string[] }>(`/api/chats/${id.value}/dequeue`, { method: 'POST', body: pick })
+    if (!cleared.length) return void toast.add({ title: pick ? 'Message already sent' : 'No queued messages to restore' })
+    const row = rowId ? rows.value.find(r => r.id === rowId) : undefined
+    if (row) {
+      const hid = `moved-${heldN++}`
+      held.value.push({ ...row, id: hid, queued: true, qIndex: undefined, moved: true })
+      setTimeout(() => { held.value = held.value.filter(r => r.id !== hid) }, 1500)
+    }
+    pending.value = dropCleared(pending.value, cleared)
+    input.value = [...cleared, input.value].filter(t => t.trim()).join('\n\n')
+    const n = cleared.length
+    if (!row) toast.add({ title: `Restored ${n} queued message${n === 1 ? '' : 's'} to editor` })
+  } catch (e) {
+    toast.add({ title: apiError(e, 'Could not restore queued messages.').message, color: 'error' })
+  } finally { restoring.value = false; restoringId.value = undefined }
+}
 watch(id, () => { pending.value = [] })
 // Esc stops the run like pi, unless it's closing an open modal/popover or cancelling IME composition.
 const onEsc = (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !document.querySelector('[data-dismissable-layer]')) void stop()
+  if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) void stop()
 }
 // Ctrl+D archives (closes) the chat; like pi, only when the composer is empty, else it stays forward-delete.
 // Capture phase: the editor's own Ctrl-d (forward-delete) consumes the key even when empty.
 const onCtrlD = (e: KeyboardEvent) => {
-  if (e.key !== 'd' || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || input.value || document.querySelector('[data-dismissable-layer]')) return
+  if (e.key !== 'd' || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || input.value || blockingLayer()) return
   const c = chats.value.find(x => x.id === id.value)
   if (!c?.active) return
   e.preventDefault()
@@ -301,7 +336,16 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
                 </div>
               </template>
             </template>
-            <p v-if="rowById.get(message.id)?.queued" class="mt-1 text-xs text-muted">Queued for the next turn</p>
+            <div v-if="rowById.get(message.id)?.queued" class="mt-1 flex items-center gap-1 text-xs text-muted transition-opacity duration-500" :class="rowById.get(message.id)?.moved && 'opacity-60'">
+              <template v-if="rowById.get(message.id)?.moved">
+                <UIcon name="i-lucide-check" class="size-3.5" />
+                <span>Moved to composer</span>
+              </template>
+              <template v-else>
+                <span>Queued for the next turn</span>
+                <UButton icon="i-lucide-undo-2" size="xs" color="neutral" variant="link" title="Move back to composer (⌥↑ restores all)" aria-label="Move this queued message back to the composer" :loading="restoringId === message.id" :disabled="restoring || rowById.get(message.id)?.qIndex === undefined" @click="restore({ index: rowById.get(message.id)!.qIndex!, text: textOf({ parts: rowById.get(message.id)!.parts } as ChatMessage) }, message.id)" />
+              </template>
+            </div>
             <p v-if="rowById.get(message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rowById.get(message.id)?.error }}</p>
           </template>
           <template #actions="{ message }">
@@ -321,7 +365,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <pre v-for="[key, w] in widgetsAt('aboveEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <ChatDialogCard v-for="(d, i) in live.dialogs" :key="d.requestId" :dialog="d" :first="i === 0" :busy="answering.has(d.requestId)" @answer="answer(d.requestId, $event)" />
-        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" @submit="send" @stop="stop" />
+        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" dequeue @submit="send" @stop="stop" @dequeue="restore()" />
         <pre v-for="[key, w] in widgetsAt('belowEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <p v-if="statusLine" class="text-xs text-muted truncate">{{ statusLine }}</p>
       </UContainer>

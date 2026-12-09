@@ -155,6 +155,30 @@ describe('Chats: messages', () => {
     await r.close()
   })
 
+  it('dequeue takes one queued message back without abort; bad body → 400', async () => {
+    const r = rig()
+    r.chatFile(ID, BASIC)
+    await Effect.runPromise(r.chats.send(ID, body('hold please')))
+    await Effect.runPromise(r.chats.send(ID, body('second')))
+    expect(await Effect.runPromise(r.chats.dequeue(ID, { index: 0, text: 'second' }))).toEqual({ cleared: ['second'] })
+    expect(r.piLogs().filter((l) => l.kind === 'cmd').map((l) => l.type)).not.toContain('abort')
+    expect((await fail(r.chats.dequeue(ID, { index: 0 })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.dequeue(ID, { index: -1, text: 'x' })))._tag).toBe('BadRequest')
+    await r.close()
+  })
+
+  it('dequeue without a body restores all; no process → []; non-object body → 400', async () => {
+    const r = rig()
+    r.chatFile(ID, BASIC)
+    expect(await Effect.runPromise(r.chats.dequeue(ID))).toEqual({ cleared: [] })
+    await Effect.runPromise(r.chats.send(ID, body('hold please')))
+    await Effect.runPromise(r.chats.send(ID, body('second')))
+    await Effect.runPromise(r.chats.send(ID, body('third')))
+    expect(await Effect.runPromise(r.chats.dequeue(ID, {}))).toEqual({ cleared: ['second', 'third'] })
+    for (const bad of ['x', ['a']]) expect((await fail(r.chats.dequeue(ID, bad)))._tag).toBe('BadRequest')
+    await r.close()
+  })
+
   it('a retried requestId does not prompt twice', async () => {
     const r = rig()
     r.chatFile(ID, BASIC)

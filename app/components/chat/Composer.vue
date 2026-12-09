@@ -3,8 +3,8 @@ import type { Editor } from '@tiptap/core'
 import type { ChatModel } from '#shared/types/chat'
 import type { MarkdownLike } from '~/utils/composer-editor'
 
-const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string; history?: string[] }>(), { status: 'ready', history: () => [] })
-const emit = defineEmits<{ submit: []; stop: [] }>()
+const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string; history?: string[]; dequeue?: boolean }>(), { status: 'ready', history: () => [] })
+const emit = defineEmits<{ submit: []; stop: []; dequeue: [] }>()
 // RAW markdown with full temp paths: what is submitted, drafted and recalled from history.
 const text = defineModel<string>({ default: '' })
 const model = defineModel<ChatModel | null>('model', { default: null })
@@ -156,7 +156,7 @@ watch(paths, (ps) => {
   }
 }, { immediate: true })
 const isMissing = (p: string) => states.get(p)?.value === 'missing'
-const extensions = composerExtensions({ onSubmit, onHistory, isMissing })
+const extensions = composerExtensions({ onSubmit, onHistory, isMissing, onDequeue: () => props.dequeue ? (emit('dequeue'), true) : false })
 const tiles = computed(() => paths.value.flatMap((p) => {
   const file = parseAttachmentPath(p)
   return file ? [{ file, missing: isMissing(p) }] : []

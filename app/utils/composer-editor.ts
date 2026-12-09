@@ -257,6 +257,8 @@ function docBounds(doc: Editor['state']['doc']): [number, number] {
 export interface ComposerKeyOptions {
   onSubmit: () => void
   onHistory?: (dir: 'up' | 'down') => void
+  /** Alt+ArrowUp: return true when handled (else the key falls through). */
+  onDequeue?: () => boolean
 }
 
 /**
@@ -306,6 +308,7 @@ export const composerKeys = (o: ComposerKeyOptions) =>
         'Ctrl-c': ({ editor }) => editor.commands.clearContent(true),
         ArrowUp: ({ editor }) => edge(editor, 'up'),
         ArrowDown: ({ editor }) => edge(editor, 'down'),
+        'Alt-ArrowUp': () => o.onDequeue?.() ?? false,
       }
     },
   })

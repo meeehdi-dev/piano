@@ -488,6 +488,21 @@ export const makeChats = (d: MakeChatsDeps) => {
       return yield* piEffect(() => pi.abort(loc.file)) // only our own process can be aborted
     })
 
+  /** Takes queued messages back without aborting: all, or one `{ index, text }`. */
+  const dequeue = (id: string, body?: unknown) =>
+    Effect.gen(function*() {
+      const pick = yield* need((): { index: number; text: string } | undefined => {
+        if (body != null && (typeof body !== 'object' || Array.isArray(body))) throw new BadRequest({ message: 'body must be an object' })
+        const b = (body ?? {}) as Record<string, unknown>
+        if (b.index === undefined && b.text === undefined) return undefined
+        if (typeof b.index !== 'number' || !Number.isInteger(b.index) || b.index < 0) throw new BadRequest({ message: 'index must be a non-negative integer' })
+        return { index: b.index, text: str(b.text, 'text') }
+      })
+      yield* notMoving(id)
+      const loc = yield* locate(id)
+      return yield* piEffect(() => pi.dequeue(loc.file, pick))
+    })
+
   const patch = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const m = yield* parseModel(body)
@@ -831,7 +846,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         }))
     })
 
-  return { list, limits, get, entries, create, send, abort, patch, seen, answerUi, remove, moveToWorktree, closeWorktree, moveTo, edit, suggest, close, models, watch }
+  return { list, limits, get, entries, create, send, abort, dequeue, patch, seen, answerUi, remove, moveToWorktree, closeWorktree, moveTo, edit, suggest, close, models, watch }
 }
 
 export class Chats extends Context.Service<Chats, ReturnType<typeof makeChats>>()('piano/services/Chats') {
