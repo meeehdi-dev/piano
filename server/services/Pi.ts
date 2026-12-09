@@ -46,6 +46,8 @@ export interface MakePiOptions {
   /** Pooled processes live in a detached pi host (survives server reloads). Without it: direct child processes. */
   host?: HostOptions
   idleMs?: number
+  /** Test-only: backoff before each respawn of a pi that started without a model (default 500, 1500 ms). */
+  authRetryMs?: number[]
   /** Test-only: abort request timeout (default 60 s). */
   abortMs?: number
   /** Test-only: dead-cwd sweep interval (default 15 s). */
@@ -331,25 +333,39 @@ export const makePi = (o: MakePiOptions) => {
     await ready
     const env = () => ({ ...childEnv(o.env ?? process.env), ...extraEnv }) // after childEnv: PIANO_* must survive its filter
     const hostSpawn = (h: HostClient) => h.spawn({ args, cwd, env: env(), meta: { ...(key ? { key } : {}), cwd } })
-    let hc: HostChild | undefined
-    if (host && !direct) {
-      try { hc = await hostSpawn(host) } catch (e: any) {
+    /** A pooled child from the host (restarting it if it exited); undefined = spawn directly. */
+    const hostChild = async (): Promise<HostChild | undefined> => {
+      if (!host || direct) return undefined
+      try { return await hostSpawn(host) } catch (e: any) {
         if (e?.code !== 'ENOENT' && e?.code !== 'ECONNREFUSED') throw e
         const h = await restartHost() // the host exited (idle exit): start a new one
-        if (h) hc = await hostSpawn(h)
+        return h ? hostSpawn(h) : undefined
       }
     }
-    const p = hc
-      ? newProc(hc, cwd, key)
-      : newProc(spawn(o.piBin, args, { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] }), cwd, key)
-    try {
-      const st = await p.client.request<PiState>({ type: 'get_state' })
-      if (st?.sessionFile) p.key = st.sessionFile
-    } catch (e) {
-      await closeProc(p)
-      throw new PiError({ message: e instanceof Error ? e.message : 'pi failed to start' })
+    const spawnOnce = async (): Promise<{ p: Proc; noModel: boolean }> => {
+      const hc = await hostChild()
+      const p = hc
+        ? newProc(hc, cwd, key)
+        : newProc(spawn(o.piBin, args, { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] }), cwd, key)
+      try {
+        const st = await p.client.request<PiState>({ type: 'get_state' })
+        if (st?.sessionFile) p.key = st.sessionFile
+        return { p, noModel: !st?.model || st.model.provider === 'unknown' }
+      } catch (e) {
+        await closeProc(p)
+        throw new PiError({ message: e instanceof Error ? e.message : 'pi failed to start' })
+      }
     }
-    return p
+    // pi checks claude-code auth once at startup; a transient failure leaves the placeholder model for the process's life: respawn.
+    const delays = args.includes('--fork') ? [] : o.authRetryMs ?? [500, 1500] // --fork writes a session file at startup: a retry would leave a duplicate
+    let r = await spawnOnce()
+    for (const ms of delays) {
+      if (!r.noModel) break
+      await closeProc(r.p)
+      await new Promise((res) => setTimeout(res, ms))
+      r = await spawnOnce()
+    }
+    return r.p
   }
 
   let restarting: Promise<HostClient | undefined> | undefined

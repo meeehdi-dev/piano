@@ -1,7 +1,7 @@
 import { Effect, Fiber, Stream } from 'effect'
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatUpdate } from '../shared/types/chat'
@@ -27,7 +27,7 @@ const header = (id: string, cwd: string) => line({ type: 'session', version: 3, 
 const user = (id: string, parent: string | null, text: string) => line({ type: 'message', id, parentId: parent, timestamp: '2026-01-01T10:00:01.000Z', message: { role: 'user', content: text } })
 const asst = (id: string, parent: string, text: string, at = '2026-01-01T10:00:02.000Z') => line({ type: 'message', id, parentId: parent, timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text }], provider: 'p', model: 'm', stopReason: 'stop' } })
 
-const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }; newChat?: boolean } = {}) => {
+const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }; newChat?: boolean; env?: NodeJS.ProcessEnv; authRetryMs?: number[] } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-chats-')))
   const root = join(dir, 'sessions'); const chatsCwd = join(dir, 'chats'); const other = join(dir, 'other')
   for (const d of [root, chatsCwd, other]) mkdirSync(d, { recursive: true })
@@ -37,7 +37,8 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
   const trustState = { required: opts.trust?.required ?? false }
   let pi = makePi({
     piBin: FAKE_PI, agentDir: dir, idleMs: 60_000,
-    env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir, FAKE_PI_SESSIONS: root },
+    env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir, FAKE_PI_SESSIONS: root, ...opts.env },
+    ...(opts.authRetryMs ? { authRetryMs: opts.authRetryMs } : {}),
     trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
     ...(opts.newChat ? { newChat: { extension: '/x/new-chat.ts', targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
   })
@@ -120,6 +121,26 @@ describe('Chats: create', () => {
 })
 
 describe('Chats: messages', () => {
+  it('respawns a pi that started without a model; gives up after 3 spawns without inventing an error', async () => {
+    const a = rig({ env: { FAKE_PI_NO_MODEL_STARTS: '1' }, authRetryMs: [1, 1] })
+    a.chatFile(ID, BASIC)
+    expect(await Effect.runPromise(a.chats.send(ID, body('hi')))).toEqual({ disposition: 'started' })
+    expect(a.piLogs().filter((l) => l.kind === 'start')).toHaveLength(2) // stops once a model shows up
+    const la = a.piLogs(); expect(la.findIndex((l) => l.kind === 'cmd' && l.type === 'prompt')).toBeGreaterThan(la.map((l) => l.kind).lastIndexOf('start'))
+    const b = rig({ env: { FAKE_PI_NO_MODEL_STARTS: '99' }, authRetryMs: [1, 1] })
+    b.chatFile(ID, BASIC)
+    expect(await Effect.runPromise(b.chats.send(ID, body('hi')))).toEqual({ disposition: 'started' })
+    expect(b.piLogs().filter((l) => l.kind === 'start')).toHaveLength(3)
+  })
+
+  it('fork is never retried: one spawn, one forked session file', async () => {
+    const r = rig({ env: { FAKE_PI_NO_MODEL_STARTS: '99' }, authRetryMs: [1, 1] })
+    const src = r.chatFile(ID, BASIC)
+    const f = await r.pi.fork({ cwd: r.other, source: src })
+    expect(r.piLogs().filter((l) => l.kind === 'start' && l.argv.includes('--fork'))).toHaveLength(1)
+    expect(readdirSync(dirname(f.sessionFile)).filter((n) => n.endsWith('.jsonl'))).toHaveLength(1)
+  })
+
   it('idle → started; running → prompt with streamingBehavior steer; abort clears queue first and returns texts', async () => {
     const r = rig()
     r.chatFile(ID, BASIC)

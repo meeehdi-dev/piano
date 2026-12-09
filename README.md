@@ -26,6 +26,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.piano.server.plist
 - Update/restart: `pnpm build && launchctl kickstart -k gui/$(id -u)/dev.piano.server`
 - Uninstall: `launchctl bootout gui/$(id -u)/dev.piano.server && rm ~/Library/LaunchAgents/dev.piano.server.plist`
 - `PI_CLAUDE_CODE_CONFIG_DIR` points pi-claude-code at `~/.claude` so pi uses your Claude login (without it the provider reports logged out and pi fails with "No API key found"); after changing the plist, re-run the sed + bootout/bootstrap steps.
+- piano respawns (up to 3 spawns) a pi that started without a model, which happens when pi's one-time Claude Code auth check fails transiently.
 - Pi host: piano starts `pi-host/host.mjs` (detached, shared per data dir) to own the running pi processes, so a turn survives a piano restart. Log: `~/.piano/pi-host.log`. Force restart: `pkill -f pi-host/host.mjs` (aborts running turns). It exits after 10 min idle.
 - `pi-ext/new-chat.ts`: piano's own pi extension (the `new_chat` tool: the model asks, you Accept on a card in the chat). Loaded with `-e` into pooled pi processes only, and only if the file exists. Keep it import-free: if it fails to load, every piano chat fails to start. Needs no setup; processes started before a deploy get it after they respawn.
 - One-time check that `kickstart -k` spares the host: start a turn, `pgrep -f pi-host/host.mjs`, run the kickstart, confirm the same pid is alive and the turn continued. If not, the fallback is a second launchd agent for the host.

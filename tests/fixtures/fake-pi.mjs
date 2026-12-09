@@ -25,6 +25,15 @@ if (fi >= 0) {
   const h = { ...JSON.parse(header), id: sessionId, timestamp: new Date().toISOString(), cwd, parentSession: src }
   writeFileSync(sessionFile, [JSON.stringify(h), ...entries].join('\n') + '\n')
 }
+// FAKE_PI_NO_MODEL_STARTS=<N>: the first N starts (counted in $FAKE_PI_DIR/starts) report pi's placeholder model.
+let noModel = false
+if (process.env.FAKE_PI_NO_MODEL_STARTS) {
+  const f = join(dir, 'starts')
+  let n = 0
+  try { n = Number(readFileSync(f, 'utf8')) } catch {}
+  writeFileSync(f, String(n + 1))
+  noModel = n < Number(process.env.FAKE_PI_NO_MODEL_STARTS)
+}
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 const res = (c, data) => out({ id: c.id, type: 'response', command: c.type, success: true, ...(data === undefined ? {} : { data }) })
 let running = false
@@ -103,7 +112,7 @@ const handle = (c) => {
   log({ kind: 'cmd', ...c })
   if (wedged && c.type === 'abort') return
   switch (c.type) {
-    case 'get_state': return res(c, { sessionFile, sessionId, isStreaming: running, ...(sessionName ? { sessionName } : {}) })
+    case 'get_state': return res(c, { model: noModel ? { provider: 'unknown', id: 'unknown' } : { provider: 'fake', id: 'fake-model' }, sessionFile, sessionId, isStreaming: running, ...(sessionName ? { sessionName } : {}) })
     case 'prompt':
       if (running) {
         if (!c.streamingBehavior) return out({ id: c.id, type: 'response', command: 'prompt', success: false, error: 'Agent is streaming' })
