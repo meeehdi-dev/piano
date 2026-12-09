@@ -140,16 +140,16 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="agentTo(a)"
-                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="[agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
-                        :style="{ paddingInlineEnd: isCollapsed(`agent:${a.id}`) && shownOf(agentChats(a)) ? '7rem' : '2.25rem' }"
+                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                         :aria-current="newIn('agent', a.id) ? 'page' : undefined"
-                      ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span></NuxtLink>
-                      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                      ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span>
                         <TreeBadge
                           v-if="isCollapsed(`agent:${a.id}`) && shownOf(agentChats(a))" :id="`ag-${a.id}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(agentChats(a), a.name).n" :status="chatsBadge(agentChats(a), a.name).status" :tip="chatsBadge(agentChats(a), a.name).tip" :label="chatsBadge(agentChats(a), a.name).label"
-                          @click="toggle(`agent:${a.id}`, `ag-${a.id}-strip`)"
+                          @click.stop.prevent="toggle(`agent:${a.id}`, `ag-${a.id}-strip`)"
                         />
+                      </NuxtLink>
+                      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="agentItems(a)" :content="{ align: 'end' }">
                           <UButton
                             icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${a.name}`"
@@ -184,22 +184,22 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="`/?project=${p.id}`"
-                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated"
-                        :style="{ paddingInlineEnd: `${2.25 + 2.5 * (+(isCollapsed(`project:${p.id}`) && !!shownOf(projectChats(p.id))) + +(isCollapsed(`repos:${p.id}`) && !!p.repos.length)) + 0.5}rem` }"
+                        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
                         :class="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
                         :aria-current="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'page' : undefined"
-                      ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
-                      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                      ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <TreeBadge
                           v-if="isCollapsed(`project:${p.id}`) && shownOf(projectChats(p.id))" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(projectChats(p.id), p.name).n" :status="chatsBadge(projectChats(p.id), p.name).status" :tip="chatsBadge(projectChats(p.id), p.name).tip" :label="chatsBadge(projectChats(p.id), p.name).label"
-                          @click="toggle(`project:${p.id}`, `pr-${p.id}-strip`)"
+                          @click.stop.prevent="toggle(`project:${p.id}`, `pr-${p.id}-strip`)"
                         />
                         <TreeBadge
                           v-if="isCollapsed(`repos:${p.id}`) && p.repos.length" :id="`rs-${p.id}-badge`" icon="i-lucide-git-branch"
                           :count="p.repos.length" :tip="`${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'}`" :label="`Show ${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'} of ${p.name}`"
-                          @click="toggle(`repos:${p.id}`, `rs-${p.id}-strip`)"
+                          @click.stop.prevent="toggle(`repos:${p.id}`, `rs-${p.id}-strip`)"
                         />
+                      </NuxtLink>
+                      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
                           <UButton
                             icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${p.name}`"
@@ -223,12 +223,13 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pe-2 ps-2 text-sm hover:bg-elevated"
                           :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
                           :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
-                          ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span><GitSync :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" /><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
+                          ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span>
                         <TreeBadge
                           v-if="isCollapsed(`repo:${r.path}`) && shownOf(repoChats(r.path))" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(repoChats(r.path), r.name).n" :status="chatsBadge(repoChats(r.path), r.name).status" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
-                          @click="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
+                          @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
                         />
+                          <GitSync :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" /><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
                       </div>
                       <TreeBranch
                         v-if="repoChats(r.path).length && (!isCollapsed(`repo:${r.path}`) || !shownOf(repoChats(r.path)))" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"
