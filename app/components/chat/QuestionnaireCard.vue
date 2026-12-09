@@ -45,7 +45,7 @@ watch(step, () => nextTick(focusFirst))
   <div class="space-y-3" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit">
     <div v-if="multi" class="flex items-center gap-1" role="group" aria-label="Questions">
       <UButton icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="sm" aria-label="Previous question" :disabled="step === 0" @click="go(step - 1)" />
-      <UButton v-for="i in steps" :key="i" :label="i === steps ? 'Review' : String(i)" size="xs" color="neutral" :variant="step === i - 1 ? 'solid' : 'soft'" :aria-current="step === i - 1 ? 'step' : undefined" @click="go(i - 1)" />
+      <UButton v-for="i in steps" :key="i" :label="i === steps ? 'Review' : String(i)" size="xs" :color="i <= n && picks[i - 1] ? 'primary' : 'neutral'" :aria-label="i === steps ? 'Review' : i <= n && picks[i - 1] ? `Question ${i}, answered` : `Question ${i}`" :variant="step === i - 1 ? 'solid' : 'soft'" :aria-current="step === i - 1 ? 'step' : undefined" @click="go(i - 1)" />
       <UButton icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="sm" aria-label="Next question" :disabled="step === steps - 1" @click="go(step + 1)" />
     </div>
 
