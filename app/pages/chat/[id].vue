@@ -94,6 +94,7 @@ watch(id, () => { toolsOpen.value = false })
 watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
 const textOf = (m: ChatMessage) => m.parts.flatMap(x => x.type === 'text' ? [x.text] : []).join('\n')
+const lastTextIndex = (id: string) => rowById.value.get(id)?.parts.findLastIndex(p => p.type === 'text' && p.text.trim()) ?? -1
 const copiedId = ref<string>()
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 const copyMessage = (id: string) => {
@@ -290,13 +291,21 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
                   <ChatText v-if="u.text" :text="hardBreaks(u.text)" :streaming="false" />
                 </template>
               </template>
-              <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
+              <template v-else-if="part.type === 'text'">
+                <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
+                <!-- After the last text part, not below trailing tools: copy only covers text. -->
+                <div v-if="i === lastTextIndex(message.id)" class="-ms-1.5 flex">
+                  <UTooltip text="Copy message">
+                    <UButton size="sm" color="neutral" variant="ghost" aria-label="Copy message" :icon="copiedId === message.id ? 'i-lucide-copy-check' : 'i-lucide-copy'" @click="copyMessage(message.id)" />
+                  </UTooltip>
+                </div>
+              </template>
             </template>
             <p v-if="rowById.get(message.id)?.queued" class="mt-1 text-xs text-muted">Queued for the next turn</p>
             <p v-if="rowById.get(message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rowById.get(message.id)?.error }}</p>
           </template>
           <template #actions="{ message }">
-            <UTooltip v-if="messageText(rowById.get(message.id) ?? { role: '', parts: [] })" text="Copy message">
+            <UTooltip v-if="message.role === 'user' && messageText(rowById.get(message.id) ?? { role: '', parts: [] })" text="Copy message">
               <UButton size="sm" color="neutral" variant="ghost" aria-label="Copy message" :icon="copiedId === message.id ? 'i-lucide-copy-check' : 'i-lucide-copy'" @click="copyMessage(message.id)" />
             </UTooltip>
           </template>

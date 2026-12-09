@@ -101,6 +101,7 @@ export default defineAppConfig({
     // Thinking is rendered as markdown (ChatText), so drop the pre-wrap.
     chatReasoning: { slots: { body: 'whitespace-normal' } },
     chatMessage: {
+      slots: { actions: '[@media(hover:hover)]:opacity-100' }, // always visible, not hover-only
       variants: {
         variant: {
           outline: { content: 'bg-(--ui-bg-panel) ring-0' },
@@ -110,7 +111,7 @@ export default defineAppConfig({
         compact: { false: { container: 'pb-0', content: 'space-y-2' } },
       },
       // User bubble (soft) takes the sidebar color.
-      compoundVariants: [{ variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } }, { compact: false, actions: true, class: { container: 'pb-8' } }],
+      compoundVariants: [{ variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } }, { compact: false, actions: true, class: { container: 'has-[[data-slot=actions]:not(:empty)]:pb-8' } }],
     },
     // Animate collapse/expand, but not while drag-resizing.
     dashboardSidebar: { slots: { root: 'overflow-x-clip transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none' }, variants: { side: { left: { root: 'border-e-0' } } } },
