@@ -17,6 +17,8 @@ describe('findPaths', () => {
     ['console.log', true, [['console.log', undefined]]],
     // documented: regex-looking text is accepted, a path viewer will just fail to open it
     ['/regex/', false, [['/regex/', undefined]]],
+    ['(server/documents/cleanup.ts:76-89).', false, [['server/documents/cleanup.ts', 76]]],
+    ['a.ts:5-9', true, [['a.ts', 5]]],
   ])('%s (whole=%s)', (t, whole, want) => expect(paths(t, whole)).toEqual(want))
 
   it('reports offsets excluding trailing punctuation', () => {
@@ -33,7 +35,9 @@ describe('parseFileRef', () => {
     ['src/a.ts', { path: 'src/a.ts' }],
     ['./a.ts#L12', { path: './a.ts', line: 12 }],
     ['#L12-L20', null],
-    ['x.ts#L12-L20', { path: 'x.ts', line: 12 }],
+    ['x.ts#L12-L20', { path: 'x.ts', line: 12, lineEnd: 20 }],
+    ['x.ts:76-89', { path: 'x.ts', line: 76, lineEnd: 89 }],
+    ['x.ts:9-3', { path: 'x.ts', line: 9 }],
     ['/abs/a.ts:3:1', { path: '/abs/a.ts', line: 3 }],
     ['~/x.md', { path: '~/x.md' }],
     ['a%20b.ts', { path: 'a b.ts' }],

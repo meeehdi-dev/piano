@@ -1,5 +1,5 @@
 type Exists = 'ok' | 'missing'
-export interface FileView { path: string; line?: number; cwd?: string }
+export interface FileView { path: string; line?: number; lineEnd?: number; cwd?: string }
 
 const key = (cwd: string | undefined, path: string) => `${cwd ?? ''}\0${path}`
 const queue = new Map<string, Set<string>>() // cwd -> paths waiting for the next flush
@@ -46,4 +46,4 @@ export function forgetMissing() {
 }
 
 export const useFileView = () => useState<FileView | null>('file-view', () => null)
-export const openFile = (path: string, line?: number, cwd?: string) => { useFileView().value = { path, line, cwd } }
+export const openFile = (path: string, line?: number, cwd?: string, lineEnd?: number) => { useFileView().value = { path, line, lineEnd, cwd } }

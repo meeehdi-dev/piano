@@ -5,7 +5,7 @@ import linkify from 'comark/plugins/linkify'
 import security from 'comark/plugins/security'
 import taskList from 'comark/plugins/task-list'
 import { findChatRefs, chatIdOf } from '../../shared/utils/chatRefs'
-import { findPaths, parseFileRef } from '../../shared/utils/filePaths'
+import { findPaths, parseFileRef, type FileRef } from '../../shared/utils/filePaths'
 import shiki from '@comark/plugin-shiki/core'
 
 const fnv1a = (s: string) => {
@@ -49,7 +49,7 @@ const filePaths = defineComarkPlugin(() => ({
   post(state) {
     const nodes = state.tree.nodes
     const skip = state.reusableNodes?.length ?? 0
-    const ref = (r: { path: string; line?: number }) => (r.line === undefined ? { path: r.path } : { path: r.path, line: r.line })
+    const ref = (r: FileRef): FileRef => ({ path: r.path, ...(r.line !== undefined && { line: r.line }), ...(r.lineEnd !== undefined && { lineEnd: r.lineEnd }) })
     const walk = (n: Node): Node | Node[] => { // a string yields a list of nodes, an element yields one node
       
       if (typeof n === 'string') {

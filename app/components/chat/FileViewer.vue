@@ -28,9 +28,9 @@ async function render(text: string, path: string) {
 function jump() {
   const line = view.value?.line
   if (!line || !body.value || (isMd.value && !raw.value)) return
-  const el = body.value.querySelectorAll('.line')[line - 1]
-  el?.classList.add('bg-elevated')
-  el?.scrollIntoView({ block: 'center' })
+  const lines = [...body.value.querySelectorAll('.line')].slice(line - 1, view.value?.lineEnd ?? line)
+  for (const el of lines) el.classList.add('bg-elevated')
+  lines[0]?.scrollIntoView({ block: lines.length > 1 ? 'start' : 'center' })
 }
 
 let seq = 0
