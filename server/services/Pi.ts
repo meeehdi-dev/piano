@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { recommendedFor } from '../../shared/utils/recommended'
 import type { ChatDialog, ChatLive, ChatTarget, ChatModel, ModelOption } from '../../shared/types/chat'
 import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, type HostClient, type HostOptions } from '../utils/piHost'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
@@ -291,6 +292,10 @@ export const makePi = (o: MakePiOptions) => {
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
         if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
+        if (r.method === 'select' && d.options) {
+          const rec = recommendedFor(live.tools.find((t) => t.name === 'questionnaire' && t.result === undefined)?.args, d.title, d.options)
+          if (rec) d.recommended = rec
+        }
         if (r.placeholder !== undefined) d.placeholder = r.placeholder
         if (r.prefill !== undefined) d.prefill = r.prefill
         addDialog(p, r, d)

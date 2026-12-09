@@ -42,6 +42,8 @@ export interface ChatDialog {
   title: string
   message?: string
   options?: string[]
+  /** `questionnaire` select: the option the model recommended (display only). */
+  recommended?: string
   placeholder?: string
   prefill?: string
   /** `new_chat` tool: confirm card for starting a chat (target = target id). */

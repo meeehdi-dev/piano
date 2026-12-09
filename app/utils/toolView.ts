@@ -8,7 +8,7 @@ export type Block =
   | { kind: 'text'; label?: string; meta?: string; text: string }
   | { kind: 'list'; label?: string; meta?: string; items: string[] }
   | { kind: 'diff'; label?: string; rows: DiffRow[] }
-  | { kind: 'qa'; items: { q: string; a?: string; options?: string[] }[] }
+  | { kind: 'qa'; items: { q: string; a?: string; options?: string[]; recommended?: string }[] }
 
 type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -105,7 +105,7 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
     case 'questionnaire': {
       const qs = a.questions
       if (!Array.isArray(qs) || !qs.length || !qs.every(q => isObj(q) && str(q.id) && str(q.prompt))) return
-      return [{ kind: 'qa', items: (qs as Obj[]).map(q => ({ q: q.prompt as string, options: strs(q.options) ? q.options : str(q.placeholder) ? [q.placeholder] : undefined })) }]
+      return [{ kind: 'qa', items: (qs as Obj[]).map(q => ({ q: q.prompt as string, options: strs(q.options) ? q.options : str(q.placeholder) ? [q.placeholder] : undefined, ...(strs(q.options) && str(q.recommended) && q.options.includes(q.recommended) ? { recommended: q.recommended } : {}) })) }]
     }
     default:
       return FIELD_TOOLS(name) && Object.keys(a).length ? fields(a, MD_KEYS) : undefined
@@ -144,7 +144,7 @@ export const resultView = (name: string, raw: string, diff?: string, args?: unkn
         if (i < 0 || !ids.includes(line.slice(0, i))) return one(text(t))
         answers.set(line.slice(0, i), line.slice(i + 2))
       }
-      return { blocks: [{ kind: 'qa', items: qs.items.map((q, i) => ({ q: q.q, a: answers.get(ids[i]!) })) }], notice }
+      return { blocks: [{ kind: 'qa', items: qs.items.map((q, i) => ({ q: q.q, a: answers.get(ids[i]!), ...(q.recommended ? { recommended: q.recommended } : {}) })) }], notice }
     }
     default: return one(text(t))
   }

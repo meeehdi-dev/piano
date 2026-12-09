@@ -44,7 +44,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
       </div>
     </template>
     <div v-else-if="dialog.method === 'select'" class="flex flex-wrap gap-2">
-      <UButton v-for="o in dialog.options ?? []" :key="o" :label="o" color="neutral" variant="soft" :disabled="busy" @click="emit('answer', { value: o })" />
+      <UButton v-for="o in dialog.options ?? []" :key="o" :label="o" v-bind="o === dialog.recommended ? {} : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="emit('answer', { value: o })" />
     </div>
     <div v-else-if="dialog.method === 'confirm'" class="flex gap-2">
       <UButton label="Yes" :disabled="busy" @click="emit('answer', { confirmed: true })" />
