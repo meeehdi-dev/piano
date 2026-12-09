@@ -1,10 +1,9 @@
 import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
-import type { GitFileStat, GitStat } from '#shared/types/project'
-import { BadRequest, Conflict } from '../services/Errors'
+import { mkdirSync, realpathSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import type { GitStat } from '#shared/types/project'
+import { BadRequest } from '../services/Errors'
 
 export interface ExecResult { ok: boolean; out: string; err: string; killed?: boolean }
 export type Exec = (cmd: string, args: string[], o: { cwd?: string; timeout: number; env?: Record<string, string> }) => Effect.Effect<ExecResult>
@@ -92,6 +91,8 @@ export const isWorktreeOf = (repo: string, path: string, b: string): Effect.Effe
     Effect.map(({ list }) => list.some((w) => w.path === canon(path) && w.branch === b)),
     Effect.orElseSucceed(() => false))
 
+interface GitFileStat { path: string; added: number; removed: number; binary?: boolean }
+
 /** Parses `git diff --numstat -z --no-renames` per file; binary (`-\t-`) has 0 lines. */
 export const numstatFiles = (out: string): GitFileStat[] =>
   out.split('\0').flatMap((rec) => {
@@ -137,13 +138,6 @@ export const diffStat = (cwd: string): Effect.Effect<GitStat | undefined> =>
     ...(r.ahead !== undefined && { ahead: r.ahead, behind: r.behind }),
   }))
 
-/** Per-file changes vs HEAD (untracked appended with 0 lines), sorted by path. Any git failure => undefined. */
-export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined> =>
-  diffRaw(cwd).pipe(Effect.map((r) => r && [
-    ...r.tracked,
-    ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true })),
-  ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))))
-
 /** Display only: `branch` has commits since creation (reflog > 1) and they're all in `base`. Squash merges aren't detected. */
 export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>
   Effect.gen(function*() {
@@ -157,54 +151,3 @@ export const isMerged = (cwd: string, branch: string, base: string | undefined):
 /** `git fetch --quiet` per cwd (non-interactive, 30 s, concurrency 4); failures are ignored. */
 export const fetchAll = (cwds: string[]): Effect.Effect<void> =>
   Effect.forEach(cwds, (c) => git(['-C', c, 'fetch', '--quiet'], undefined, 30000, NET_ENV), { concurrency: 4, discard: true })
-
-const redact = (m: string) => m.replace(/:\/\/[^/\s@]+@/g, '://***@')
-
-/** `git-creds-check` from PATH, else ~/.local/bin; undefined when not installed (check skipped). */
-export const findCredsCheck = (): string | undefined =>
-  [...(process.env.PATH ?? '').split(':').filter(Boolean).map((d) => join(d, 'git-creds-check')), join(homedir(), '.local/bin/git-creds-check')]
-    .find((p) => existsSync(p))
-
-const runCreds = (cmd: string): Effect.Effect<void, BadRequest> =>
-  Effect.gen(function*() { return yield* (yield* GitExec)(cmd, [], { timeout: 15000 }) }).pipe(
-    Effect.flatMap((r) => (r.ok ? Effect.void : Effect.fail(new BadRequest({ message: `${redact(`${r.out}${r.err}`.trim() || r.err)} Unlock your credentials, then retry.` })))))
-
-const syncing = new Set<string>()
-
-/**
- * Deliberate write+network exception: creds check, fetch, `pull --rebase` when behind, `push` when ahead. Never forces;
- * aborts a conflicted rebase. `creds` = creds-check executable (undefined skips).
- */
-export const syncRepo = (cwd: string, creds: string | undefined): Effect.Effect<{ pulled: number; pushed: number }, BadRequest | Conflict> =>
-  Effect.gen(function*() {
-    if (syncing.has(cwd)) return yield* new Conflict({ message: 'Sync already running' })
-    syncing.add(cwd)
-    return yield* Effect.gen(function*() {
-      const step = (name: string, args: string[], timeout: number) =>
-        Effect.gen(function*() {
-          const r = yield* git(['-C', cwd, ...args], undefined, timeout, NET_ENV)
-          if (r.killed) return yield* new BadRequest({ message: `git ${name} timed out` })
-          if (!r.ok) return yield* new BadRequest({ message: redact(r.err) || `git ${name} failed` })
-          return r
-        })
-      if (creds) yield* runCreds(creds)
-      if (!(yield* git(['-C', cwd, 'symbolic-ref', '-q', 'HEAD'])).ok) return yield* new BadRequest({ message: 'Detached HEAD' })
-      if (!(yield* git(['-C', cwd, 'rev-parse', '--abbrev-ref', '@{u}'])).ok) return yield* new BadRequest({ message: 'No upstream branch' })
-      yield* step('fetch', ['fetch'], 30000)
-      const count = Effect.flatMap(aheadBehind(cwd), (c) => (c ? Effect.succeed(c) : Effect.fail(new BadRequest({ message: 'No upstream branch' }))))
-      const { behind } = yield* count
-      if (behind > 0) {
-        const r = yield* git(['-C', cwd, 'pull', '--rebase'], undefined, 60000, NET_ENV)
-        if (!r.ok) {
-          for (const d of ['rebase-merge', 'rebase-apply']) {
-            const p = yield* git(['-C', cwd, 'rev-parse', '--git-path', d])
-            if (p.ok && existsSync(resolve(cwd, p.out.trim()))) { yield* git(['-C', cwd, 'rebase', '--abort']); break }
-          }
-          return yield* new BadRequest({ message: r.killed ? 'git pull timed out' : redact(r.err) || 'git pull failed' })
-        }
-      }
-      const { ahead } = yield* count
-      if (ahead > 0) yield* step('push', ['push'], 60000)
-      return { pulled: behind, pushed: ahead }
-    }).pipe(Effect.ensuring(Effect.sync(() => { syncing.delete(cwd) })))
-  })
