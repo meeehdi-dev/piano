@@ -94,13 +94,16 @@ watch(id, () => { toolsOpen.value = false })
 watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
 const textOf = (m: ChatMessage) => m.parts.flatMap(x => x.type === 'text' ? [x.text] : []).join('\n')
+const copiedId = ref<string>()
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
 const copyMessage = (id: string) => {
-  const text = messageText(rowById.value.get(id) ?? { role: '', parts: [] })
-  if (!text) return toast.add({ title: 'Nothing to copy' })
-  navigator.clipboard.writeText(text)
-    .then(() => toast.add({ title: 'Message copied' }), () => toast.add({ title: 'Could not copy the message', color: 'error' }))
+  navigator.clipboard.writeText(messageText(rowById.value.get(id) ?? { role: '', parts: [] }))
+    .then(() => {
+      clearTimeout(copiedTimer)
+      copiedId.value = id
+      copiedTimer = setTimeout(() => { if (copiedId.value === id) copiedId.value = undefined }, 2000)
+    }, () => toast.add({ title: 'Could not copy the message', color: 'error' }))
 }
-const actions = [{ label: 'Copy message', icon: 'i-lucide-copy', onClick: (_: Event, m: { id: string }) => copyMessage(m.id) }]
 const history = computed(() => promptHistory([...(chat.value?.prompts ?? []).toReversed(), ...messages.value.filter(m => m.role === 'user').map(textOf), ...open.value.map(p => p.text)]))
 const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
@@ -270,7 +273,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
-        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', actions }" :assistant="{ variant: 'naked', actions }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
+        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
@@ -291,6 +294,11 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
             </template>
             <p v-if="rowById.get(message.id)?.queued" class="mt-1 text-xs text-muted">Queued for the next turn</p>
             <p v-if="rowById.get(message.id)?.error" class="mt-2 text-sm text-error" role="alert">{{ rowById.get(message.id)?.error }}</p>
+          </template>
+          <template #actions="{ message }">
+            <UTooltip v-if="messageText(rowById.get(message.id) ?? { role: '', parts: [] })" text="Copy message">
+              <UButton size="sm" color="neutral" variant="ghost" aria-label="Copy message" :icon="copiedId === message.id ? 'i-lucide-copy-check' : 'i-lucide-copy'" @click="copyMessage(message.id)" />
+            </UTooltip>
           </template>
         </UChatMessages>
         <p v-if="live.status === 'error' && live.error" class="mt-2 text-sm text-error" role="alert">{{ live.error }}</p>
