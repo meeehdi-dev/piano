@@ -2,7 +2,7 @@
 import type { DirListing } from '#shared/types/project'
 
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ exclude: string[]; busy: boolean }>()
+const props = defineProps<{ exclude: string[]; busy: boolean; folder?: boolean }>()
 const emit = defineEmits<{ select: [path: string] }>()
 
 const listing = ref<DirListing | null>(null)
@@ -74,7 +74,7 @@ function add(path: string) {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Add a repo" description="Pick a git repository on this Mac.">
+  <UModal v-model:open="open" :title="folder ? 'Choose a folder' : 'Add a repo'" :description="folder ? 'Pick an existing folder on this Mac.' : 'Pick a git repository on this Mac.'">
     <template #body>
       <div class="flex flex-col gap-3">
         <div class="flex items-center gap-2">
@@ -110,7 +110,7 @@ function add(path: string) {
                 <UIcon :name="e.isRepo ? 'i-lucide-git-branch' : 'i-lucide-folder'" class="size-4 shrink-0" />
                 <span class="truncate">{{ e.name }}</span>
               </button>
-              <template v-if="e.isRepo">
+              <template v-if="folder || e.isRepo">
                 <UButton
                   v-if="added(e.path)" label="Added" size="xs" color="neutral" variant="soft" disabled class="mr-2"
                 />
@@ -131,7 +131,7 @@ function add(path: string) {
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancel" color="neutral" variant="soft" @click="open = false" />
         <UButton
-          v-if="listing?.isRepo && !added(listing.path)" label="Add this folder"
+          v-if="(folder || listing?.isRepo) && listing && !added(listing.path)" :label="folder ? 'Use this folder' : 'Add this folder'"
           :loading="busy && pressed === listing.path" :disabled="busy && pressed !== listing.path"
           @click="add(listing.path)"
         />

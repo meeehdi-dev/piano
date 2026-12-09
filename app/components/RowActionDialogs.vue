@@ -42,9 +42,11 @@ const closeWtMissing = computed(() => !!ra.closeWtChat.value?.chat.missing)
 const editOpen = computed({ get: () => !!ra.editChat.value, set: (v) => { if (!v) ra.editChat.value = undefined } })
 const moveToOpen = computed({ get: () => !!ra.moveToChat.value, set: (v) => { if (!v) ra.moveToChat.value = undefined } })
 const { projects } = useProjects()
+const { agents } = useAgents()
+const agentOpen = computed({ get: () => !!ra.agentPending.value, set: (v) => { if (!v) ra.agentPending.value = undefined } })
 const targets = computed(() => {
   const cur = ra.moveToChat.value?.chat.cwd
-  const bucket = ra.chatsCwd.value ? [{ label: 'Chats', value: ra.chatsCwd.value }] : []
+  const bucket = agents.value.length ? agents.value.map(a => ({ label: a.name, value: a.cwd })) : ra.chatsCwd.value ? [{ label: 'General', value: ra.chatsCwd.value }] : []
   const groups = projects.value.map(p => [
     { label: `${p.name} (no repo)`, value: p.cwd },
     ...p.repos.map(r => ({ label: `${p.name} / ${r.name}`, value: r.path })),
@@ -170,6 +172,17 @@ const exclude = computed(() => pickerProject.value?.repos.map(r => r.path) ?? []
       </div>
     </template>
   </UModal>
+
+  <UModal v-model:open="agentOpen" :title="`Delete ${ra.agentPending.value?.name || 'this agent'}?`" description="Only piano's record is removed. The folder, its AGENTS.md and its chats stay.">
+    <template #footer>
+      <div class="flex w-full justify-end gap-2">
+        <UButton label="Cancel" color="neutral" variant="soft" @click="ra.agentPending.value = undefined" />
+        <UButton label="Delete" color="error" :loading="ra.agentDeleting.value" @click="ra.confirmDeleteAgent" />
+      </div>
+    </template>
+  </UModal>
+
+  <AgentForm />
 
   <RepoPicker v-model:open="pickerOpen" :exclude="exclude" :busy="pickerBusy" @select="(path: string) => ra.addPickedRepo(path)" />
 </template>

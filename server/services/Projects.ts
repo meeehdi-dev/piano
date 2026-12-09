@@ -214,6 +214,8 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = exp
       Effect.gen(function*() {
         yield* get(id)
         const path = yield* withGit(validateRepoPath(pathIn))
+        // Queries the table instead of Agents: Agents depends on Projects, so the reverse would be a layer cycle.
+        if (yield* db.get('SELECT 1 AS x FROM agent WHERE cwd = ?', path)) return yield* new BadRequest({ message: 'This folder is an agent folder' })
         const dup = yield* db.get('SELECT 1 AS x FROM project_repo WHERE project_id = ? AND path = ?', id, path)
         if (dup) return yield* new BadRequest({ message: 'Repo is already in this project' })
         const pos = yield* db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM project_repo WHERE project_id = ?', id)

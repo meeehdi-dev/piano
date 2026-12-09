@@ -163,3 +163,14 @@ describe('project AGENTS.md', () => {
     expect(existsSync(file + `.${process.pid}.tmp`)).toBe(false)
   })
 })
+
+describe('addRepo and agent folders', () => {
+  it('refuses a folder that is an agent folder', async () => {
+    const s = setup()
+    const proj = await go(s.p.create('x'))
+    const r = s.repo('agentrepo')
+    s.raw.prepare("INSERT INTO agent (id, name, icon, cwd, created_at, updated_at) VALUES ('a1','A',NULL,?,1,1)").run(r)
+    expect((await fail(s.p.addRepo(proj.id, r)))._tag).toBe('BadRequest')
+    expect((await go(s.p.get(proj.id))).repos).toEqual([])
+  })
+})

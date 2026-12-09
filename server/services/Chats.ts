@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, watch as fsWatch } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, watch as fsWatch } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type {
@@ -9,6 +9,7 @@ import type {
 import { firstLine, pageOf, type RateLimit, type SessionView } from '../utils/sessionFile'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
+import { Agents, GENERAL_ID } from './Agents'
 import { Db } from './Db'
 import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
@@ -54,6 +55,7 @@ export interface MakeChatsDeps {
   sessions: Context.Service.Shape<typeof Sessions>
   pi: PiApi
   projects: Context.Service.Shape<typeof Projects>
+  agents: Pick<Context.Service.Shape<typeof Agents>, 'list' | 'byCwd'>
   chatsCwd: string
   /** Worktrees live in `<dataDir>/worktrees/<repo name>/<branch>`. */
   dataDir: string
@@ -67,7 +69,7 @@ const UPSERT_ACTIVE = 'INSERT INTO chat_active (session_id, at) VALUES (?, ?) ON
 const UPSERT_SEEN = 'INSERT INTO session_seen (session_id, seen_at) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET seen_at = excluded.seen_at'
 
 export const makeChats = (d: MakeChatsDeps) => {
-  const { db, sessions, pi, projects } = d
+  const { db, sessions, pi, projects, agents } = d
   const chatsCwd = resolve(d.chatsCwd)
   const trashBin = d.trashBin ?? '/usr/bin/trash'
   const withGit = <A, E>(e: Effect.Effect<A, E>) => (d.gitExec ? Effect.provideService(e, GitExec, d.gitExec) : e)
@@ -87,17 +89,24 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- lookup -------------------------------------------------------------------------------
 
-  interface Known { cwd: string; repo?: string; branch?: string; missing?: true; projectId?: string }
+  interface Known { cwd: string; repo?: string; branch?: string; missing?: true; projectId?: string; agent?: string }
 
 
-  /** Chats cwd + every project folder, repo and worktree + folders of deleted projects (untagged: shown in the Chats card). */
+  /** Chats cwd + agent folders + every project folder, repo and worktree + folders of deleted projects (leftovers are tagged General). */
   const knownCwds: Effect.Effect<Known[]> = Effect.gen(function*() {
     const l: Known[] = yield* projects.cwds().pipe(Effect.orElseSucceed((): Known[] => []))
     const have = new Set(l.map((c) => c.cwd))
     let dirs: string[] = []
     const projectsRoot = join(canon(d.dataDir), 'projects')
     try { dirs = readdirSync(projectsRoot, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(projectsRoot, e.name)) } catch { /* none yet */ }
-    return [{ cwd: chatsCwd }, ...l.filter((c) => c.cwd !== chatsCwd), ...dirs.filter((c) => !have.has(c) && c !== chatsCwd).map((cwd): Known => ({ cwd }))]
+    const ag = (yield* agents.list().pipe(Effect.orElseSucceed(() => [] as { id: string; cwd: string; builtin: boolean }[]))).filter((a) => !a.builtin)
+    const taken = new Set([chatsCwd, ...l.map((c) => c.cwd)])
+    // Repos no longer in a project have no entry here, so they stay unlisted; only project-folder leftovers are General.
+    return [
+      { cwd: chatsCwd, agent: GENERAL_ID }, ...l.filter((c) => c.cwd !== chatsCwd),
+      ...ag.filter((a) => !taken.has(a.cwd)).map((a): Known => ({ cwd: a.cwd, agent: a.id })),
+      ...dirs.filter((c) => !have.has(c) && c !== chatsCwd).map((cwd): Known => ({ cwd, agent: GENERAL_ID })),
+    ]
   })
 
   /** A pending chat whose file never appeared (prompt failed or was handled elsewhere) must not linger. */
@@ -181,7 +190,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const known = projectId ? all.filter((k) => k.projectId === projectId) : all
       const tag = (cwd: string) => {
         const k = known.find((x) => x.cwd === cwd)
-        return { cwd, ...(k?.projectId && !k.repo ? { project: k.projectId } : {}), ...(k?.repo ? { repo: k.repo } : {}), ...(k?.branch ? { branch: k.branch } : {}), ...(k?.missing ? { missing: true as const } : {}) }
+        return { cwd, ...(k?.agent ? { agent: k.agent } : {}), ...(k?.projectId && !k.repo ? { project: k.projectId } : {}), ...(k?.repo ? { repo: k.repo } : {}), ...(k?.branch ? { branch: k.branch } : {}), ...(k?.missing ? { missing: true as const } : {}) }
       }
       const cwds = known.map((k) => k.cwd)
       expirePending()
@@ -209,11 +218,13 @@ export const makeChats = (d: MakeChatsDeps) => {
       const view = yield* readView(id, loc)
       const cwd = view.info?.cwd ?? loc.cwd
       const proj = cwd === chatsCwd ? undefined : yield* projects.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined))
+      const agent = proj ? undefined : (yield* agents.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined)))?.id ?? GENERAL_ID // leftovers are General
       const detail: ChatDetail = {
         id, title: view.info?.title ?? 'New chat', cwd, model: view.info?.model ?? null,
         context: { tokens: view.info?.contextTokens ?? 0, autoCompact: pi.autoCompact() },
         prompts: promptHistory(view.messages.length ? view.messages.filter((m) => m.role === 'user').map((m) => m.parts.flatMap((x) => x.type === 'text' ? [x.text] : []).join('\n')) : [pending.get(id)?.text ?? '']), // pending chats: file not written yet
         ...(proj ? { project: { id: proj.project.id, name: proj.project.name, icon: proj.project.icon } } : {}),
+        ...(agent ? { agent } : {}),
       }
       return detail
     })
@@ -265,19 +276,27 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- mutations ----------------------------------------------------------------------------------------
 
-  /** Where a chat may live: the Chats folder, a project's own folder or one of its repos (never a worktree). */
-  type Kind = 'bucket' | 'repo' | 'folder' | undefined
+  /** Where a chat may live: the Chats folder, an agent's folder, a project's own folder or one of its repos (never a worktree). */
+  type Kind = 'bucket' | 'agent' | 'repo' | 'folder' | undefined
   const cwdKind = (cwd: string): Effect.Effect<Kind> =>
     cwd === chatsCwd ? Effect.succeed('bucket')
-      : projects.byCwd(cwd).pipe(Effect.map((h) => (!h || h.branch ? undefined : h.repo ? 'repo' : 'folder')), Effect.orElseSucceed(() => undefined))
+      : projects.byCwd(cwd).pipe(
+        Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch ? undefined : h.repo ? 'repo' : 'folder')
+          : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? 'agent' : undefined)))),
+        Effect.orElseSucceed(() => undefined))
   const cwdAllowed = (cwd: string) => cwdKind(cwd).pipe(Effect.map((k) => !!k))
   const mkFolder = (cwd: string) => Effect.try({ try: () => { mkdirSync(cwd, { recursive: true }) }, catch: () => new BadRequest({ message: 'Could not create the project folder' }) })
 
-  /** Syncs the project AGENTS.md when `cwd` is a project folder; undefined otherwise (repos/worktrees never get one). */
+  /**
+   * The AGENTS.md text a process spawned in `cwd` would load: synced (written) for a project folder, read-only
+   * for an agent folder ('' when missing); undefined otherwise (repos/worktrees never get one).
+   */
   const syncFolder = (cwd: string) =>
     projects.byCwd(cwd).pipe(
-      Effect.flatMap((h) => (h && !h.repo ? projects.syncAgents(h.project.id) : Effect.succeed(undefined))),
+      Effect.flatMap((h): Effect.Effect<string | undefined, unknown> => h ? (h.repo ? Effect.succeed(undefined) : projects.syncAgents(h.project.id))
+        : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? readAgentsFile(a.cwd) : undefined)))),
       Effect.orElseSucceed(() => undefined))
+  const readAgentsFile = (dir: string) => { try { return readFileSync(join(dir, 'AGENTS.md'), 'utf8') } catch { return '' } }
 
   const create = (body: unknown) =>
     Effect.gen(function*() {
@@ -287,16 +306,17 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (b.cwd !== undefined && (typeof b.cwd !== 'string' || !b.cwd.startsWith('/'))) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
       const cwd = typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, a project folder or a project repo' })
-      let agents: string | undefined
-      if (kind === 'folder') { yield* mkFolder(cwd); agents = yield* syncFolder(cwd) }
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, an agent folder, a project folder or a project repo' })
+      let agentsText: string | undefined
+      if (kind === 'folder') yield* mkFolder(cwd)
+      if (kind === 'folder' || kind === 'agent') agentsText = yield* syncFolder(cwd)
       // Only set the model when the picker differs from pi's defaults.
       const def = pi.defaults()
       const differs = !!model && (!def || def.provider !== model.provider || def.modelId !== model.modelId
         || (model.thinkingLevel !== undefined && model.thinkingLevel !== def.thinkingLevel))
       const r = yield* piEffect(() => pi.start({ cwd, text, ...(differs ? { model } : {}) }))
       const loc = { file: r.sessionFile, cwd }
-      if (agents !== undefined) agentsSeen.set(r.sessionFile, agents)
+      if (agentsText !== undefined) agentsSeen.set(r.sessionFile, agentsText)
       // Handled by an extension: no session file will appear, so there is no chat to open.
       if (r.disposition === 'handled') return { id: null, disposition: 'handled' as const }
       pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
@@ -319,15 +339,15 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   const exclusive = (loc: Loc) =>
     Effect.gen(function*() {
-      const agents = yield* syncFolder(loc.cwd)
+      const text = yield* syncFolder(loc.cwd)
       if (pi.has(loc.file) && pi.live(loc.file).status !== 'running') {
         const known = lastSize.get(loc.file)
-        if ((known !== undefined && known !== (yield* sizeOf(loc.file))) || (agents !== undefined && agents !== agentsSeen.get(loc.file)))
+        if ((known !== undefined && known !== (yield* sizeOf(loc.file))) || (text !== undefined && text !== agentsSeen.get(loc.file)))
           yield* Effect.promise(() => pi.release(loc.file))
       }
       if (!pi.has(loc.file)) { // the process we spawn loads the file and AGENTS.md as they are now
         yield* remember(loc.file)
-        if (agents !== undefined) agentsSeen.set(loc.file, agents)
+        if (text !== undefined) agentsSeen.set(loc.file, text)
       }
     })
 
@@ -524,14 +544,14 @@ export const makeChats = (d: MakeChatsDeps) => {
       }), (path) => `(the worktree was left at ${path})`).pipe(Effect.tap(() => Effect.sync(() => { retry.delete(id) })))
     })
 
-  /** Fork a chat into another allowed cwd (Chats folder, project folder or project repo); the old chat is trashed. Body `{ cwd }`. */
+  /** Fork a chat into another allowed cwd (Chats folder, agent folder, project folder or project repo); the old chat is trashed. Body `{ cwd }`. */
   const moveTo = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const c = (body as Record<string, unknown> | null)?.cwd
       if (typeof c !== 'string' || !c.startsWith('/')) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
       const cwd = resolve(c)
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, a project folder or a project repo' })
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, an agent folder, a project folder or a project repo' })
       const loc = yield* locate(id)
       if (resolve(loc.cwd) === cwd) return yield* new BadRequest({ message: 'The chat is already there' })
       return yield* forkMove(id, loc, () => (kind === 'folder' ? mkFolder(cwd) : Effect.void).pipe(Effect.as(cwd)))
@@ -649,7 +669,7 @@ export class Chats extends Context.Service<Chats, ReturnType<typeof makeChats>>(
     Effect.gen(function*() {
       const { chatsCwd, dataDir } = yield* AppConfig
       return Chats.of(makeChats({
-        db: yield* Db, sessions: yield* Sessions, pi: yield* Pi, projects: yield* Projects, chatsCwd, dataDir,
+        db: yield* Db, sessions: yield* Sessions, pi: yield* Pi, projects: yield* Projects, agents: yield* Agents, chatsCwd, dataDir,
       }))
     }),
   )

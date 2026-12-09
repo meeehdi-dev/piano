@@ -1,6 +1,7 @@
 import { Cause, Effect, Layer, ManagedRuntime, Option } from 'effect'
 import type { H3Event } from 'h3'
 import { AppConfig } from '../services/Config'
+import { Agents } from '../services/Agents'
 import { Chats } from '../services/Chats'
 import { Db } from '../services/Db'
 import { Pi } from '../services/Pi'
@@ -10,12 +11,13 @@ import { Trust } from '../services/Trust'
 
 /**
  * THE one place to add layers. Build bottom-up; each tier is provided by the one below.
- * Core = Config → Db; Base = Sessions, Trust (need Config at most); Mid = Pi (Trust), Projects (Db); Top = Chats (all of the above).
+ * Core = Config → Db; Base = Sessions, Trust (need Config at most); Mid = Pi (Trust), Projects (Db); Agents (Db, Projects); Top = Chats (needs Agents).
  */
 const Core = Db.layer.pipe(Layer.provideMerge(AppConfig.layer))
 const Base = Layer.mergeAll(Sessions.layer, Trust.layer).pipe(Layer.provideMerge(Core))
 const Mid = Layer.mergeAll(Pi.layer, Projects.layer).pipe(Layer.provideMerge(Base))
-const Top = Chats.layer.pipe(Layer.provideMerge(Mid))
+const Agent = Agents.layer.pipe(Layer.provideMerge(Mid))
+const Top = Chats.layer.pipe(Layer.provideMerge(Agent))
 
 export const AppLayer = Top
 export type AppServices = Layer.Success<typeof AppLayer>

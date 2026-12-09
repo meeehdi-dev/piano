@@ -6,7 +6,9 @@ const { chats } = useChats()
 const nuxtApp = useNuxtApp()
 useChatsPolling()
 const { projects, refresh: refreshProjects, gitStats, refreshGit, fetchGit } = useProjects()
-const { chatItems, projectItems, openProjectForm } = useRowActions()
+const { agents, refresh: refreshAgents } = useAgents()
+const { projectItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
+usePoll(refreshAgents, 15000)
 usePoll(refreshProjects, 15000)
 usePoll(refreshGit, 15000)
 onMounted(() => { void fetchGit() })
@@ -36,9 +38,13 @@ const repoPaths = computed(() => new Set(projects.value.flatMap(p => p.repos.map
 const projectIds = computed(() => new Set(projects.value.map(p => p.id)))
 const route = useRoute()
 const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
-const newIn = (k: 'cwd' | 'project', v: string) => route.path === '/' && route.query[k] === v
-// Server order (updatedAt desc) is kept in every list.
-const bucket = computed(() => chats.value.filter(c => c.project ? !projectIds.value.has(c.project) : !c.repo || !repoPaths.value.has(c.repo)))
+const newIn = (k: 'cwd' | 'project' | 'agent', v: string) => route.path === '/' && route.query[k] === v
+const agentIds = computed(() => new Set(agents.value.filter(a => !a.builtin).map(a => a.id)))
+const agentTo = (a: { id: string, builtin: boolean }) => a.builtin ? '/' : `/?agent=${a.id}`
+const agentActive = (a: { id: string, builtin: boolean }) => a.builtin ? route.path === '/' && !route.query.agent && !route.query.cwd && !route.query.project : newIn('agent', a.id)
+// Server order (updatedAt desc) is kept in every list. General also keeps leftover chats (deleted projects, repos no longer in a project, deleted agents).
+const bucket = computed(() => chats.value.filter(c => c.agent ? !agentIds.value.has(c.agent) : c.project ? !projectIds.value.has(c.project) : !c.repo || !repoPaths.value.has(c.repo)))
+const agentChats = (a: { id: string, builtin: boolean }) => a.builtin ? bucket.value : chats.value.filter(c => c.agent === a.id)
 const projectChats = (id: string) => chats.value.filter(c => c.project === id)
 const repoChats = (path: string) => chats.value.filter(c => c.repo === path)
 const groups = computed(() => {
@@ -56,7 +62,6 @@ const groups = computed(() => {
   }
   return out.filter(g => g.items.length)
 })
-const railChats = computed(() => groups.value.flatMap(g => g.items))
 // Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
 const tree1 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border-accented) after:border-(--ui-border-accented)'
 const tree2 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border) after:border-(--ui-border)'
@@ -115,25 +120,49 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       </template>
       <template #default="{ collapsed }">
         <template v-if="!collapsed">
-          <section aria-labelledby="chats-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
+          <section aria-labelledby="agents-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
             <div class="flex h-8 items-center justify-between ps-2">
-              <h2 id="chats-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted"><UIcon name="i-lucide-message-square" class="size-4" aria-hidden="true" />Chats</h2>
-              <UTooltip text="New chat">
-                <UButton to="/" icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New chat" />
+              <h2 id="agents-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted"><UIcon name="i-lucide-bot" class="size-4" aria-hidden="true" />Agents</h2>
+              <UTooltip text="New agent">
+                <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New agent" @click="openAgentForm()" />
               </UTooltip>
             </div>
-            <nav aria-label="Chats" class="space-y-2 py-1">
-              <div v-if="!bucket.length" class="flex items-center justify-center gap-1.5 px-2 text-center text-sm text-muted">
-                <UIcon name="i-lucide-message-square-dashed" class="size-4 shrink-0" aria-hidden="true" />
-                <p>No chats yet</p>
-              </div>
-              <div v-for="g in groups" :key="g.label">
-                <h3 class="px-2 pb-1 text-xs font-medium text-muted">{{ g.label }}</h3>
-                <ul>
-                  <li v-for="c in g.items" :key="c.id"><ChatRow :chat="c" /></li>
-                </ul>
-              </div>
-              <ul v-if="bucket.length"><ChatGroup :chats="bucket" label="Chats" level-class="" search-only /></ul>
+            <nav aria-label="Agents" class="py-1">
+              <ul>
+                <li v-for="a in agents" :key="a.id">
+                  <UContextMenu :items="agentItems(a)" :disabled="a.builtin">
+                    <div class="group relative">
+                      <NuxtLink
+                        :to="agentTo(a)"
+                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="[a.builtin ? 'pe-9' : 'pe-16', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                        :aria-current="newIn('agent', a.id) ? 'page' : undefined"
+                      ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span></NuxtLink>
+                      <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                        <UDropdownMenu v-if="!a.builtin" :items="agentItems(a)" :content="{ align: 'end' }">
+                          <UButton
+                            icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${a.name}`"
+                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                          />
+                        </UDropdownMenu>
+                        <UTooltip :text="`New chat in ${a.name}`">
+                          <UButton :to="agentTo(a)" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${a.name}`" />
+                        </UTooltip>
+                      </div>
+                    </div>
+                  </UContextMenu>
+                  <ul class="ml-7">
+                    <template v-if="a.builtin">
+                      <li v-if="!agentChats(a).length" :class="tree1"><p class="px-2 py-1.5 text-sm text-muted">No chats yet</p></li>
+                      <template v-for="g in groups" :key="g.label">
+                        <li :class="tree1"><h3 class="px-2 pt-1 text-xs font-medium text-muted">{{ g.label }}</h3></li>
+                        <li v-for="c in g.items" :key="c.id" :class="tree1"><ChatRow :chat="c" /></li>
+                      </template>
+                      <ChatGroup :chats="agentChats(a)" label="General" :level-class="tree1" search-only />
+                    </template>
+                    <ChatGroup v-else :chats="agentChats(a)" :label="a.name" :level-class="tree1" />
+                  </ul>
+                </li>
+              </ul>
             </nav>
           </section>
           <section aria-labelledby="projects-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
@@ -184,16 +213,16 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             </nav>
           </section>
         </template>
-        <nav v-else aria-label="Chats and projects" class="flex flex-col items-center gap-4">
-          <UTooltip text="New chat" :content="{ side: 'right' }">
-            <UButton to="/" icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New chat" />
+        <nav v-else aria-label="Agents and projects" class="flex flex-col items-center gap-4">
+          <UTooltip text="New agent" :content="{ side: 'right' }">
+            <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New agent" @click="openAgentForm()" />
           </UTooltip>
           <ul class="flex flex-col items-center gap-1">
-            <li v-for="c in railChats" :key="c.id">
-              <UContextMenu :items="chatItems(c)">
-                <UTooltip :text="c.title || 'New chat'" :content="{ side: 'right' }">
-                  <NuxtLink :to="`/chat/${c.id}`" :class="railLink" active-class="bg-primary/10 text-highlighted">
-                    <span class="sr-only">{{ c.title || 'New chat' }}</span><ChatStatusDot :status="c.status" :icon="c.icon" />
+            <li v-for="a in agents" :key="a.id">
+              <UContextMenu :items="agentItems(a)" :disabled="a.builtin">
+                <UTooltip :text="a.name" :content="{ side: 'right' }">
+                  <NuxtLink :to="agentTo(a)" :class="[railLink, agentActive(a) && 'bg-primary/10 text-highlighted']" :aria-current="agentActive(a) ? 'page' : undefined">
+                    <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ a.name }}</span>
                   </NuxtLink>
                 </UTooltip>
               </UContextMenu>

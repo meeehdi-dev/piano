@@ -10,7 +10,7 @@ HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs   # foreground; or: pnpm 
 ```
 
 - Needs pi (`~/.pi/agent/bin/pi`); paths and the rest of the config are in `.env.example`.
-- Data: `~/.piano/piano.sqlite` (projects, repos, seen state, icons); chats folder `~/.piano/chats` (cwd of the Chats bucket, has its own `AGENTS.md`). Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
+- Data: `~/.piano/piano.sqlite` (projects, repos, agents, seen state, icons); chats folder `~/.piano/chats` (cwd of the built-in General agent, no prompt unless you add an `AGENTS.md`); agent folders `~/.piano/agents/<name>` (an agent = a folder whose `AGENTS.md` pi loads; piano writes it once at creation and has no editor). Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
 
 ### Keep it running (launchd user agent)
 

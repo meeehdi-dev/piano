@@ -1,4 +1,5 @@
 import type { ChatSummary } from '#shared/types/chat'
+import type { Agent } from '#shared/types/agent'
 import type { Project } from '#shared/types/project'
 
 /** Row actions (chats, projects) shared by the sidebar and the project page; dialogs live in RowActionDialogs.vue. */
@@ -8,6 +9,7 @@ export const useRowActions = () => {
   const { remove: removeChat, moveToWorktree, closeWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
   const { guard } = useTrust()
   const { refresh: refreshProjects, refreshGit } = useProjects()
+  const { remove: removeAgent } = useAgents()
 
   const { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
   const chatDeleting = useState('ra-chat-deleting', () => false)
@@ -19,6 +21,12 @@ export const useRowActions = () => {
   const pickerProject = useState<Project | undefined>('ra-picker-project')
   const pickerOpen = useState('ra-picker-open', () => false)
   const pickerBusy = useState('ra-picker-busy', () => false)
+
+  const agentPending = useState<Agent | undefined>('ra-agent-delete')
+  const agentDeleting = useState('ra-agent-deleting', () => false)
+  const agentFormOpen = useState('ra-agent-form-open', () => false)
+  const agentFormToken = useState('ra-agent-form-token', () => 0)
+  const formAgent = useState<Agent | undefined>('ra-agent-form-agent')
 
   const moveBusy = useState('ra-move-busy', () => false)
   const editSaving = useState('ra-edit-saving', () => false)
@@ -33,6 +41,8 @@ export const useRowActions = () => {
 
   const askDeleteProject = (p: Project) => { projectPending.value = p }
   const openProjectForm = (p?: Project) => { formProject.value = p; formToken.value++; formOpen.value = true }
+  const askDeleteAgent = (a: Agent) => { agentPending.value = a }
+  const openAgentForm = (a?: Agent) => { formAgent.value = a; agentFormToken.value++; agentFormOpen.value = true }
   const openRepoPicker = (p: Project) => { pickerProject.value = p; pickerOpen.value = true }
 
   const deleteChat = async (chat: ChatSummary, onDone?: () => unknown) => {
@@ -161,6 +171,17 @@ export const useRowActions = () => {
     } catch (e) { fail(e, 'Could not delete the project.') } finally { projectDeleting.value = false }
   }
 
+  const confirmDeleteAgent = async () => {
+    const a = agentPending.value
+    if (!a || agentDeleting.value) return
+    agentDeleting.value = true
+    try {
+      await removeAgent(a.id)
+      if (agentPending.value?.id === a.id) agentPending.value = undefined
+      if (route.path === '/' && route.query.agent === a.id) await navigateTo('/')
+    } catch (e) { fail(e, 'Could not delete the agent.') } finally { agentDeleting.value = false }
+  }
+
   const addPickedRepo = async (path: string) => {
     const p = pickerProject.value
     if (!p || pickerBusy.value) return
@@ -179,7 +200,13 @@ export const useRowActions = () => {
     { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },
   ]]
 
+  const agentItems = (a: Agent) => a.builtin ? [] : [[
+    { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
+    { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
+  ]]
+
   return {
+    agentItems, openAgentForm, confirmDeleteAgent, agentPending, agentDeleting, agentFormOpen, agentFormToken, formAgent,
     editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
     moveToChat, moveToTarget, moveToError, moveToBusy, chatsCwd, askMoveTo, confirmMoveTo,
     closeWtChat, closeWtError, closeWtBusy, askCloseWorktree, confirmCloseWorktree,

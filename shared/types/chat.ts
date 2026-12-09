@@ -83,6 +83,8 @@ export interface ChatSummary {
   missing?: true
   /** Project id; set for project-level chats (run in the project's own folder, no repo). */
   project?: string
+  /** Agent id (set by the server for agent chats). */
+  agent?: string
   /** In the active list (piano UI state: set on create/send, cleared by `DELETE /api/chats/:id/active`). */
   active?: true
 }
@@ -96,6 +98,8 @@ export interface ChatDetail {
   context: { tokens: number | null; autoCompact: boolean }
   /** Project this chat's cwd belongs to, if any. */
   project?: { id: string; name: string; icon: string | null }
+  /** Agent id when the chat's cwd is an agent's folder. */
+  agent?: string
   /** The chat's past user prompts, newest first (de-duplicated, capped): the ArrowUp history. */
   prompts: string[]
 }

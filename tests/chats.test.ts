@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatUpdate } from '../shared/types/chat'
 import { computeStatus, makeChats } from '../server/services/Chats'
+import { makeAgents } from '../server/services/Agents'
 import { makeDb, migrate } from '../server/services/Db'
 import { makePi, type PiApi } from '../server/services/Pi'
 import { fakeGit } from './fake-git'
@@ -45,7 +46,8 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
   const trashBin = join(dir, 'trash.sh')
   writeFileSync(trashBin, `#!/bin/sh\nmv "$1" "${trash}/"\n`); chmodSync(trashBin, 0o755)
   const sessions = Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(root))))
-  const chats = makeChats({ db, sessions, pi, projects, chatsCwd, dataDir: join(dir, 'data'), trashBin, gitExec: fake.exec })
+  const agents = makeAgents(db, projects, join(dir, 'data'), chatsCwd, dir)
+  const chats = makeChats({ db, sessions, pi, projects, agents, chatsCwd, dataDir: join(dir, 'data'), trashBin, gitExec: fake.exec })
 
   const chatFile = (id: string, body: string, cwd = chatsCwd) => {
     const d = join(root, sessionDirName(cwd)); mkdirSync(d, { recursive: true })
@@ -54,7 +56,7 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
     return f
   }
   const piLogs = () => readFileSync(piLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
-  return { fake, dir, root, db, sessions, trashBin, trustState, projects, chatsCwd, other, raw, pi, chats, chatFile, piLogs, trash, close: () => pi.closeAll() }
+  return { agents, fake, dir, root, db, sessions, trashBin, trustState, projects, chatsCwd, other, raw, pi, chats, chatFile, piLogs, trash, close: () => pi.closeAll() }
 }
 const ID = 'chat-1'
 const BASIC = user('u1', null, 'hello') + asst('a1', 'u1', 'hi there')
@@ -108,7 +110,7 @@ describe('Chats: create', () => {
   it('trust needed → TrustRequired (409 code), nothing spawned', async () => {
     const r = rig()
     const p = makePi({ piBin: FAKE_PI, agentDir: r.dir, env: { ...process.env, FAKE_PI_LOG: join(r.dir, 'pi.log') }, trust: { check: async (c) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
-    const chats = makeChats({ db: makeDb(r.raw), sessions: Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(join(r.dir, 'sessions'))))), pi: p, projects: makeProjects(makeDb(r.raw), undefined, r.fake.exec), chatsCwd: r.chatsCwd, gitExec: r.fake.exec })
+    const chats = makeChats({ db: makeDb(r.raw), sessions: Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(join(r.dir, 'sessions'))))), pi: p, projects: makeProjects(makeDb(r.raw), undefined, r.fake.exec), agents: r.agents, chatsCwd: r.chatsCwd, gitExec: r.fake.exec })
     const e = await fail(chats.create({ text: 'hi' }))
     expect(e).toMatchObject({ _tag: 'TrustRequired', cwd: r.chatsCwd })
     expect(r.piLogs()).toEqual([])
@@ -460,12 +462,12 @@ describe('Chats: repo groups and move to worktree', () => {
     r.chatFile('r1', BASIC, r.repo)
     expect((await fail(r.chats.moveToWorktree('r1', { branch: 'feat/x' })))._tag).toBe('TrustRequired')
     r.trustState.required = false
-    const fresh = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin, gitExec: r.fake.exec })
+    const fresh = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, agents: r.agents, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin, gitExec: r.fake.exec })
     const { id } = await go(fresh.moveToWorktree('r1', { branch: 'feat/x' }))
     expect((await go(fresh.get(id))).cwd).toBe(r.wt)
     // a worktree that already has a session is not reusable
     r.chatFile('r2', BASIC, r.repo)
-    const again = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin, gitExec: r.fake.exec })
+    const again = makeChats({ db: r.db, sessions: r.sessions, pi: r.pi, projects: r.projects, agents: r.agents, chatsCwd: r.chatsCwd, dataDir: join(r.dir, 'data'), trashBin: r.trashBin, gitExec: r.fake.exec })
     expect(await fail(again.moveToWorktree('r2', { branch: 'feat/x' }))).toMatchObject({ _tag: 'BadRequest' })
   })
 
@@ -809,6 +811,65 @@ describe('Chats: project AGENTS.md', () => {
       s.fake.on('worktree list', { out: `worktree ${s.repo}\nHEAD abc\nbranch refs/heads/dev\n` })
       expect(await again(s)).toBe(3)
     } finally { spy.mockRestore() }
+    await s.close()
+  })
+})
+
+describe('Chats: agents', () => {
+  const starts = (r: ReturnType<typeof rig>) => r.piLogs().filter((l) => l.kind === 'start').length
+  const setup = async () => {
+    const r = rig()
+    const dir = join(r.dir, 'ag'); mkdirSync(dir)
+    const a = await go(r.agents.create({ name: 'Ops', cwd: dir }))
+    return { ...r, a, dir }
+  }
+
+  it('list/get tag agent chats, chats-folder chats and leftovers of deleted projects as General', async () => {
+    const s = await setup()
+    s.chatFile('a1', BASIC, s.a.cwd); s.chatFile('g1', BASIC)
+    const left = join(s.dir, '..', 'data', 'projects', 'gone'); mkdirSync(left, { recursive: true })
+    s.chatFile('l1', BASIC, left)
+    const l = await go(s.chats.list())
+    const byId = Object.fromEntries(l.map((c) => [c.id, c.agent]))
+    expect(byId).toEqual({ a1: s.a.id, g1: 'general', l1: 'general' })
+    expect((await go(s.chats.get('a1'))).agent).toBe(s.a.id)
+    expect((await go(s.chats.get('g1'))).agent).toBe('general')
+    expect((await go(s.chats.get('l1'))).agent).toBe('general')
+    await s.close()
+  })
+
+  it('create in an agent folder is accepted; an outside folder is 400', async () => {
+    const s = await setup()
+    const { id } = await go(s.chats.create({ text: 'hi', cwd: s.a.cwd }))
+    expect(s.piLogs().find((l) => l.kind === 'start').cwd).toBe(s.a.cwd)
+    expect((await go(s.chats.get(id))).agent).toBe(s.a.id)
+    expect((await fail(s.chats.create({ text: 'hi', cwd: s.other })))._tag).toBe('BadRequest')
+    await s.close()
+  })
+
+  it('move into an agent folder forks there; an outside folder is 400', async () => {
+    const s = await setup()
+    s.chatFile('m1', BASIC)
+    expect((await fail(s.chats.moveTo('m1', { cwd: s.other })))._tag).toBe('BadRequest')
+    const { id } = await go(s.chats.moveTo('m1', { cwd: s.a.cwd }))
+    expect(s.piLogs().find((l) => l.kind === 'start' && l.argv.includes('--fork')).cwd).toBe(s.a.cwd)
+    expect((await go(s.chats.get(id))).cwd).toBe(s.a.cwd)
+    await s.close()
+  })
+
+  it('an idle process is released when the agent AGENTS.md changed; untouched → kept; never written by piano', async () => {
+    const s = await setup()
+    const md = join(s.a.cwd, 'AGENTS.md')
+    const file = s.chatFile(ID, BASIC, s.a.cwd)
+    const settle = async () => { await until(() => s.pi.live(file).status === 'idle'); await sleep(100) }
+    await go(s.chats.send(ID, body('one'))); await settle()
+    expect(existsSync(md)).toBe(false) // read-only
+    await go(s.chats.send(ID, body('two'))); await settle()
+    expect(starts(s)).toBe(1)
+    writeFileSync(md, 'new rules\n')
+    await go(s.chats.send(ID, body('three'))); await settle()
+    expect(starts(s)).toBe(2)
+    expect(readFileSync(md, 'utf8')).toBe('new rules\n')
     await s.close()
   })
 })

@@ -28,6 +28,14 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   `CREATE TABLE IF NOT EXISTS chat_icon (session_id TEXT PRIMARY KEY, icon TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS repo_worktree (repo TEXT NOT NULL, path TEXT NOT NULL, branch TEXT NOT NULL, PRIMARY KEY (repo, path))`,
   `CREATE TABLE IF NOT EXISTS chat_active (session_id TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS agent (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    icon TEXT,
+    cwd TEXT NOT NULL UNIQUE,
+    created_at INTEGER,
+    updated_at INTEGER
+  )`,
 ]
 
 export const openDb = (dataDir: string): DatabaseSync => {
