@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, watch as fsWatch } fr
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type {
-  ChatDetail, ChatEntriesPage, ChatLive, ChatModel, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
+  ChatDetail, ChatDialog, ChatEntriesPage, ChatLive, ChatModel, ChatRef, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
 } from '../../shared/types/chat'
-import { firstLine, pageOf, type RateLimit, type SessionView } from '../utils/sessionFile'
+import { firstLine, pageOf, stripFrom, type RateLimit, type SessionView } from '../utils/sessionFile'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
 import { Agents, GENERAL_ID } from './Agents'
@@ -26,6 +26,8 @@ interface Loc { file: string; cwd: string }
 interface Pending extends Loc { text: string; model: ChatModel | null; createdAt: number }
 
 const PENDING_TTL_MS = 3 * 60_000
+/** Consecutive agent-to-agent messages without the owner before a confirm card. */
+const HOP_CAP = 10
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
 
 /** `blocked` = dialog pending; `running` = piano streaming; `done` = reply newer than seen. */
@@ -306,7 +308,14 @@ export const makeChats = (d: MakeChatsDeps) => {
       const text = yield* need(() => str(b.text, 'text'))
       const model = yield* parseModel(b.model)
       if (b.cwd !== undefined && (typeof b.cwd !== 'string' || !b.cwd.startsWith('/'))) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
-      const cwd = typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd
+      return yield* createIn({ text, cwd: typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd, ...(model ? { model } : {}) })
+    })
+
+  /** `text` goes to pi; `title` (default `text`) is the raw prompt behind the chat's title and pending view. */
+  const createIn = (a: { text: string; title?: string; cwd: string; model?: ChatModel }) =>
+    Effect.gen(function*() {
+      const { text, cwd, model } = a
+      const raw = a.title ?? text
       const kind = yield* cwdKind(cwd)
       if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, an agent folder, a project folder or a project repo' })
       let agentsText: string | undefined
@@ -321,13 +330,14 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (agentsText !== undefined) agentsSeen.set(r.sessionFile, agentsText)
       // Handled by an extension: no session file will appear, so there is no chat to open.
       if (r.disposition === 'handled') return { id: null, disposition: 'handled' as const }
-      pending.set(r.sessionId, { ...loc, text, model: model ?? def, createdAt: Date.now() })
+      pending.set(r.sessionId, { ...loc, text: raw, model: model ?? def, createdAt: Date.now() })
       located.set(r.sessionId, loc)
       // Seen at creation, so the first reply shows as `done` until the chat is viewed.
       yield* db.run(UPSERT_SEEN, r.sessionId, Date.now())
       yield* db.run(UPSERT_ACTIVE, r.sessionId, Date.now())
+      setHop(r.sessionId, 0)
       track(loc)
-      Effect.runFork(autoTitle(loc, r.sessionId, text, model ?? def))
+      Effect.runFork(autoTitle(loc, r.sessionId, raw, model ?? def))
       return { id: r.sessionId, disposition: r.disposition }
     })
 
@@ -353,6 +363,104 @@ export const makeChats = (d: MakeChatsDeps) => {
       }
     })
 
+  /** Hop count of the last agent message each chat received; the owner's input resets it. */
+  const hops = new Map<string, number>()
+  const setHop = (id: string, n: number) => {
+    hops.delete(id) // re-insert: Map order = recency
+    hops.set(id, n)
+    // shortcut: 1000 entries, oldest dropped (its thread restarts at hop 1); upgrade if threads outlive that
+    if (hops.size > 1000) hops.delete(hops.keys().next().value!)
+  }
+
+  /** Where a chat lives, for the chat list and the sender prefix. */
+  const placeOf: Effect.Effect<(s: ChatSummary) => string> = Effect.gen(function*() {
+    const as = yield* agents.list().pipe(Effect.orElseSucceed(() => []))
+    const ps = yield* projects.list().pipe(Effect.orElseSucceed(() => []))
+    return (s: ChatSummary) => {
+      if (s.repo) {
+        const p = ps.find((x) => x.repos.some((r) => r.path === s.repo))
+        const base = p ? `${p.name}/${p.repos.find((r) => r.path === s.repo)!.name}` : basename(s.repo)
+        return s.branch ? `${base}@${s.branch}` : base
+      }
+      if (s.project) return `${ps.find((p) => p.id === s.project)?.name ?? s.project} (folder)`
+      return as.find((a) => a.id === s.agent)?.name ?? 'General'
+    }
+  })
+
+  /** The chat id behind a pi process (pending map first: its file may not be written yet). */
+  const callerId = (c: Loc): Effect.Effect<string | undefined> => {
+    for (const [id, p] of pending) if (p.file === c.file) return Effect.succeed(id)
+    // A chat still being created has no pending entry or file yet: its id is the file name's `_<id>.jsonl`.
+    return sessions.read(c.file).pipe(Effect.map((v) => v.info?.id), Effect.orElseSucceed(() => /_([^_/]+)\.jsonl$/.exec(c.file)?.[1]))
+  }
+
+  /** `text` behind the "from chat" line telling the receiver who wrote it. */
+  const prefixFor = (caller: Loc, text: string) =>
+    Effect.gen(function*() {
+      const id = yield* callerId(caller)
+      // shortcut: a full list() scan per delivery; resolve just the caller's summary if chats get numerous
+      const s = id ? (yield* list()).find((c) => c.id === id) : undefined
+      const place = s ? (yield* placeOf)(s) : 'an unknown place'
+      const title = firstLine(stripFrom(s?.title ?? 'New chat')).slice(0, 60).replaceAll('"', "'")
+      return `[from chat ${id ?? 'unknown'} "${title}" in ${place} (an agent, not the owner); reply with send_chat chat="${id ?? 'unknown'}"]\n\n${text}`
+    })
+
+  /** Chats an agent may message: newest first, without the caller and missing worktrees. */
+  const listRefs = (caller: Loc): Effect.Effect<ChatRef[]> =>
+    Effect.gen(function*() {
+      const self = yield* callerId(caller)
+      const place = yield* placeOf
+      // shortcut: 50 most recent chats; add a query/offset param if agents need older ones
+      return (yield* list()).filter((c) => c.id !== self && !c.missing).slice(0, 50)
+        .map((c): ChatRef => ({ id: c.id, title: c.title, place: place(c), status: c.status, active: !!c.active, updatedAt: c.updatedAt }))
+    }).pipe(Effect.orElseSucceed(() => [] as ChatRef[]))
+
+  /** The target of a `send_chat`: known, not moving, folder present. */
+  const sendTarget = (id: string) =>
+    Effect.gen(function*() {
+      const loc = yield* locate(id)
+      yield* notMoving(id)
+      if (!existsSync(loc.cwd)) return yield* new BadRequest({ message: 'The target folder is missing' })
+      return loc
+    })
+
+  /** Delivery of an agent message: like a normal send, but queued as `followUp` and without touching seen (a closed chat is re-activated, not marked seen). */
+  const deliver = (id: string, loc: Loc, text: string, hop: number) =>
+    Effect.gen(function*() {
+      yield* exclusive(loc)
+      yield* piEffect(() => pi.send(loc.file, loc.cwd, text, 'followUp')).pipe(
+        Effect.mapError((e) => e instanceof TrustRequired ? new BadRequest({ message: 'Target needs a trust decision; ask the owner to open it' }) : e))
+      yield* db.run(UPSERT_ACTIVE, id, Date.now())
+      setHop(id, hop)
+      track(loc)
+    })
+
+  /** `piano:chats` and `piano:send_chat`, from the process `caller`. Every failure is a reply `{ error }`. */
+  const pianoRequest = (caller: Loc, title: string, placeholder: string) =>
+    Effect.gen(function*() {
+      if (title === 'piano:chats') return { reply: yield* listRefs(caller) as Effect.Effect<unknown> }
+      const a = yield* Effect.try({ try: () => JSON.parse(placeholder), catch: () => new BadRequest({ message: 'The request is not valid JSON' }) })
+      const chat = yield* need(() => str(a?.chat, 'chat', 200))
+      const text = yield* need(() => str(a?.text, 'text'))
+      const self = yield* callerId(caller)
+      if (!self) return yield* new BadRequest({ message: 'The calling chat is unknown' })
+      if (!SAFE_ID.test(chat)) return yield* new NotFound({ message: 'Chat not found' })
+      if (chat === self) return yield* new BadRequest({ message: 'A chat cannot message itself' })
+      const loc = yield* sendTarget(chat)
+      const h = (hops.get(self) ?? 0) + 1
+      if (h > HOP_CAP) {
+        // shortcut: full list() scan, only on the rare card
+        const t = (yield* list()).find((c) => c.id === chat)
+        const place = t ? (yield* placeOf)(t) : 'an unknown place'
+        const tt = t?.title ?? chat
+        return { confirm: { title: `Send to "${tt}" in ${place}`, sendChat: { chat, title: tt, place, text } } }
+      }
+      yield* deliver(chat, loc, yield* prefixFor(caller, text), h)
+      return { reply: { ok: true } }
+    }).pipe(Effect.catch((e) => Effect.succeed({ reply: { error: (e as { message?: string }).message ?? 'failed' } })))
+
+  pi.setPianoHandler((caller, title, placeholder) => Effect.runPromise(pianoRequest(caller, title, placeholder)))
+
   const send = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const b = (body ?? {}) as Record<string, unknown>
@@ -365,6 +473,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       yield* exclusive(loc)
       const r = yield* piEffect(() => pi.send(loc.file, loc.cwd, text))
       yield* db.run(UPSERT_ACTIVE, id, Date.now())
+      setHop(id, 0)
       track(loc)
       answers.set(requestId, r)
       if (answers.size > 200) answers.delete(answers.keys().next().value!)
@@ -461,7 +570,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         const targets = yield* listTargets(projects, agents).pipe(Effect.orElseSucceed(() => []))
         const t = resolveTarget(targets, nc.target)
         const made = yield* (t
-          ? create({ text: nc.prompt, cwd: t.cwd })
+          ? prefixFor(loc, nc.prompt).pipe(Effect.flatMap((text) => createIn({ text, title: nc.prompt, cwd: t.cwd })))
           : Effect.fail(new BadRequest({ message: `Target ${nc.label} no longer exists` })))
         if (!made.id) return yield* new BadRequest({ message: 'The prompt was handled without starting a chat' })
         return made
@@ -478,6 +587,24 @@ export const makeChats = (d: MakeChatsDeps) => {
       return { ok: true as const, id: created.id }
     })
 
+  /** Accept of a `send_chat` card: counts as owner input (hop 0). pi gets `{ ok }` or `{ error }`. */
+  const acceptSendChat = (loc: Loc, requestId: string, sc: NonNullable<ChatDialog['sendChat']>) =>
+    Effect.gen(function*() {
+      if (accepting.has(requestId)) return yield* new Conflict({ message: 'Already sending this message' })
+      accepting.add(requestId)
+      yield* Effect.gen(function*() {
+        const target = yield* sendTarget(sc.chat)
+        yield* deliver(sc.chat, target, yield* prefixFor(loc, sc.text), 0)
+        const self = yield* callerId(loc)
+        if (self) setHop(self, 0) // the owner's Accept is input for the sender too
+      }).pipe(
+        Effect.tapError((e) => piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ error: e.message }) })).pipe(Effect.ignore)),
+        Effect.ensuring(Effect.sync(() => { accepting.delete(requestId) })),
+      )
+      yield* piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ ok: true }) })).pipe(Effect.ignore) // the sender may have aborted meanwhile
+      return { ok: true as const }
+    })
+
   const noDialog = (e: PiError) =>
     Effect.fail(e.message === 'No such dialog' ? new Conflict({ message: 'That dialog is no longer pending' }) : e)
 
@@ -489,9 +616,12 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (b.confirmed !== undefined && typeof b.confirmed !== 'boolean') return yield* new BadRequest({ message: 'confirmed must be a boolean' })
       yield* notMoving(id)
       const loc = yield* locate(id)
-      const nc = pi.live(loc.file).dialogs.find((x) => x.requestId === requestId)?.newChat
-      if (nc && b.confirmed === true && b.cancelled !== true) return yield* acceptNewChat(loc, requestId, nc)
-      if (nc) { // decline: pi gets `cancelled`, never a bare `confirmed:false`
+      const dialog = pi.live(loc.file).dialogs.find((x) => x.requestId === requestId)
+      const nc = dialog?.newChat
+      const accept = b.confirmed === true && b.cancelled !== true
+      if (nc && accept) return yield* acceptNewChat(loc, requestId, nc)
+      if (dialog?.sendChat && accept) return yield* acceptSendChat(loc, requestId, dialog.sendChat)
+      if (nc || dialog?.sendChat) { // decline: pi gets `cancelled`, never a bare `confirmed:false`
         yield* piEffect(() => pi.answerDialog(loc.file, { requestId, cancelled: true })).pipe(Effect.catchTag('PiError', noDialog))
         return { ok: true as const }
       }

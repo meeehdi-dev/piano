@@ -66,7 +66,7 @@ describe('RpcClient', () => {
 
 describe('new_chat wiring', () => {
   const T = [{ id: 'general', label: 'General', kind: 'general', cwd: '/c' }]
-  const nc = { newChat: { extension: '/x/new-chat.ts', targets: async () => T } }
+  const nc = { ext: { extension: '/x/piano.ts', targets: async () => T } }
   const send = (r: ReturnType<typeof rig>, file: string, json?: string) => r.pi.send(file, r.cwd, json ? `newchat:${json}` : 'newchat')
   const replies = (r: ReturnType<typeof rig>) => r.log().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')
 
@@ -77,7 +77,7 @@ describe('new_chat wiring', () => {
     writeFileSync(join(r.dir, 'src.jsonl'), JSON.stringify({ type: 'session', version: 3, id: 'x', timestamp: '2026-01-01T00:00:00.000Z', cwd: r.cwd }) + '\n')
     await r.pi.fork({ cwd: r.cwd, source: join(r.dir, 'src.jsonl') })
     const [pooled, models, fork] = r.log().filter((l) => l.kind === 'start')
-    expect(pooled.argv).toEqual(['--mode', 'rpc', '-e', '/x/new-chat.ts'])
+    expect(pooled.argv).toEqual(['--mode', 'rpc', '-e', '/x/piano.ts'])
     expect(pooled.env).toContain('PIANO_TARGETS')
     for (const s of [models, fork]) { expect(s.argv).not.toContain('-e'); expect(s.env).not.toContain('PIANO_TARGETS') }
     await r.pi.closeAll()
@@ -110,6 +110,63 @@ describe('new_chat wiring', () => {
     expect(JSON.parse(replies(r).find((l) => l.id === 'nc1').value)).toMatchObject({ error: expect.any(String), targets: T })
     expect(r.pi.live(file).dialogs).toEqual([])
     await until(() => r.pi.live(file).status === 'idle')
+    await r.pi.closeAll()
+  })
+})
+
+describe('send_chat wiring', () => {
+  const ext = { ext: { extension: '/x/piano.ts', targets: async () => [] } }
+  const got = (r: ReturnType<typeof rig>, id: string) => r.log().find((l) => l.kind === 'got' && l.id === id)?.response
+  const answer = (r: ReturnType<typeof rig>, id: string) => JSON.parse(got(r, id).value)
+
+  it('the handler gets the caller; its reply is sent back', async () => {
+    const r = rig(ext)
+    const calls: any[] = []
+    r.pi.setPianoHandler(async (caller, title, ph) => { calls.push([caller, title, ph]); return { reply: { ok: true } } })
+    const { sessionFile } = await r.pi.start({ cwd: r.cwd, text: 'sendchat:{"chat":"x","text":"hi"}' })
+    await until(() => !!got(r, 'sc1'))
+    expect(calls).toEqual([[{ file: sessionFile, cwd: r.cwd }, 'piano:send_chat', '{"chat":"x","text":"hi"}']])
+    expect(answer(r, 'sc1')).toEqual({ ok: true })
+    expect(r.pi.live(sessionFile).dialogs).toEqual([])
+    await r.pi.closeAll()
+  })
+
+  it('no handler → unavailable', async () => {
+    const r = rig(ext)
+    await r.pi.start({ cwd: r.cwd, text: 'sendchat:{}' })
+    await until(() => !!got(r, 'sc1'))
+    expect(answer(r, 'sc1')).toEqual({ error: 'unavailable' })
+    await r.pi.closeAll()
+  })
+
+  it('a confirm becomes a card', async () => {
+    const r = rig(ext)
+    const sendChat = { chat: 'x', title: 'T', place: 'General', text: 'hi' }
+    r.pi.setPianoHandler(async () => ({ confirm: { title: 'Send to "T"', sendChat } }))
+    const { sessionFile } = await r.pi.start({ cwd: r.cwd, text: 'sendchat:{}' })
+    await until(() => r.pi.live(sessionFile).dialogs.length === 1)
+    expect(r.pi.live(sessionFile).dialogs[0]).toMatchObject({ requestId: 'sc1', method: 'confirm', title: 'Send to "T"', sendChat })
+    await r.pi.answerDialog(sessionFile, { requestId: 'sc1', cancelled: true })
+    await r.pi.closeAll()
+  })
+
+  it('piano:chats is answered without a card and does not block', async () => {
+    const r = rig(ext)
+    r.pi.setPianoHandler(async (_c, title) => ({ reply: [{ id: 'a', title }] }))
+    const { sessionFile } = await r.pi.start({ cwd: r.cwd, text: 'listchats' })
+    await until(() => !!got(r, 'lc1'))
+    expect(answer(r, 'lc1')).toEqual([{ id: 'a', title: 'piano:chats' }])
+    expect(r.pi.live(sessionFile).dialogs).toEqual([])
+    await until(() => r.pi.live(sessionFile).status === 'idle')
+    await r.pi.closeAll()
+  })
+
+  it('send(..., followUp) while running sends streamingBehavior followUp', async () => {
+    const r = rig({ idleMs: 10_000 })
+    const { sessionFile } = await r.pi.start({ cwd: r.cwd, text: 'hold' })
+    await r.pi.send(sessionFile, r.cwd, 'later', 'followUp')
+    expect(r.log().find((l) => l.type === 'prompt' && l.message === 'later').streamingBehavior).toBe('followUp')
+    await r.pi.abort(sessionFile)
     await r.pi.closeAll()
   })
 })

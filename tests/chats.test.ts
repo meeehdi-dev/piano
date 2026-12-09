@@ -40,7 +40,7 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
     env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir, FAKE_PI_SESSIONS: root, ...opts.env },
     ...(opts.authRetryMs ? { authRetryMs: opts.authRetryMs } : {}),
     trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
-    ...(opts.newChat ? { newChat: { extension: '/x/new-chat.ts', targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
+    ...(opts.newChat ? { ext: { extension: '/x/piano.ts', targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
   })
   if (opts.spyPi) pi = opts.spyPi(pi)
   const fake = fakeGit()
@@ -983,6 +983,200 @@ describe('Chats: new_chat tool', () => {
     const r = await rigN()
     await r.pi.answerDialog(r.file, { requestId: 'nc1', cancelled: true })
     expect((await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: false })))._tag).toBe('Conflict')
+    await r.close()
+  })
+})
+
+describe('Chats: send_chat tool', () => {
+  const A = 'chat-a'; const B = 'chat-b'
+  const fileOf = (r: ReturnType<typeof rig>, id: string, cwd?: string) => join(r.root, sessionDirName(cwd ?? r.chatsCwd), `2026-01-01T10-00-00-000Z_${id}.jsonl`)
+  const prompts = (r: ReturnType<typeof rig>) => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'prompt')
+  const injected = (r: ReturnType<typeof rig>) => prompts(r).filter((l) => l.message.startsWith('[from chat'))
+  const got = (r: ReturnType<typeof rig>, id: string) => r.piLogs().filter((l) => l.kind === 'got' && l.id === id).map((l) => l.response)
+  const rigS = () => {
+    const r = rig({ newChat: true })
+    r.chatFile(A, BASIC); r.chatFile(B, user('u1', null, 'other') + asst('a1', 'u1', 'ok'))
+    return r
+  }
+  const sc = (o: object) => `sendchat:${JSON.stringify(o)}`
+  /** A raises a request and returns pi's answer (`undefined` when a card was shown instead). */
+  const ask = async (r: ReturnType<typeof rig>, msg: string) => {
+    await Effect.runPromise(r.chats.send(A, body(msg)))
+    const id = msg.startsWith('listchats') ? 'lc1' : 'sc1'
+    await until(() => got(r, id).length > 0 || r.pi.live(fileOf(r, A)).dialogs.length > 0)
+    return got(r, id)[0] ? JSON.parse(got(r, id)[0].value) : undefined
+  }
+  /** Nested `sendchat:` message: the chat holding it sends the next level to the other chat, `n` hops in all. */
+  const chain = (n: number, from = A, to = B): string => n === 0 ? 'end' : sc({ chat: to, text: chain(n - 1, to, from) })
+
+  it('list: leaves out the caller and missing worktrees, newest first, place/status/active', async () => {
+    const r = rigS()
+    const p = await Effect.runPromise(r.projects.create('Alpha'))
+    mkdirSync(p.cwd, { recursive: true })
+    r.chatFile('chat-p', user('u1', null, 'in project'), p.cwd)
+    const gone = join(r.dir, 'gone-wt')
+    r.raw.prepare("INSERT INTO repo_worktree (repo, path, branch) VALUES (?, ?, 'b')").run(r.other, gone)
+    r.raw.prepare("INSERT INTO project_repo (project_id, path, position) VALUES (?, ?, 0)").run(p.id, r.other)
+    r.chatFile('chat-gone', user('u1', null, 'x'), gone)
+    r.chatFile('chat-live', user('u1', null, 'x'), r.other)
+    await Effect.runPromise(r.chats.close(B))
+    const reply = await ask(r, 'listchats')
+    const ids = reply.map((c: any) => c.id)
+    expect(ids).not.toContain(A)
+    expect(ids).not.toContain('chat-gone')
+    expect(reply.find((c: any) => c.id === B)).toMatchObject({ title: 'other', place: 'General', active: false, status: 'idle' })
+    expect(reply.find((c: any) => c.id === 'chat-p')).toMatchObject({ place: 'Alpha (folder)' })
+    expect(reply.find((c: any) => c.id === 'chat-live')).toMatchObject({ place: 'Alpha/other' })
+    const at = reply.map((c: any) => c.updatedAt)
+    expect(at).toEqual([...at].sort((x: number, y: number) => y - x))
+    expect(r.pi.live(fileOf(r, A)).dialogs).toEqual([]) // never shown
+    await r.close()
+  })
+
+  it('list is capped at 50', async () => {
+    const r = rigS()
+    for (let i = 0; i < 60; i++) r.chatFile(`bulk-${i}`, user('u1', null, 'x'))
+    expect(await ask(r, 'listchats')).toHaveLength(50)
+    await r.close()
+  })
+
+  it('A → B is delivered without a card, prefixed; an idle B is spawned and listed active, not seen', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.close(B))
+    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
+    expect(injected(r)[0]!.message).toBe('[from chat chat-a "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nping')
+    expect(r.piLogs().filter((l) => l.kind === 'start')).toHaveLength(2) // B was spawned
+    expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === B)).toMatchObject({ active: true })
+    expect(r.raw.prepare('SELECT * FROM session_seen WHERE session_id = ?').all(B)).toEqual([])
+    await r.close()
+  })
+
+  it('a running target gets the message as followUp', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(B, body('hold')))
+    await until(() => r.pi.live(fileOf(r, B)).status === 'running')
+    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
+    expect(injected(r)[0]!.streamingBehavior).toBe('followUp')
+    await r.pi.abort(fileOf(r, B))
+    await r.close()
+  })
+
+  it.each([
+    ['unknown', { chat: 'nope', text: 'x' }],
+    ['self', { chat: A, text: 'x' }],
+    ['unsafe', { chat: '../x', text: 'x' }],
+    ['empty text', { chat: B, text: ' ' }],
+  ])('%s target → error, nothing delivered', async (_n, o) => {
+    const r = rigS()
+    expect(await ask(r, sc(o))).toMatchObject({ error: expect.any(String) })
+    expect(injected(r)).toEqual([])
+    await r.close()
+  })
+
+  it('a target needing a trust decision → error', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(A, body('hi')))
+    await until(() => r.pi.live(fileOf(r, A)).status === 'idle' && r.pi.has(fileOf(r, A)))
+    r.trustState.required = true // A's process is pooled already; only B would need a spawn
+    expect(await ask(r, sc({ chat: B, text: 'x' }))).toEqual({ error: 'Target needs a trust decision; ask the owner to open it' })
+    expect(injected(r)).toEqual([])
+    await r.close()
+  })
+
+  it("the owner's own send resets the count", async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(A, body(chain(11)))) // A holds count 10 when its 11th send raises the card
+    const af = fileOf(r, A)
+    await until(() => r.pi.live(af).dialogs.length === 1, 8000)
+    await Effect.runPromise(r.chats.answerUi(A, { requestId: 'sc1', confirmed: false }))
+    await until(() => r.pi.live(af).status === 'idle', 8000)
+    await Effect.runPromise(r.chats.send(A, body(sc({ chat: B, text: 'again' })))) // would be hop 11 without the reset
+    await until(() => injected(r).some((l) => l.message.endsWith('again')), 8000)
+    expect(r.pi.live(af).dialogs).toEqual([])
+    await r.close()
+  }, 30_000)
+
+  it('the 11th straight hop gets a card; accept delivers and resets the count', async () => {
+    const r = rigS()
+    // 11 hops raise the card in A; its text then makes B send one more (12th): only fine when accept reset the count.
+    await Effect.runPromise(r.chats.send(A, body(chain(12))))
+    const af = fileOf(r, A)
+    await until(() => r.pi.live(af).dialogs.length === 1, 8000)
+    expect(injected(r)).toHaveLength(10) // hops 1-10 went through
+    expect(r.pi.live(af).dialogs[0]).toMatchObject({ requestId: 'sc1', method: 'confirm', sendChat: { chat: B, place: 'General' } })
+    expect(await Effect.runPromise(r.chats.answerUi(A, { requestId: 'sc1', confirmed: true }))).toEqual({ ok: true })
+    await until(() => injected(r).some((l) => l.message.endsWith('\n\nend')), 8000)
+    expect(injected(r)).toHaveLength(12)
+    expect(r.pi.live(fileOf(r, B)).dialogs).toEqual([]) // the next hop was hop 1, not 12
+    await r.close()
+  }, 30_000)
+
+  it('declining the card answers cancelled and delivers nothing', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(A, body(chain(11))))
+    const af = fileOf(r, A)
+    await until(() => r.pi.live(af).dialogs.length === 1, 8000)
+    await Effect.runPromise(r.chats.answerUi(A, { requestId: 'sc1', confirmed: false }))
+    await until(() => got(r, 'sc1').some((x) => x.cancelled))
+    expect(injected(r)).toHaveLength(10)
+    await r.close()
+  }, 30_000)
+
+  it('an owner send in the target resets the count too', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(B, body(chain(10, B, A)))) // the 10th hop (sent by A) leaves B at count 10
+    await until(() => injected(r).length === 10, 8000)
+    const bf = fileOf(r, B)
+    await until(() => r.pi.live(bf).status === 'idle', 8000)
+    await Effect.runPromise(r.chats.send(B, body(sc({ chat: A, text: 'again' })))) // hop 11 without the reset
+    await until(() => injected(r).some((l) => l.message.endsWith('again')), 8000)
+    expect(r.pi.live(bf).dialogs).toEqual([])
+    await r.close()
+  }, 30_000)
+
+  it('an accepted card also resets the sender, so its next send raises no card', async () => {
+    const r = rigS()
+    // the card turn in A: first request is hop 11 (card), then A sends again in the same turn
+    const lvl = (n: number, to: string, from: string): string => n === 1 ? `${sc({ chat: to, text: 'end' })} ||| ${JSON.stringify({ chat: to, text: 'second' })}` : sc({ chat: to, text: lvl(n - 1, from, to) })
+    await Effect.runPromise(r.chats.send(A, body(lvl(11, B, A))))
+    const af = fileOf(r, A)
+    await until(() => r.pi.live(af).dialogs.length === 1, 8000)
+    await Effect.runPromise(r.chats.answerUi(A, { requestId: 'sc1', confirmed: true }))
+    await until(() => injected(r).some((l) => l.message.endsWith('\n\nsecond')), 8000) // would be a second card at count 10
+    expect(r.pi.live(af).dialogs).toEqual([])
+    await r.close()
+  }, 30_000)
+
+  it('a target that is moving → error, nothing delivered', async () => {
+    const r = rig({ newChat: true, spyPi: (pi) => ({ ...pi, fork: async (a: any) => { await sleep(500); return pi.fork(a) } }) as PiApi })
+    r.chatFile(A, BASIC); r.chatFile(B, user('u1', null, 'other'))
+    const p = await Effect.runPromise(r.projects.create('Alpha'))
+    const mv = Effect.runPromise(r.chats.moveTo(B, { cwd: p.cwd }))
+    await sleep(150)
+    expect(await ask(r, sc({ chat: B, text: 'x' }))).toEqual({ error: 'This chat is moving' })
+    expect(injected(r)).toEqual([])
+    await mv
+    await r.close()
+  })
+
+  it('a prefixed first message never becomes a title or a later prefix', async () => {
+    const r = rigS()
+    const pre = '[from chat chat-a "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there'
+    r.chatFile('chat-n', user('u1', null, pre) + asst('a1', 'u1', 'ok')) // file exists, no session name (auto-title failed)
+    expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === 'chat-n')!.title).toBe('hello there')
+    r.chatFile(A, user('u1', null, pre) + asst('a1', 'u1', 'ok')) // the sender itself
+    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
+    expect(injected(r)[0]!.message).toMatch(/^\[from chat chat-a "hello there" in General /)
+    await r.close()
+  })
+
+  it('new_chat: the prompt gets the prefix, the title comes from the raw prompt', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(A, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'hello there' })}`)))
+    await until(() => r.pi.live(fileOf(r, A)).dialogs.length === 1)
+    const res = await Effect.runPromise(r.chats.answerUi(A, { requestId: 'nc1', confirmed: true }))
+    expect(injected(r)[0]!.message).toBe('[from chat chat-a "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there')
+    expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === res.id)!.title).toBe('hello there')
     await r.close()
   })
 })

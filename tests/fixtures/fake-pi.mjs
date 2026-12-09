@@ -78,6 +78,19 @@ const run = async (message) => {
     out({ type: 'extension_ui_request', id: 'nt1', method: 'input', title: 'piano:targets', placeholder: '' })
     out({ type: 'extension_ui_request', id: 'nc1', method: 'input', title: 'piano:new_chat', placeholder: raw })
     await Promise.all(['nt1', 'nc1'].map((id) => new Promise((r) => dialogs.set(id, r))))
+  } else if (message.includes('listchats')) {
+    out({ type: 'extension_ui_request', id: 'lc1', method: 'input', title: 'piano:chats', placeholder: '' })
+    await new Promise((r) => dialogs.set('lc1', (c) => { log({ kind: 'got', id: 'lc1', response: c }); r() }))
+  } else if (message.includes('sendchat:')) {
+    // 'sendchat:<json>' raises piano:send_chat with that JSON and logs the answer
+    // '<json> ||| <json2>' raises a second request (sc2) after the first is answered
+    const rest = message.slice(message.indexOf('sendchat:') + 9)
+    const [first, second] = (() => { try { JSON.parse(rest); return [rest] } catch { return rest.split(' ||| ') } })()
+    for (const [id, ph] of [['sc1', first], ['sc2', second]]) {
+      if (ph === undefined) continue
+      out({ type: 'extension_ui_request', id, method: 'input', title: 'piano:send_chat', placeholder: ph })
+      await new Promise((r) => dialogs.set(id, (c) => { log({ kind: 'got', id, response: c }); r() }))
+    }
   } else if (message.includes('dialog2')) {
     out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'One?', options: ['A', 'B'] })
     out({ type: 'extension_ui_request', id: 'ui2', method: 'confirm', title: 'Two?' })
@@ -137,7 +150,7 @@ const handle = (c) => {
       ] })
     case 'slow': setTimeout(() => res(c, 'slow'), 80); return
     case 'fast': return res(c, 'fast')
-    case 'extension_ui_response': dialogs.get(c.id)?.(); return
+    case 'extension_ui_response': dialogs.get(c.id)?.(c); return
     default: return out({ id: c.id, type: 'response', command: c.type, success: false, error: `unknown ${c.type}` })
   }
 }

@@ -46,7 +46,12 @@ export interface ChatDialog {
   prefill?: string
   /** `new_chat` tool: confirm card for starting a chat (target = target id). */
   newChat?: { target: string; label: string; cwd: string; prompt: string }
+  /** `send_chat` tool: confirm card when a thread went over the hop cap (chat = target id). */
+  sendChat?: { chat: string; title: string; place: string; text: string }
 }
+
+/** A chat as the `send_chat` tool lists it. */
+export interface ChatRef { id: string; title: string; place: string; status: ChatStatus; active: boolean; updatedAt: number }
 
 /** A place the `new_chat` tool can start a chat in. */
 export interface ChatTarget { id: string; label: string; kind: 'general' | 'agent' | 'project' | 'repo'; cwd: string }

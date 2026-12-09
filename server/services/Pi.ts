@@ -38,6 +38,9 @@ export interface PiState {
   thinkingLevel?: string
 }
 
+/** Answers `piano:chats` / `piano:send_chat`: a reply for pi, or a confirm card for the owner. `caller` is the process that raised it. */
+export type PianoHandler = (caller: { file: string; cwd: string }, title: string, placeholder: string) => Promise<{ reply: unknown } | { confirm: { title: string; sendChat: NonNullable<ChatDialog['sendChat']> } }>
+
 export interface MakePiOptions {
   piBin: string
   agentDir: string
@@ -53,8 +56,8 @@ export interface MakePiOptions {
   /** Test-only: dead-cwd sweep interval (default 15 s). */
   sweepMs?: number
   modelsTtlMs?: number
-  /** The `new_chat` tool: `-e <extension>` and `PIANO_TARGETS` for pooled spawns; the marked extension-UI requests are answered here. */
-  newChat?: { extension: string; targets(): Promise<ChatTarget[]> }
+  /** piano's own extension tools (`new_chat`, `send_chat`): `-e <extension>` and `PIANO_TARGETS` for pooled spawns; the marked extension-UI requests are answered here. */
+  ext?: { extension: string; targets(): Promise<ChatTarget[]> }
   trust: {
     check(cwd: string): Promise<{ required: boolean; cwd: string }>
     approveFlag(cwd: string): '--approve' | '--no-approve' | undefined
@@ -192,10 +195,20 @@ export const makePi = (o: MakePiOptions) => {
     p.dialogs.set(r.id, { timer, run: p.live.status === 'running' })
   }
 
-  /** `piano:targets` is answered at once; `piano:new_chat` with a bad request too, else it becomes a confirm card. Never reaches the generic dialog path. */
+  let pianoHandler: PianoHandler | undefined
+
+  /** `piano:targets` is answered at once; `piano:new_chat` with a bad request too, else it becomes a confirm card; `piano:chats` / `piano:send_chat` go to the handler. Never reaches the generic dialog path. */
   const pianoRequest = async (p: Proc, r: RpcRecord) => {
     const reply = (v: unknown) => p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify(v) }).catch(() => {})
-    const targets = await o.newChat!.targets().catch(() => [] as ChatTarget[])
+    if (r.title === 'piano:chats' || r.title === 'piano:send_chat') {
+      const res = pianoHandler
+        ? await pianoHandler({ file: p.key ?? '', cwd: p.cwd }, r.title, String(r.placeholder ?? '')).catch((e) => ({ reply: { error: e instanceof Error ? e.message : 'failed' } }))
+        : { reply: { error: 'unavailable' } }
+      if (p.closing || !p.client.alive || p.live.status !== 'running') return // the run ended meanwhile
+      if ('confirm' in res) { addDialog(p, r, { requestId: r.id, method: 'confirm', ...res.confirm }); pushLive(p); return }
+      return reply(res.reply)
+    }
+    const targets = await o.ext!.targets().catch(() => [] as ChatTarget[])
     if (p.closing || !p.client.alive || p.live.status !== 'running') return // the run ended while the list loaded
     if (r.title === 'piano:targets') return reply(targets)
     let a: any
@@ -273,7 +286,7 @@ export const makePi = (o: MakePiOptions) => {
           } else delete live.widgets[r.widgetKey]
           break
         }
-        if (o.newChat && r.method === 'input' && (r.title === 'piano:targets' || r.title === 'piano:new_chat')) { void pianoRequest(p, r); return }
+        if (o.ext && r.method === 'input' && ['piano:targets', 'piano:new_chat', 'piano:chats', 'piano:send_chat'].includes(r.title)) { void pianoRequest(p, r); return }
         if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
@@ -312,7 +325,7 @@ export const makePi = (o: MakePiOptions) => {
     if (!existsSync(cwd)) throw new PiError({ message: 'folder missing' })
     const trust = await o.trust.check(cwd)
     if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
-    const nc = !direct ? o.newChat : undefined
+    const nc = !direct ? o.ext : undefined
     const args = ['--mode', 'rpc', ...(nc ? ['-e', nc.extension] : []), ...(file ? ['--session', file] : []), ...extra]
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
@@ -440,7 +453,7 @@ export const makePi = (o: MakePiOptions) => {
   sweeper.unref()
   void ready.then(sweep) // re-attached host children carry their cwd from host meta
 
-  const prompt = async (p: Proc, message: string): Promise<Disposition> => {
+  const prompt = async (p: Proc, message: string, behavior: 'steer' | 'followUp' = 'steer'): Promise<Disposition> => {
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
     p.agentStarts = 0
@@ -448,7 +461,7 @@ export const makePi = (o: MakePiOptions) => {
     if (!running) { delete p.live.error; p.live.status = 'running'; pushLive(p) }
     try {
       const d = await p.client.request<{ disposition: Disposition }>({
-        type: 'prompt', message, ...(running ? { streamingBehavior: 'steer' } : {}),
+        type: 'prompt', message, ...(running ? { streamingBehavior: behavior } : {}),
       })
       const disposition = d?.disposition ?? (running ? 'queued' : 'started')
       if (!running && disposition !== 'started' && !p.agentStarts) { p.live.status = 'idle'; pushLive(p) } // handled without a run (an agent_start meant a run began)
@@ -495,11 +508,13 @@ export const makePi = (o: MakePiOptions) => {
         throw e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'could not fork session' })
       } finally { await closeProc(p) }
     },
-    /** Idle → `prompt`; running → `prompt` with `streamingBehavior: "steer"`. */
-    async send(file: string, cwd: string, message: string) {
+    /** Idle → `prompt`; running → `prompt` with `streamingBehavior` (default "steer"). */
+    async send(file: string, cwd: string, message: string, behavior: 'steer' | 'followUp' = 'steer') {
       crashed.delete(file)
-      return { disposition: await prompt(await ensure(file, cwd), message) }
+      return { disposition: await prompt(await ensure(file, cwd), message, behavior) }
     },
+    /** Chats registers the handler for `piano:chats` / `piano:send_chat` (Pi sits below Chats). */
+    setPianoHandler(fn: PianoHandler | undefined) { pianoHandler = fn },
     /** Like pi's Esc: `clear_queue` then `abort`; returns the cleared queued texts. `killed`: pi did not answer (or its cwd is gone) and was ended. */
     async abort(file: string): Promise<{ cleared: string[]; killed?: true }> {
       const p = procs.get(file)
@@ -675,12 +690,12 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
       const trust = yield* Trust
       const projects = yield* Projects
       const agents = yield* Agents
-      const extension = join(process.cwd(), 'pi-ext', 'new-chat.ts')
+      const extension = join(process.cwd(), 'pi-ext', 'piano.ts')
       const script = join(process.cwd(), 'pi-host', 'host.mjs')
       const pi = makePi({
         piBin,
         ...(existsSync(script) ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } } : {}),
-        ...(existsSync(extension) ? { newChat: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
+        ...(existsSync(extension) ? { ext: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
         agentDir: defaultAgentDir(),
         trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
       })

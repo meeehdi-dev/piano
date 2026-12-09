@@ -17,7 +17,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
 
 <template>
   <section ref="root" class="space-y-3 rounded-lg bg-(--ui-bg-base) p-3 [--ui-bg-field:var(--ui-bg-panel)]" role="group" :aria-label="dialog.title" @keydown.esc.prevent.stop="emit('answer', { cancelled: true })">
-    <div v-if="!dialog.newChat">
+    <div v-if="!dialog.newChat && !dialog.sendChat">
       <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
       <p v-if="dialog.message" class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>
     </div>
@@ -26,6 +26,17 @@ watch(() => props.first, focusFirst, { flush: 'post' })
         <h2 class="text-sm font-medium text-highlighted">Start a chat in {{ dialog.newChat.label }}</h2>
         <p class="mt-0.5 break-all text-xs text-dimmed">{{ dialog.newChat.cwd }}</p>
         <p class="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-sm text-muted" tabindex="0" aria-label="Prompt">{{ dialog.newChat.prompt }}</p>
+      </div>
+      <div class="flex gap-2">
+        <UButton label="Accept" :loading="busy" :disabled="busy" @click="emit('answer', { confirmed: true })" />
+        <UButton label="Decline" color="neutral" variant="soft" :disabled="busy" @click="emit('answer', { confirmed: false })" />
+      </div>
+    </template>
+    <template v-else-if="dialog.sendChat">
+      <div>
+        <h2 class="text-sm font-medium text-highlighted">Send to "{{ dialog.sendChat.title }}" in {{ dialog.sendChat.place }}</h2>
+        <p class="mt-0.5 text-xs text-dimmed">10 agent messages without you</p>
+        <p class="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-sm text-muted" tabindex="0" aria-label="Message">{{ dialog.sendChat.text }}</p>
       </div>
       <div class="flex gap-2">
         <UButton label="Accept" :loading="busy" :disabled="busy" @click="emit('answer', { confirmed: true })" />
@@ -44,6 +55,6 @@ watch(() => props.first, focusFirst, { flush: 'post' })
       <UInput v-else v-model="text" :placeholder="dialog.placeholder" :aria-label="dialog.title" class="w-full" />
       <UButton type="submit" icon="i-lucide-arrow-up" aria-label="Submit" :loading="busy" />
     </form>
-    <UButton v-if="!dialog.newChat" label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
+    <UButton v-if="!dialog.newChat && !dialog.sendChat" label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
   </section>
 </template>
