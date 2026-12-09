@@ -114,6 +114,43 @@ describe('new_chat wiring', () => {
   })
 })
 
+describe('questionnaire wiring', () => {
+  const qs = { questions: [{ id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' }, { id: 'b', prompt: 'B?' }] }
+  const got = (r: ReturnType<typeof rig>) => r.log().find((l) => l.kind === 'got' && l.id === 'qn1')?.response
+
+  it('pooled spawn gets PIANO_UI', async () => {
+    const r = rig()
+    await r.pi.start({ cwd: r.cwd, text: 'hi' })
+    expect(r.log().find((l) => l.kind === 'start').env).toContain('PIANO_UI')
+    await r.pi.closeAll()
+  })
+
+  it('valid → one card with parsed questions; the answer goes back', async () => {
+    const r = rig()
+    const file = '/tmp/qn/s.jsonl'
+    await r.pi.send(file, r.cwd, `questionnaire:${JSON.stringify(qs)}`)
+    await until(() => r.pi.live(file).dialogs.length === 1)
+    const d = r.pi.live(file).dialogs[0]!
+    expect(d).toMatchObject({ requestId: 'qn1', method: 'input', title: 'Questionnaire' })
+    expect(d.questionnaire).toEqual([{ id: 'a', prompt: 'A?', options: ['x', 'y'], allowOther: true, recommended: 'y' }, { id: 'b', prompt: 'B?', allowOther: false }])
+    const value = JSON.stringify({ answers: [{ id: 'a', answer: 'x', custom: false }, { id: 'b', answer: '', custom: false }] })
+    await r.pi.answerDialog(file, { requestId: 'qn1', value })
+    await until(() => got(r))
+    expect(got(r).value).toBe(value)
+    await r.pi.closeAll()
+  })
+
+  it.each([['not json'], [JSON.stringify({ questions: [] })], [JSON.stringify({ questions: [{ id: 'a', prompt: 'x' }, { id: 'a', prompt: 'y' }] })]])('invalid %s → error reply, no card', async (json) => {
+    const r = rig()
+    const file = '/tmp/qn/s2.jsonl'
+    await r.pi.send(file, r.cwd, `questionnaire:${json}`)
+    await until(() => got(r))
+    expect(JSON.parse(got(r).value)).toEqual({ error: 'invalid questionnaire' })
+    expect(r.pi.live(file).dialogs).toEqual([])
+    await r.pi.closeAll()
+  })
+})
+
 describe('send_chat wiring', () => {
   const ext = { ext: { extension: '/x/piano.ts', targets: async () => [] } }
   const got = (r: ReturnType<typeof rig>, id: string) => r.log().find((l) => l.kind === 'got' && l.id === id)?.response

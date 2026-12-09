@@ -9,7 +9,7 @@ const root = useTemplateRef<HTMLElement>('root')
 
 // Only the oldest card focuses; first control is the input/textarea, else the first button.
 function focusFirst() {
-  if (props.first) root.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
+  if (props.first && !props.dialog.questionnaire) root.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
 }
 onMounted(focusFirst)
 watch(() => props.first, focusFirst, { flush: 'post' })
@@ -17,11 +17,12 @@ watch(() => props.first, focusFirst, { flush: 'post' })
 
 <template>
   <section ref="root" class="space-y-3 rounded-lg bg-(--ui-bg-base) p-3 [--ui-bg-field:var(--ui-bg-panel)]" role="group" :aria-label="dialog.title" @keydown.esc.prevent.stop="emit('answer', { cancelled: true })">
-    <div v-if="!dialog.newChat && !dialog.sendChat">
+    <div v-if="!dialog.newChat && !dialog.sendChat && !dialog.questionnaire">
       <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
       <p v-if="dialog.message" class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>
     </div>
-    <template v-if="dialog.newChat">
+    <ChatQuestionnaireCard v-if="dialog.questionnaire" :questions="dialog.questionnaire" :busy="busy" :first="first" @answer="emit('answer', $event)" />
+    <template v-else-if="dialog.newChat">
       <div>
         <h2 class="text-sm font-medium text-highlighted">Start a chat in {{ dialog.newChat.label }}</h2>
         <p class="mt-0.5 break-all text-xs text-dimmed">{{ dialog.newChat.cwd }}</p>
@@ -44,7 +45,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
       </div>
     </template>
     <div v-else-if="dialog.method === 'select'" class="flex flex-wrap gap-2">
-      <UButton v-for="o in dialog.options ?? []" :key="o" :label="o" v-bind="o === dialog.recommended ? {} : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="emit('answer', { value: o })" />
+      <UButton v-for="o in dialog.options ?? []" :key="o" :label="o" color="neutral" variant="soft" :disabled="busy" @click="emit('answer', { value: o })" />
     </div>
     <div v-else-if="dialog.method === 'confirm'" class="flex gap-2">
       <UButton label="Yes" :disabled="busy" @click="emit('answer', { confirmed: true })" />
@@ -55,6 +56,6 @@ watch(() => props.first, focusFirst, { flush: 'post' })
       <UInput v-else v-model="text" :placeholder="dialog.placeholder" :aria-label="dialog.title" class="w-full" />
       <UButton type="submit" icon="i-lucide-arrow-up" aria-label="Submit" :loading="busy" />
     </form>
-    <UButton v-if="!dialog.newChat && !dialog.sendChat" label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
+    <UButton v-if="!dialog.newChat && !dialog.sendChat && !dialog.questionnaire" label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
   </section>
 </template>

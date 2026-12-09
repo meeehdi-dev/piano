@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { recommendedFor } from '../../shared/utils/recommended'
+import { parseQuestionnaire } from '../../shared/utils/questionnaire'
 import type { ChatDialog, ChatLive, ChatTarget, ChatModel, ModelOption } from '../../shared/types/chat'
 import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, type HostClient, type HostOptions } from '../utils/piHost'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
@@ -289,13 +289,15 @@ export const makePi = (o: MakePiOptions) => {
         }
         if (o.ext && r.method === 'input' && ['piano:targets', 'piano:new_chat', 'piano:chats', 'piano:send_chat'].includes(r.title)) { void pianoRequest(p, r); return }
         if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
+        if (r.method === 'input' && r.title === 'piano:questionnaire') {
+          const questionnaire = parseQuestionnaire(r.placeholder)
+          if (!questionnaire) { void p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify({ error: 'invalid questionnaire' }) }).catch(() => {}); return }
+          addDialog(p, r, { requestId: r.id, method: 'input', title: 'Questionnaire', questionnaire })
+          break
+        }
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
         if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
-        if (r.method === 'select' && d.options) {
-          const rec = recommendedFor(live.tools.find((t) => t.name === 'questionnaire' && t.result === undefined)?.args, d.title, d.options)
-          if (rec) d.recommended = rec
-        }
         if (r.placeholder !== undefined) d.placeholder = r.placeholder
         if (r.prefill !== undefined) d.prefill = r.prefill
         addDialog(p, r, d)
@@ -335,7 +337,7 @@ export const makePi = (o: MakePiOptions) => {
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
     const targets = nc ? await nc.targets().catch(() => [] as ChatTarget[]) : undefined
-    return startChild(args, cwd, file, direct, targets ? { PIANO_TARGETS: capTargets(targets) } : undefined)
+    return startChild(args, cwd, file, direct, { ...(direct ? {} : { PIANO_UI: '1' }), ...(targets ? { PIANO_TARGETS: capTargets(targets) } : {}) })
   }
 
   const newProc = (child: ConstructorParameters<typeof RpcClient>[0], cwd: string, key?: string): Proc => {

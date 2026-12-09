@@ -1,0 +1,85 @@
+<script setup lang="ts">
+import type { ChatDialog } from '#shared/types/chat'
+import { buildAnswers, type Pick } from '#shared/utils/questionnaire'
+
+const props = defineProps<{ questions: NonNullable<ChatDialog['questionnaire']>; busy?: boolean; first?: boolean }>()
+const emit = defineEmits<{ answer: [body: { value?: string; cancelled?: true }] }>()
+
+const OTHER = Symbol('other')
+const n = computed(() => props.questions.length)
+const multi = computed(() => n.value > 1)
+const steps = computed(() => (multi.value ? n.value + 1 : 1)) // last one = Review
+const step = ref(0)
+const sel = ref<(string | typeof OTHER | undefined)[]>(props.questions.map(() => undefined))
+const texts = ref<string[]>(props.questions.map(() => '')) // Other text / free text; kept when switching options
+const body = useTemplateRef<HTMLElement>('body')
+
+const isChoice = (i: number) => !!props.questions[i]!.options
+const pickOf = (i: number): Pick => {
+  const s = sel.value[i]
+  if (isChoice(i)) {
+    if (s === OTHER) return texts.value[i]!.trim() ? { answer: texts.value[i]!.trim(), custom: true } : undefined
+    return typeof s === 'string' ? { answer: s, custom: false } : undefined
+  }
+  return texts.value[i]!.trim() ? { answer: texts.value[i]!.trim(), custom: true } : undefined
+}
+const picks = computed(() => props.questions.map((_, i) => pickOf(i)))
+
+const go = (i: number) => { step.value = Math.max(0, Math.min(steps.value - 1, i)) }
+const next = () => (step.value >= steps.value - 1 ? submit() : go(step.value + 1))
+const submit = () => { if (!props.busy) emit('answer', { value: buildAnswers(props.questions, picks.value) }) }
+function choose(i: number, o: string) {
+  sel.value[i] = o
+  if (multi.value) go(i + 1)
+}
+
+function focusFirst() {
+  if (props.first) body.value?.querySelector<HTMLElement>('input, button')?.focus()
+}
+onMounted(focusFirst)
+watch(() => props.first, focusFirst, { flush: 'post' })
+watch(step, () => nextTick(focusFirst))
+</script>
+
+<template>
+  <div class="space-y-3" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit">
+    <div v-if="multi" class="flex items-center gap-1" role="group" aria-label="Questions">
+      <UButton icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="sm" aria-label="Previous question" :disabled="step === 0" @click="go(step - 1)" />
+      <UButton v-for="i in steps" :key="i" :label="i === steps ? 'Review' : String(i)" size="xs" color="neutral" :variant="step === i - 1 ? 'solid' : 'soft'" :aria-current="step === i - 1 ? 'step' : undefined" @click="go(i - 1)" />
+      <UButton icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="sm" aria-label="Next question" :disabled="step === steps - 1" @click="go(step + 1)" />
+    </div>
+
+    <div ref="body">
+      <div v-if="step < n" :key="step" class="space-y-2">
+        <h2 class="whitespace-pre-wrap break-words text-sm font-medium text-highlighted">{{ questions[step]!.prompt }}</h2>
+        <template v-if="isChoice(step)">
+          <div class="flex flex-wrap gap-2">
+            <template v-for="o in questions[step]!.options" :key="o">
+              <UButton :label="o" class="whitespace-normal text-left" :aria-pressed="sel[step] === o" v-bind="sel[step] === o ? { color: 'primary', variant: 'solid' } : o === questions[step]!.recommended ? { color: 'primary', variant: 'soft' } : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="choose(step, o)">
+                <template v-if="o === questions[step]!.recommended" #trailing><span class="text-xs opacity-75">Recommended</span></template>
+              </UButton>
+            </template>
+            <UButton v-if="questions[step]!.allowOther" label="Other…" class="whitespace-normal text-left" :aria-pressed="sel[step] === OTHER" v-bind="sel[step] === OTHER ? { color: 'primary', variant: 'solid' } : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="sel[step] = OTHER" />
+          </div>
+          <UInput v-if="sel[step] === OTHER" v-model="texts[step]" :placeholder="questions[step]!.placeholder" aria-label="Other answer" maxlength="4000" class="w-full" autofocus @keydown.enter.exact.prevent="next" />
+        </template>
+        <UInput v-else v-model="texts[step]" :placeholder="questions[step]!.placeholder" :aria-label="questions[step]!.prompt" maxlength="4000" class="w-full" @keydown.enter.exact.prevent="next" />
+      </div>
+
+      <div v-else class="space-y-1" role="list" aria-label="Review answers">
+        <div v-for="(q, i) in questions" :key="q.id" role="listitem">
+          <button type="button" class="block w-full rounded-md bg-(--ui-bg-panel) p-2 text-left text-sm hover:bg-elevated" @click="go(i)">
+            <span class="text-muted">{{ q.prompt }}</span>
+            <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
+            <span :class="picks[i] ? 'text-highlighted' : 'text-dimmed'">{{ picks[i]?.answer ?? '(no answer)' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="!multi || step === steps - 1" class="flex gap-2">
+      <UButton label="Submit" :loading="busy" :disabled="busy" @click="submit" />
+    </div>
+    <UButton label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
+  </div>
+</template>
