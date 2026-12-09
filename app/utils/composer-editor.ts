@@ -261,6 +261,39 @@ export interface ComposerKeyOptions {
   onDequeue?: () => boolean
 }
 
+/** Shift+Enter: nothing in a table, a newline in code, else a hard break. */
+const shiftEnter = (editor: Editor): boolean => {
+  if (editor.isActive('table')) return true
+  if (editor.isActive('codeBlock')) return editor.commands.newlineInCode()
+  if (!editor.commands.setHardBreak()) return false
+  redrawGeckoCaret(editor)
+  return true
+}
+
+// shortcut: prosemirror-view >=1.43 dropped the gecko range workaround for a caret after a BR (#1073); drop this once upstream fixes it.
+const redrawGeckoCaret = (editor: Editor) => {
+  if (typeof navigator === 'undefined' || !/gecko\/\d/i.test(navigator.userAgent) || /edge?\//i.test(navigator.userAgent)) return
+  const sel = window.getSelection()
+  if (!sel) return
+  const { focusNode: node, focusOffset: offset } = sel
+  if (!node || !sel.anchorNode || sel.anchorNode !== node || sel.anchorOffset !== offset || !editor.view.dom.contains(node)) return
+  const range = document.createRange()
+  range.setEnd(node, offset)
+  range.setStart(node, offset)
+  sel.removeAllRanges()
+  sel.addRange(range)
+}
+
+/**
+ * For `editor-props.handleDOMEvents.keydown`: iOS ProseMirror re-dispatches Enter without shiftKey (which submits),
+ * so Shift+Enter is handled here, before its own keydown handler.
+ */
+export const shiftEnterKeydown = (editor: Editor) => (_view: unknown, e: KeyboardEvent): boolean => {
+  if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false
+  e.preventDefault()
+  return shiftEnter(editor)
+}
+
 /**
  * Enter sends (code blocks and list items keep it; a typed fence line or table opens a block), Shift+Enter is a
  * hard break, Ctrl+C clears like pi, and ArrowUp/Down at the document's ends walk the prompt history.
@@ -299,11 +332,7 @@ export const composerKeys = (o: ComposerKeyOptions) =>
           if (breakAt >= 0) c.splitBlock()
           return c.setCodeBlock(lang ? { language: lang } : undefined).run()
         },
-        'Shift-Enter': ({ editor }) => {
-          if (inTable(editor)) return true
-          if (editor.isActive('codeBlock')) return editor.commands.newlineInCode()
-          return editor.commands.setHardBreak()
-        },
+        'Shift-Enter': ({ editor }) => shiftEnter(editor),
         'Mod-Enter': ({ editor }) => inTable(editor),
         'Ctrl-c': ({ editor }) => editor.commands.clearContent(true),
         ArrowUp: ({ editor }) => edge(editor, 'up'),

@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import { canonTable, composerExtensions, composerProps, fenceLanguage, pasteText, tableFromLines, toDoc, toMarkdown } from '../app/utils/composer-editor'
+import { canonTable, composerExtensions, composerProps, fenceLanguage, pasteText, shiftEnterKeydown, tableFromLines, toDoc, toMarkdown } from '../app/utils/composer-editor'
 
 // @tiptap/markdown and starter-kit aren't direct deps: resolve them through @nuxt/ui, like the editor does
 const req = createRequire(realpathSync(`${process.cwd()}/node_modules/@nuxt/ui/package.json`))
@@ -219,6 +219,18 @@ describe('keys', () => {
     p.commands.selectTextblockEnd()
     key(p, 'Shift-Enter')
     expect(JSON.stringify(p.getJSON())).toContain('hardBreak')
+  })
+})
+
+describe('Shift+Enter DOM keydown (iOS)', () => {
+  it('Shift+Enter adds a hard break; plain Enter is left alone', () => {
+    const e = make('x')
+    e.commands.selectTextblockEnd()
+    const run = (shiftKey: boolean) => shiftEnterKeydown(e)(null, { key: 'Enter', shiftKey, preventDefault() {} } as KeyboardEvent)
+    expect(run(false)).toBe(false)
+    expect(JSON.stringify(e.getJSON())).not.toContain('hardBreak')
+    expect(run(true)).toBe(true)
+    expect(JSON.stringify(e.getJSON())).toContain('hardBreak')
   })
 })
 

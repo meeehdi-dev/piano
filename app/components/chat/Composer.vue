@@ -130,6 +130,12 @@ const editorProps = {
     e.preventDefault()
     return true
   },
+  handleDOMEvents: {
+    keydown(view: unknown, e: KeyboardEvent) {
+      const e2 = editor()
+      return !!e2 && shiftEnterKeydown(e2)(view, e)
+    },
+  },
   // Dropped files are uploaded by the wrapper's drop handler; keep ProseMirror from inserting them.
   handleDrop: (_view: unknown, e: DragEvent) => !!e.dataTransfer?.files.length,
 }
