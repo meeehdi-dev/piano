@@ -152,8 +152,14 @@ const answering = reactive(new Set<string>())
 const answer = async (requestId: string, body: { value?: string; confirmed?: boolean; cancelled?: true }) => {
   if (answering.has(requestId)) return
   answering.add(requestId)
-  try { await $fetch(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }) }
-  catch (e) { toast.add({ title: apiError(e, 'Could not send the answer.').message, color: 'error' }) }
+  try {
+    const r = await guard(() => $fetch<{ ok: true; id?: string }>(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }))
+    if (r?.id) {
+      const started = r.id
+      toast.add({ title: 'Chat started', actions: [{ label: 'Open', onClick: () => { void navigateTo(`/chat/${started}`) } }] })
+    }
+  }
+  catch (e) { if (!(e as { cancelled?: boolean })?.cancelled) toast.add({ title: apiError(e, 'Could not send the answer.').message, color: 'error' }) }
   finally { answering.delete(requestId) }
 }
 const widgetsAt = (placement: 'aboveEditor' | 'belowEditor') => Object.entries(live.value.widgets ?? {}).filter(([, w]) => w.placement === placement).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)

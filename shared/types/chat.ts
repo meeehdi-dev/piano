@@ -44,7 +44,12 @@ export interface ChatDialog {
   options?: string[]
   placeholder?: string
   prefill?: string
+  /** `new_chat` tool: confirm card for starting a chat (target = target id). */
+  newChat?: { target: string; label: string; cwd: string; prompt: string }
 }
+
+/** A place the `new_chat` tool can start a chat in. */
+export interface ChatTarget { id: string; label: string; kind: 'general' | 'agent' | 'project' | 'repo'; cwd: string }
 
 export interface ChatLive {
   /** Streamed partial answer so far (empty when idle). */

@@ -8,6 +8,7 @@ import type { ChatUpdate } from '../shared/types/chat'
 import { computeStatus, makeChats } from '../server/services/Chats'
 import { makeAgents } from '../server/services/Agents'
 import { makeDb, migrate } from '../server/services/Db'
+import { listTargets } from '../server/utils/targets'
 import { makePi, type PiApi } from '../server/services/Pi'
 import { fakeGit } from './fake-git'
 import { makeProjects } from '../server/services/Projects'
@@ -26,7 +27,7 @@ const header = (id: string, cwd: string) => line({ type: 'session', version: 3, 
 const user = (id: string, parent: string | null, text: string) => line({ type: 'message', id, parentId: parent, timestamp: '2026-01-01T10:00:01.000Z', message: { role: 'user', content: text } })
 const asst = (id: string, parent: string, text: string, at = '2026-01-01T10:00:02.000Z') => line({ type: 'message', id, parentId: parent, timestamp: at, message: { role: 'assistant', content: [{ type: 'text', text }], provider: 'p', model: 'm', stopReason: 'stop' } })
 
-const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean } } = {}) => {
+const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }; newChat?: boolean } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-chats-')))
   const root = join(dir, 'sessions'); const chatsCwd = join(dir, 'chats'); const other = join(dir, 'other')
   for (const d of [root, chatsCwd, other]) mkdirSync(d, { recursive: true })
@@ -38,6 +39,7 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
     piBin: FAKE_PI, agentDir: dir, idleMs: 60_000,
     env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir, FAKE_PI_SESSIONS: root },
     trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
+    ...(opts.newChat ? { newChat: { extension: '/x/new-chat.ts', targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
   })
   if (opts.spyPi) pi = opts.spyPi(pi)
   const fake = fakeGit()
@@ -871,5 +873,95 @@ describe('Chats: agents', () => {
     expect(starts(s)).toBe(2)
     expect(readFileSync(md, 'utf8')).toBe('new rules\n')
     await s.close()
+  })
+})
+
+describe('Chats: new_chat tool', () => {
+  const rigN = async (prompt = 'hello there', target = 'general') => {
+    const r = rig({ newChat: true })
+    r.chatFile(ID, BASIC)
+    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target, prompt })}`)))
+    const file = readdirFile(r)
+    await until(() => r.pi.live(file).dialogs.length === 1)
+    const replies = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')
+    return { ...r, file, replies }
+  }
+
+  it('accept creates the chat, pi gets {id}, route result has the id', async () => {
+    const r = await rigN()
+    expect(r.pi.live(r.file).dialogs[0]).toMatchObject({ requestId: 'nc1', method: 'confirm', newChat: { target: 'general', label: 'General', cwd: r.chatsCwd, prompt: 'hello there' } })
+    const res = await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))
+    expect(res.id).toEqual(expect.any(String))
+    expect((await Effect.runPromise(r.chats.list())).some((c) => c.id === res.id)).toBe(true)
+    await until(() => r.replies().some((l) => l.id === 'nc1'))
+    const got = r.replies().find((l) => l.id === 'nc1')
+    expect(JSON.parse(got.value)).toEqual({ id: res.id })
+    expect(r.pi.live(r.file).dialogs).toEqual([])
+    await r.close()
+  })
+
+  it('decline answers cancelled', async () => {
+    const r = await rigN()
+    await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: false }))
+    await until(() => r.replies().some((l) => l.id === 'nc1'))
+    expect(r.replies().find((l) => l.id === 'nc1')).toMatchObject({ cancelled: true })
+    expect(await Effect.runPromise(r.chats.list())).toHaveLength(1)
+    await r.close()
+  })
+
+  it('a target that vanishes before accept → {error, targets}', async () => {
+    const r = rig({ newChat: true })
+    r.chatFile(ID, BASIC)
+    const p = await Effect.runPromise(r.projects.create('Alpha'))
+    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: `project:${p.id}`, prompt: 'go' })}`)))
+    const file = readdirFile(r)
+    await until(() => r.pi.live(file).dialogs.length === 1)
+    await Effect.runPromise(r.projects.remove(p.id))
+    const e = await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))
+    expect(e._tag).toBe('BadRequest')
+    await until(() => r.piLogs().some((l) => l.type === 'extension_ui_response' && l.id === 'nc1'))
+    const got = r.piLogs().find((l) => l.type === 'extension_ui_response' && l.id === 'nc1')
+    expect(JSON.parse(got.value)).toMatchObject({ error: expect.stringContaining('no longer exists'), targets: [{ id: 'general' }] })
+    await r.close()
+  })
+
+  it('trust_required passes through and keeps the card', async () => {
+    const r = await rigN()
+    r.trustState.required = true
+    expect((await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true })))._tag).toBe('TrustRequired')
+    expect(r.pi.live(r.file).dialogs).toHaveLength(1)
+    r.trustState.required = false
+    expect((await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))).id).toEqual(expect.any(String))
+    await r.close()
+  })
+
+  it('a second accept while the first runs is a Conflict', async () => {
+    const r = await rigN()
+    const [a, b] = await Promise.all([
+      Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true })).catch((e) => e),
+      Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true })).catch((e) => e),
+    ])
+    const tags = [a, b].map((x: any) => x?._tag ?? 'ok').sort()
+    expect(tags).toEqual(['Conflict', 'ok'])
+    await r.close()
+  })
+
+  it('the caller clearing the card while the chat is created still returns {ok, id}', async () => {
+    let file = ''
+    const r = rig({ newChat: true, spyPi: (pi) => ({ ...pi, start: async (a: any) => { await pi.answerDialog(file, { requestId: 'nc1', cancelled: true }); return pi.start(a) } }) as PiApi })
+    r.chatFile(ID, BASIC)
+    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'hello there' })}`)))
+    file = readdirFile(r)
+    await until(() => r.pi.live(file).dialogs.length === 1)
+    const res = await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))
+    expect(res.id).toEqual(expect.any(String))
+    await r.close()
+  })
+
+  it('declining a card that is already gone is a Conflict', async () => {
+    const r = await rigN()
+    await r.pi.answerDialog(r.file, { requestId: 'nc1', cancelled: true })
+    expect((await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: false })))._tag).toBe('Conflict')
+    await r.close()
   })
 })

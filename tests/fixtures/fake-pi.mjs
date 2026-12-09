@@ -63,7 +63,13 @@ const run = async (message) => {
       out({ type: 'extension_ui_request', id: 'u4', method: 'setWidget', widgetKey: 'w' })
     }
   }
-  if (message.includes('dialog2')) {
+  if (message.includes('newchat')) {
+    // 'newchat:<json>' sends piano:new_chat with that JSON (default: General); always asks for targets first
+    const raw = message.includes('newchat:') ? message.slice(message.indexOf('newchat:') + 8) : JSON.stringify({ target: 'general', prompt: 'hello there' })
+    out({ type: 'extension_ui_request', id: 'nt1', method: 'input', title: 'piano:targets', placeholder: '' })
+    out({ type: 'extension_ui_request', id: 'nc1', method: 'input', title: 'piano:new_chat', placeholder: raw })
+    await Promise.all(['nt1', 'nc1'].map((id) => new Promise((r) => dialogs.set(id, r))))
+  } else if (message.includes('dialog2')) {
     out({ type: 'extension_ui_request', id: 'ui1', method: 'select', title: 'One?', options: ['A', 'B'] })
     out({ type: 'extension_ui_request', id: 'ui2', method: 'confirm', title: 'Two?' })
     await Promise.all(['ui1', 'ui2'].map((id) => new Promise((r) => dialogs.set(id, r))))

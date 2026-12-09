@@ -64,6 +64,56 @@ describe('RpcClient', () => {
   })
 })
 
+describe('new_chat wiring', () => {
+  const T = [{ id: 'general', label: 'General', kind: 'general', cwd: '/c' }]
+  const nc = { newChat: { extension: '/x/new-chat.ts', targets: async () => T } }
+  const send = (r: ReturnType<typeof rig>, file: string, json?: string) => r.pi.send(file, r.cwd, json ? `newchat:${json}` : 'newchat')
+  const replies = (r: ReturnType<typeof rig>) => r.log().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')
+
+  it('pooled spawn gets -e and PIANO_TARGETS; fork and models do not', async () => {
+    const r = rig(nc)
+    await r.pi.start({ cwd: r.cwd, text: 'hi' })
+    await r.pi.models()
+    writeFileSync(join(r.dir, 'src.jsonl'), JSON.stringify({ type: 'session', version: 3, id: 'x', timestamp: '2026-01-01T00:00:00.000Z', cwd: r.cwd }) + '\n')
+    await r.pi.fork({ cwd: r.cwd, source: join(r.dir, 'src.jsonl') })
+    const [pooled, models, fork] = r.log().filter((l) => l.kind === 'start')
+    expect(pooled.argv).toEqual(['--mode', 'rpc', '-e', '/x/new-chat.ts'])
+    expect(pooled.env).toContain('PIANO_TARGETS')
+    for (const s of [models, fork]) { expect(s.argv).not.toContain('-e'); expect(s.env).not.toContain('PIANO_TARGETS') }
+    await r.pi.closeAll()
+  })
+
+  it('without the option nothing changes', async () => {
+    const r = rig()
+    await r.pi.start({ cwd: r.cwd, text: 'hi' })
+    expect(r.log().find((l) => l.kind === 'start').argv).toEqual(['--mode', 'rpc'])
+    await r.pi.closeAll()
+  })
+
+  it('piano:targets is answered with the list, no dialog; a known target becomes a card', async () => {
+    const r = rig(nc)
+    const file = '/tmp/nc/s.jsonl'
+    await send(r, file)
+    await until(() => r.pi.live(file).dialogs.length === 1)
+    expect(replies(r).find((l) => l.id === 'nt1')).toMatchObject({ value: JSON.stringify(T) })
+    expect(r.pi.live(file).dialogs.map((d) => d.requestId)).toEqual(['nc1']) // targets never shown
+    expect(r.pi.live(file).dialogs[0]!.newChat).toMatchObject({ target: 'general', label: 'General', cwd: '/c' })
+    await r.pi.answerDialog(file, { requestId: 'nc1', cancelled: true })
+    await r.pi.closeAll()
+  })
+
+  it.each([['not json'], [JSON.stringify({ target: 'nope', prompt: 'x' })], [JSON.stringify({ target: 'general', prompt: '  ' })]])('bad request %s → error reply, no card', async (json) => {
+    const r = rig(nc)
+    const file = '/tmp/nc/s2.jsonl'
+    await send(r, file, json)
+    await until(() => replies(r).length === 2)
+    expect(JSON.parse(replies(r).find((l) => l.id === 'nc1').value)).toMatchObject({ error: expect.any(String), targets: T })
+    expect(r.pi.live(file).dialogs).toEqual([])
+    await until(() => r.pi.live(file).status === 'idle')
+    await r.pi.closeAll()
+  })
+})
+
 describe('Pi pool', () => {
   it('start: argv, env stripped, U+2028 intact, tool + settle, idle close', async () => {
     const { pi, cwd, log } = rig()

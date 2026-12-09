@@ -15,6 +15,8 @@ import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
 import { Projects } from './Projects'
 import { isLucide } from '../utils/icons'
+import { listTargets, resolveTarget } from '../utils/targets'
+import { TrustRequired } from './Trust'
 import { addWorktree, canon, checkBranch, deleteBranch, type Exec, GitExec, isMerged, isWorktreeOf, listWorktrees, removeWorktree } from '../utils/git'
 import { Sessions } from './Sessions'
 
@@ -447,6 +449,38 @@ export const makeChats = (d: MakeChatsDeps) => {
       return { ok: true as const }
     })
 
+  /** `new_chat` accepts in flight (a double click must not create two chats). */
+  const accepting = new Set<string>()
+
+  /** Accept of a `new_chat` card: re-resolve the target, create, tell pi. TrustRequired keeps the card pending. */
+  const acceptNewChat = (loc: Loc, requestId: string, nc: NonNullable<ChatLive['dialogs'][number]['newChat']>) =>
+    Effect.gen(function*() {
+      if (accepting.has(requestId)) return yield* new Conflict({ message: 'Already starting this chat' })
+      accepting.add(requestId)
+      const created = yield* Effect.gen(function*() {
+        const targets = yield* listTargets(projects, agents).pipe(Effect.orElseSucceed(() => []))
+        const t = resolveTarget(targets, nc.target)
+        const made = yield* (t
+          ? create({ text: nc.prompt, cwd: t.cwd })
+          : Effect.fail(new BadRequest({ message: `Target ${nc.label} no longer exists` })))
+        if (!made.id) return yield* new BadRequest({ message: 'The prompt was handled without starting a chat' })
+        return made
+      }).pipe(
+        Effect.tapError((e) => e instanceof TrustRequired ? Effect.void
+          : listTargets(projects, agents).pipe(
+            Effect.orElseSucceed(() => []),
+            Effect.flatMap((targets) => piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ error: e.message, targets }) }))),
+            Effect.ignore)),
+        Effect.ensuring(Effect.sync(() => { accepting.delete(requestId) })),
+      )
+      // The chat exists now: the caller may have aborted meanwhile, which must not fail the request.
+      yield* piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ id: created.id }) })).pipe(Effect.ignore)
+      return { ok: true as const, id: created.id }
+    })
+
+  const noDialog = (e: PiError) =>
+    Effect.fail(e.message === 'No such dialog' ? new Conflict({ message: 'That dialog is no longer pending' }) : e)
+
   const answerUi = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const b = (body ?? {}) as Record<string, unknown>
@@ -455,10 +489,15 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (b.confirmed !== undefined && typeof b.confirmed !== 'boolean') return yield* new BadRequest({ message: 'confirmed must be a boolean' })
       yield* notMoving(id)
       const loc = yield* locate(id)
+      const nc = pi.live(loc.file).dialogs.find((x) => x.requestId === requestId)?.newChat
+      if (nc && b.confirmed === true && b.cancelled !== true) return yield* acceptNewChat(loc, requestId, nc)
+      if (nc) { // decline: pi gets `cancelled`, never a bare `confirmed:false`
+        yield* piEffect(() => pi.answerDialog(loc.file, { requestId, cancelled: true })).pipe(Effect.catchTag('PiError', noDialog))
+        return { ok: true as const }
+      }
       yield* piEffect(() => pi.answerDialog(loc.file, {
         requestId, value: b.value as string | undefined, confirmed: b.confirmed as boolean | undefined, cancelled: b.cancelled === true,
-      })).pipe(Effect.catchTag('PiError', (e) =>
-        Effect.fail(e.message === 'No such dialog' ? new Conflict({ message: 'That dialog is no longer pending' }) : e)))
+      })).pipe(Effect.catchTag('PiError', noDialog))
       return { ok: true as const }
     })
 

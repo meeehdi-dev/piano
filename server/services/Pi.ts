@@ -3,14 +3,17 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { ChatDialog, ChatLive, ChatModel, ModelOption } from '../../shared/types/chat'
+import type { ChatDialog, ChatLive, ChatTarget, ChatModel, ModelOption } from '../../shared/types/chat'
 import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, type HostClient, type HostOptions } from '../utils/piHost'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
 import { normIcon } from '../utils/icons'
 import { subagentView } from '../utils/subagent'
 import { toolDiff } from '../utils/toolDiff'
 import { thinkingLevels } from '../utils/thinking'
+import { listTargets, resolveTarget } from '../utils/targets'
 import { AppConfig } from './Config'
+import { Agents } from './Agents'
+import { Projects } from './Projects'
 import { defaultAgentDir, Trust, TrustRequired } from './Trust'
 
 export class PiError extends Schema.TaggedError<PiError>()('PiError', { message: Schema.String }) {}
@@ -48,6 +51,8 @@ export interface MakePiOptions {
   /** Test-only: dead-cwd sweep interval (default 15 s). */
   sweepMs?: number
   modelsTtlMs?: number
+  /** The `new_chat` tool: `-e <extension>` and `PIANO_TARGETS` for pooled spawns; the marked extension-UI requests are answered here. */
+  newChat?: { extension: string; targets(): Promise<ChatTarget[]> }
   trust: {
     check(cwd: string): Promise<{ required: boolean; cwd: string }>
     approveFlag(cwd: string): '--approve' | '--no-approve' | undefined
@@ -61,6 +66,15 @@ export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]|\x1b
 
 /** piano's own runtime context must not leak into pi (Nitro/Nuxt config). HERDR_*: hygiene, so a piano started inside a herdr pane doesn't report its children into that pane. */
 const DROP_ENV = /^(HERDR_|NITRO_|NUXT_)|^(OSC7577_TOKEN|NODE_ENV|PORT|HOST)$/
+
+/** PIANO_TARGETS value: first 100 targets, halved until under 32 KB. */
+// shortcut: first 100 targets / 32 KB; the tool's `list` call returns the rest
+export const capTargets = (t: ChatTarget[]): string => {
+  let l = t.slice(0, 100)
+  let s = JSON.stringify(l)
+  while (Buffer.byteLength(s) > 32_768 && l.length) { l = l.slice(0, Math.floor(l.length / 2)); s = JSON.stringify(l) }
+  return s
+}
 
 export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {}
@@ -165,6 +179,33 @@ export const makePi = (o: MakePiOptions) => {
   const text = (r: any): string =>
     (r?.content ?? []).filter((c: any) => c?.type === 'text').map((c: any) => c.text).join('')
 
+  const addDialog = (p: Proc, r: RpcRecord, d: ChatDialog) => {
+    dropDialog(p, r.id)
+    p.live.dialogs.push(d)
+    clearTimeout(p.timer)
+    // pi auto-resolves on its own timeout; mirror that so the card does not linger.
+    const timer = typeof r.timeout === 'number'
+      ? setTimeout(() => { dropDialog(p, r.id); touch(p); pushLive(p) }, r.timeout)
+      : undefined
+    p.dialogs.set(r.id, { timer, run: p.live.status === 'running' })
+  }
+
+  /** `piano:targets` is answered at once; `piano:new_chat` with a bad request too, else it becomes a confirm card. Never reaches the generic dialog path. */
+  const pianoRequest = async (p: Proc, r: RpcRecord) => {
+    const reply = (v: unknown) => p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify(v) }).catch(() => {})
+    const targets = await o.newChat!.targets().catch(() => [] as ChatTarget[])
+    if (p.closing || !p.client.alive || p.live.status !== 'running') return // the run ended while the list loaded
+    if (r.title === 'piano:targets') return reply(targets)
+    let a: any
+    try { a = JSON.parse(String(r.placeholder ?? '')) } catch { return reply({ error: 'The request is not valid JSON', targets }) }
+    const prompt = typeof a?.prompt === 'string' ? a.prompt : ''
+    if (!prompt.trim()) return reply({ error: 'The prompt is empty', targets })
+    const t = typeof a?.target === 'string' ? resolveTarget(targets, a.target) : undefined
+    if (!t) return reply({ error: `Unknown target: ${String(a?.target ?? '')}`, targets })
+    addDialog(p, r, { requestId: r.id, method: 'confirm', title: `Start a chat in ${t.label}`, newChat: { target: t.id, label: t.label, cwd: t.cwd, prompt } })
+    pushLive(p)
+  }
+
   const onEvent = (p: Proc, r: RpcRecord) => {
     const live = p.live
     switch (r.type) {
@@ -230,20 +271,14 @@ export const makePi = (o: MakePiOptions) => {
           } else delete live.widgets[r.widgetKey]
           break
         }
+        if (o.newChat && r.method === 'input' && (r.title === 'piano:targets' || r.title === 'piano:new_chat')) { void pianoRequest(p, r); return }
         if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
         if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
         if (r.placeholder !== undefined) d.placeholder = r.placeholder
         if (r.prefill !== undefined) d.prefill = r.prefill
-        dropDialog(p, r.id)
-        live.dialogs.push(d)
-        clearTimeout(p.timer)
-        // pi auto-resolves on its own timeout; mirror that so the card does not linger.
-        const timer = typeof r.timeout === 'number'
-          ? setTimeout(() => { dropDialog(p, r.id); touch(p); pushLive(p) }, r.timeout)
-          : undefined
-        p.dialogs.set(r.id, { timer, run: live.status === 'running' })
+        addDialog(p, r, d)
         break
       }
       default: return
@@ -275,10 +310,12 @@ export const makePi = (o: MakePiOptions) => {
     if (!existsSync(cwd)) throw new PiError({ message: 'folder missing' })
     const trust = await o.trust.check(cwd)
     if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
-    const args = ['--mode', 'rpc', ...(file ? ['--session', file] : []), ...extra]
+    const nc = !direct ? o.newChat : undefined
+    const args = ['--mode', 'rpc', ...(nc ? ['-e', nc.extension] : []), ...(file ? ['--session', file] : []), ...extra]
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
-    return startChild(args, cwd, file, direct)
+    const targets = nc ? await nc.targets().catch(() => [] as ChatTarget[]) : undefined
+    return startChild(args, cwd, file, direct, targets ? { PIANO_TARGETS: capTargets(targets) } : undefined)
   }
 
   const newProc = (child: ConstructorParameters<typeof RpcClient>[0], cwd: string, key?: string): Proc => {
@@ -290,9 +327,10 @@ export const makePi = (o: MakePiOptions) => {
   }
 
   /** `direct`: always a plain child (short-lived helpers: models, fork); else through the host when in use. */
-  const startChild = async (args: string[], cwd: string, key?: string, direct = false): Promise<Proc> => {
+  const startChild = async (args: string[], cwd: string, key?: string, direct = false, extraEnv: NodeJS.ProcessEnv = {}): Promise<Proc> => {
     await ready
-    const hostSpawn = (h: HostClient) => h.spawn({ args, cwd, env: childEnv(o.env ?? process.env), meta: { ...(key ? { key } : {}), cwd } })
+    const env = () => ({ ...childEnv(o.env ?? process.env), ...extraEnv }) // after childEnv: PIANO_* must survive its filter
+    const hostSpawn = (h: HostClient) => h.spawn({ args, cwd, env: env(), meta: { ...(key ? { key } : {}), cwd } })
     let hc: HostChild | undefined
     if (host && !direct) {
       try { hc = await hostSpawn(host) } catch (e: any) {
@@ -303,7 +341,7 @@ export const makePi = (o: MakePiOptions) => {
     }
     const p = hc
       ? newProc(hc, cwd, key)
-      : newProc(spawn(o.piBin, args, { cwd, env: childEnv(o.env ?? process.env), stdio: ['pipe', 'pipe', 'pipe'] }), cwd, key)
+      : newProc(spawn(o.piBin, args, { cwd, env: env(), stdio: ['pipe', 'pipe', 'pipe'] }), cwd, key)
     try {
       const st = await p.client.request<PiState>({ type: 'get_state' })
       if (st?.sessionFile) p.key = st.sessionFile
@@ -619,10 +657,14 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
     Effect.gen(function*() {
       const { piBin, dataDir } = yield* AppConfig
       const trust = yield* Trust
+      const projects = yield* Projects
+      const agents = yield* Agents
+      const extension = join(process.cwd(), 'pi-ext', 'new-chat.ts')
       const script = join(process.cwd(), 'pi-host', 'host.mjs')
       const pi = makePi({
         piBin,
         ...(existsSync(script) ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } } : {}),
+        ...(existsSync(extension) ? { newChat: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
         agentDir: defaultAgentDir(),
         trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
       })
