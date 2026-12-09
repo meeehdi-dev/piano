@@ -79,3 +79,15 @@
 /* file viewer: light tokens, our panel background, one block per line */
 .file-code .shiki { background: transparent !important; }
 .file-code .shiki span { color: var(--shiki-light); }
+/* file viewer line numbers; --ln-w is set from the line count */
+.file-code .shiki { counter-reset: line; }
+.file-code .line::before {
+  counter-increment: line;
+  content: counter(line);
+  display: inline-block;
+  width: var(--ln-w, 3ch);
+  margin-right: 1.5ch;
+  text-align: right;
+  color: var(--ui-text-dimmed);
+  user-select: none;
+}

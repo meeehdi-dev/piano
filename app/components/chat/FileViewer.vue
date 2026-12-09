@@ -82,7 +82,7 @@ watch(raw, async (r) => {
         </div>
         <div ref="body" class="max-h-[70vh] overflow-auto rounded-md bg-(--ui-bg-panel) p-3 text-xs">
           <ChatText v-if="isMd && !raw" :text="file.text" class="text-sm" />
-          <div v-else class="file-code" v-html="html" />
+          <div v-else class="file-code" :style="{ '--ln-w': `${String(file.text.split('\n').length).length}ch` }" v-html="html" />
         </div>
       </template>
     </template>
