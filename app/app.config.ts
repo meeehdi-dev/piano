@@ -1,7 +1,9 @@
 // Floating menus, popovers and tooltips: base color, no ring and a deeper shadow (black in dark mode, where the default shadow is invisible).
 const floating = 'bg-(--ui-bg-base) shadow-xl shadow-black/10 ring-0 dark:shadow-black/50'
 const field = 'bg-(--ui-bg-field,var(--ui-bg-panel)) ring-0'
-const focus = 'outline-none ring-0 focus-visible:ring-0 focus-visible:bg-elevated'
+// No ring or outline on focus (any variant); the lighter background is the focus cue.
+const focus = 'outline-none ring-0 focus-visible:ring-0 focus-visible:outline-none focus-visible:bg-elevated'
+const anyVariant = ['outline', 'soft', 'subtle', 'ghost', 'none']
 
 export default defineAppConfig({
   ui: {
@@ -71,25 +73,27 @@ export default defineAppConfig({
     },
     // Fields have no border and use the panel color, or --ui-bg-field (sidebar color) inside cards.
     // Focus lightens the background instead of drawing a ring.
-    input: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
+    input: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },
     inputMenu: {
       slots: { content: floating },
       variants: { variant: { outline: field } },
-      compoundVariants: [{ variant: 'outline', class: focus }],
+      compoundVariants: [{ variant: anyVariant, class: focus }],
     },
-    inputNumber: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
+    inputNumber: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },
     select: {
       slots: { content: floating },
       variants: { variant: { outline: field } },
-      compoundVariants: [{ variant: 'outline', class: `${focus} data-[state=open]:bg-elevated` }],
+      compoundVariants: [{ variant: anyVariant, class: `${focus} data-[state=open]:bg-elevated` }],
     },
+    // The search field inside the menu has no line under it.
     selectMenu: {
-      slots: { content: floating },
+      slots: { content: floating, input: 'border-b-0' },
       variants: { variant: { outline: field } },
-      compoundVariants: [{ variant: 'outline', class: `${focus} data-[state=open]:bg-elevated` }],
+      compoundVariants: [{ variant: anyVariant, class: `${focus} data-[state=open]:bg-elevated` }],
     },
-    // Checkbox: no ring, field background; the checked indicator (bg-primary) and focus outline stay.
+    // Checkbox and radio: no ring, field background; the checked indicator (bg-primary) stays.
     checkbox: { slots: { base: 'ring-0 bg-(--ui-bg-field,var(--ui-bg-panel))' } },
+    radioGroup: { slots: { base: 'ring-0 bg-(--ui-bg-field,var(--ui-bg-panel))' } },
     // piano: chat, dashboard shell and tabs.
     chatPrompt: {
       slots: { queue: 'border-0 bg-(--ui-bg-base)' },
@@ -118,7 +122,7 @@ export default defineAppConfig({
     dashboardPanel: { slots: { root: 'bg-(--ui-bg-base) lg:not-last:border-e-0', body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg [--ui-bg-field:var(--ui-bg-base)]' } },
     dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) px-2 sm:px-2' } }, // same padding as the sidebars
     dashboardToolbar: { slots: { root: 'border-b-0' } },
-    textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: 'outline', class: focus }] },
+    textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },
     // Composer (UEditor): no borders or rings on code, quotes, rules or links; code and quotes take the panel color
     // (the composer field is the base color). Tables scroll sideways inside their wrapper; task checkboxes sit inline.
     editor: {

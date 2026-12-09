@@ -21,7 +21,6 @@ const load = async (open: boolean) => {
     :content="{ align: 'start' }"
     variant="ghost"
     color="neutral"
-    trailing-icon=""
     class="w-auto"
     :ui="{ content: 'w-56' }"
     @update:open="load"
