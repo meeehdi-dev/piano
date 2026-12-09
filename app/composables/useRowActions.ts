@@ -200,9 +200,9 @@ export const useRowActions = () => {
     { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },
   ]]
 
-  const agentItems = (a: Agent) => a.builtin ? [] : [[
+  const agentItems = (a: Agent) => [[
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
-    { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
+    ...(a.builtin ? [] : [{ label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) }]),
   ]]
 
   return {

@@ -25,12 +25,14 @@ export const makeAgents = (
   chatsCwd: string,
   home = homedir(),
 ) => {
-  const general = (): Agent => ({ id: GENERAL_ID, name: 'General', icon: null, cwd: chatsCwd, builtin: true })
+  const general = (): Effect.Effect<Agent, DbError> =>
+    db.get<{ name: string | null; icon: string | null }>('SELECT name, icon FROM general_agent WHERE id = 1').pipe(
+      Effect.map((r) => ({ id: GENERAL_ID, name: r?.name ?? 'General', icon: r?.icon ?? null, cwd: chatsCwd, builtin: true })))
   const build = (r: AgentRow): Agent => ({ id: r.id, name: r.name, icon: r.icon, cwd: r.cwd, builtin: false, createdAt: r.created_at, updatedAt: r.updated_at })
 
   const get = (id: string): Effect.Effect<Agent, NotFound | DbError> =>
     Effect.gen(function*() {
-      if (id === GENERAL_ID) return general()
+      if (id === GENERAL_ID) return yield* general()
       const r = yield* db.get<AgentRow>('SELECT * FROM agent WHERE id = ?', id)
       if (!r) return yield* new NotFound({ message: 'Agent not found' })
       return build(r)
@@ -64,7 +66,10 @@ export const makeAgents = (
   return {
     /** General first, then stored agents oldest first. */
     list: (): Effect.Effect<Agent[], DbError> =>
-      db.all<AgentRow>('SELECT * FROM agent ORDER BY created_at, id').pipe(Effect.map((rs) => [general(), ...rs.map(build)])),
+      Effect.gen(function*() {
+        const rs = yield* db.all<AgentRow>('SELECT * FROM agent ORDER BY created_at, id')
+        return [yield* general(), ...rs.map(build)]
+      }),
 
     get,
 
@@ -72,7 +77,7 @@ export const makeAgents = (
     byCwd: (cwd: string): Effect.Effect<Agent | undefined, DbError> =>
       Effect.gen(function*() {
         const c = canon(cwd)
-        if (c === canon(chatsCwd)) return general()
+        if (c === canon(chatsCwd)) return yield* general()
         const r = yield* db.get<AgentRow>('SELECT * FROM agent WHERE cwd = ?', c)
         return r ? build(r) : undefined
       }),
@@ -110,14 +115,20 @@ export const makeAgents = (
         return yield* get(id)
       }),
 
-    /** Patch name and/or icon (null resets). General → 400. */
+    /** Patch name and/or icon (null resets). */
     update: (id: string, patch: { name?: unknown; icon?: unknown }): Effect.Effect<Agent, BadRequest | NotFound | DbError> =>
       Effect.gen(function*() {
-        if (id === GENERAL_ID) return yield* new BadRequest({ message: 'The General agent cannot be changed' })
         const hasName = patch.name !== undefined; const hasIcon = patch.icon !== undefined
         if (!hasName && !hasIcon) return yield* new BadRequest({ message: 'Nothing to update' })
         if (hasName && !validName(patch.name)) return yield* new BadRequest({ message: 'Agent name is required (max 100 characters)' })
         if (hasIcon && patch.icon !== null && !isLucide(patch.icon)) return yield* new BadRequest({ message: 'Unknown icon' })
+        if (id === GENERAL_ID) {
+          yield* db.run(
+            `INSERT INTO general_agent (id, name, icon) VALUES (1, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET name = CASE WHEN ? THEN excluded.name ELSE name END, icon = CASE WHEN ? THEN excluded.icon ELSE icon END`,
+            hasName ? (patch.name as string).trim() : null, hasIcon ? (patch.icon as string | null) : null, hasName ? 1 : 0, hasIcon ? 1 : 0)
+          return yield* get(id)
+        }
         const r = yield* db.run(
           'UPDATE agent SET name = CASE WHEN ? THEN ? ELSE name END, icon = CASE WHEN ? THEN ? ELSE icon END, updated_at = ? WHERE id = ?',
           hasName ? 1 : 0, hasName ? (patch.name as string).trim() : null, hasIcon ? 1 : 0, (patch.icon as string | null | undefined) ?? null, Date.now(), id)

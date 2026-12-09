@@ -46,7 +46,7 @@ const { agents } = useAgents()
 const agentOpen = computed({ get: () => !!ra.agentPending.value, set: (v) => { if (!v) ra.agentPending.value = undefined } })
 const targets = computed(() => {
   const cur = ra.moveToChat.value?.chat.cwd
-  const bucket = agents.value.length ? agents.value.map(a => ({ label: a.name, value: a.cwd })) : ra.chatsCwd.value ? [{ label: 'General', value: ra.chatsCwd.value }] : []
+  const bucket = agents.value.length ? agents.value.map(a => ({ label: a.name, value: a.cwd })) : ra.chatsCwd.value ? [{ label: 'General', value: ra.chatsCwd.value }] : [] // fallback only before the agent list loads
   const groups = projects.value.map(p => [
     { label: `${p.name} (no repo)`, value: p.cwd },
     ...p.repos.map(r => ({ label: `${p.name} / ${r.name}`, value: r.path })),

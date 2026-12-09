@@ -86,14 +86,26 @@ describe('agents', () => {
     expect(readFileSync(join(d, 'AGENTS.md'), 'utf8')).toBe('keep')
   })
 
-  it('updates; General cannot be patched or deleted', async () => {
+  it('updates; General is editable but not deletable', async () => {
     const s = setup()
     const a = await go(s.a.create({ name: 'a' }))
     expect(await go(s.a.update(a.id, { name: 'b', icon: 'bot' }))).toMatchObject({ name: 'b', icon: 'bot' })
     expect((await fail(s.a.update(a.id, { icon: 'nope-not-an-icon' })))._tag).toBe('BadRequest')
-    expect((await fail(s.a.update('general', { name: 'x' })))._tag).toBe('BadRequest')
     expect((await fail(s.a.remove('general')))._tag).toBe('BadRequest')
     expect((await fail(s.a.update('zzz', { name: 'x' })))._tag).toBe('NotFound')
+  })
+
+  it('General can be renamed and its icon set/reset', async () => {
+    const s = setup()
+    expect(await go(s.a.update('general', { name: ' Home ' }))).toMatchObject({ name: 'Home', icon: null, builtin: true, cwd: s.chats })
+    expect(await go(s.a.update('general', { icon: 'bot' }))).toMatchObject({ name: 'Home', icon: 'bot' })
+    expect((await go(s.a.list()))[0]).toMatchObject({ id: 'general', name: 'Home', icon: 'bot' })
+    expect(await go(s.a.byCwd(s.chats))).toMatchObject({ name: 'Home', icon: 'bot' })
+    expect(await go(s.a.update('general', { icon: null }))).toMatchObject({ name: 'Home', icon: null })
+    expect((await fail(s.a.update('general', { name: '  ' })))._tag).toBe('BadRequest')
+    expect((await fail(s.a.update('general', { icon: 'nope-not-an-icon' })))._tag).toBe('BadRequest')
+    expect((await fail(s.a.update('general', {})))._tag).toBe('BadRequest')
+    expect((await fail(s.a.remove('general')))._tag).toBe('BadRequest')
   })
 
   it('delete leaves the folder', async () => {

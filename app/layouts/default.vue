@@ -130,23 +130,20 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             <nav aria-label="Agents" class="py-1">
               <ul>
                 <li v-for="a in agents" :key="a.id">
-                  <UContextMenu :items="agentItems(a)" :disabled="a.builtin">
+                  <UContextMenu :items="agentItems(a)">
                     <div class="group relative">
                       <NuxtLink
                         :to="agentTo(a)"
-                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="[a.builtin ? 'pe-9' : 'pe-16', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                         :aria-current="newIn('agent', a.id) ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span></NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
-                        <UDropdownMenu v-if="!a.builtin" :items="agentItems(a)" :content="{ align: 'end' }">
+                        <UDropdownMenu :items="agentItems(a)" :content="{ align: 'end' }">
                           <UButton
                             icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${a.name}`"
                             class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
                           />
                         </UDropdownMenu>
-                        <UTooltip :text="`New chat in ${a.name}`">
-                          <UButton :to="agentTo(a)" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${a.name}`" />
-                        </UTooltip>
                       </div>
                     </div>
                   </UContextMenu>
@@ -157,7 +154,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         <li :class="tree1"><h3 class="px-2 pt-1 text-xs font-medium text-muted">{{ g.label }}</h3></li>
                         <li v-for="c in g.items" :key="c.id" :class="tree1"><ChatRow :chat="c" /></li>
                       </template>
-                      <ChatGroup :chats="agentChats(a)" label="General" :level-class="tree1" search-only />
+                      <ChatGroup :chats="agentChats(a)" :label="a.name" :level-class="tree1" search-only />
                     </template>
                     <ChatGroup v-else :chats="agentChats(a)" :label="a.name" :level-class="tree1" />
                   </ul>
@@ -219,7 +216,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
           </UTooltip>
           <ul class="flex flex-col items-center gap-1">
             <li v-for="a in agents" :key="a.id">
-              <UContextMenu :items="agentItems(a)" :disabled="a.builtin">
+              <UContextMenu :items="agentItems(a)">
                 <UTooltip :text="a.name" :content="{ side: 'right' }">
                   <NuxtLink :to="agentTo(a)" :class="[railLink, agentActive(a) && 'bg-primary/10 text-highlighted']" :aria-current="agentActive(a) ? 'page' : undefined">
                     <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ a.name }}</span>
