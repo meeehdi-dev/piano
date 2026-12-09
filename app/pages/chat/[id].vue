@@ -136,16 +136,18 @@ const onEsc = (e: KeyboardEvent) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !document.querySelector('[data-dismissable-layer]')) void stop()
 }
 // Ctrl+D archives (closes) the chat; like pi, only when the composer is empty, else it stays forward-delete.
+// Capture phase: the editor's own Ctrl-d (forward-delete) consumes the key even when empty.
 const onCtrlD = (e: KeyboardEvent) => {
   if (e.key !== 'd' || !e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || e.isComposing || input.value || document.querySelector('[data-dismissable-layer]')) return
   const c = chats.value.find(x => x.id === id.value)
   if (!c?.active) return
   e.preventDefault()
+  e.stopPropagation()
   closeChat(c.id).catch(err => toast.add({ title: apiError(err, 'Could not close the chat.').message, color: 'error' }))
   void navigateTo(newChatPath(c))
 }
-onMounted(() => { window.addEventListener('keydown', onEsc); window.addEventListener('keydown', onCtrlD) })
-onBeforeUnmount(() => { window.removeEventListener('keydown', onEsc); window.removeEventListener('keydown', onCtrlD) })
+onMounted(() => { window.addEventListener('keydown', onEsc); window.addEventListener('keydown', onCtrlD, true) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onEsc); window.removeEventListener('keydown', onCtrlD, true) })
 
 // --- extension dialog
 const answering = reactive(new Set<string>())
