@@ -34,7 +34,7 @@ function choose(i: number, o: string) {
 }
 
 function focusFirst() {
-  if (props.first) body.value?.querySelector<HTMLElement>('input, button')?.focus()
+  if (props.first) body.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
 }
 onMounted(focusFirst)
 watch(() => props.first, focusFirst, { flush: 'post' })
@@ -43,7 +43,7 @@ watch(step, () => nextTick(focusFirst))
 
 <template>
   <div class="space-y-3" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit">
-    <div v-if="multi" class="flex items-center gap-1" role="group" aria-label="Questions">
+    <div v-if="multi" class="flex flex-wrap items-center gap-1" role="group" aria-label="Questions">
       <UButton icon="i-lucide-arrow-left" color="neutral" variant="ghost" size="sm" aria-label="Previous question" :disabled="step === 0" @click="go(step - 1)" />
       <UButton v-for="i in steps" :key="i" :label="i === steps ? 'Review' : String(i)" size="xs" :color="i <= n && picks[i - 1] ? 'primary' : 'neutral'" :aria-label="i === steps ? 'Review' : i <= n && picks[i - 1] ? `Question ${i}, answered` : `Question ${i}`" :variant="step === i - 1 ? 'solid' : 'soft'" :aria-current="step === i - 1 ? 'step' : undefined" @click="go(i - 1)" />
       <UButton icon="i-lucide-arrow-right" color="neutral" variant="ghost" size="sm" aria-label="Next question" :disabled="step === steps - 1" @click="go(step + 1)" />
@@ -55,20 +55,21 @@ watch(step, () => nextTick(focusFirst))
         <template v-if="isChoice(step)">
           <div class="flex flex-wrap gap-2">
             <template v-for="o in questions[step]!.options" :key="o">
-              <UButton :label="o" class="whitespace-normal text-left" :aria-pressed="sel[step] === o" v-bind="sel[step] === o ? { color: 'primary', variant: 'solid' } : o === questions[step]!.recommended ? { color: 'primary', variant: 'soft' } : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="choose(step, o)">
-                <template v-if="o === questions[step]!.recommended" #trailing><span class="text-xs opacity-75">Recommended</span></template>
+              <UButton class="max-w-full text-left" :aria-pressed="sel[step] === o" v-bind="sel[step] === o ? { color: 'primary', variant: 'solid' } : o === questions[step]!.recommended ? { color: 'primary', variant: 'soft' } : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="choose(step, o)">
+                <span class="wrap-anywhere">{{ o }}</span>
+                <template v-if="o === questions[step]!.recommended" #trailing><span class="shrink-0 text-xs opacity-75">Recommended</span></template>
               </UButton>
             </template>
             <UButton v-if="questions[step]!.allowOther" label="Other…" class="whitespace-normal text-left" :aria-pressed="sel[step] === OTHER" v-bind="sel[step] === OTHER ? { color: 'primary', variant: 'solid' } : { color: 'neutral', variant: 'soft' }" :disabled="busy" @click="sel[step] = OTHER" />
           </div>
-          <UInput v-if="sel[step] === OTHER" v-model="texts[step]" :placeholder="questions[step]!.placeholder" aria-label="Other answer" maxlength="4000" class="w-full" autofocus @keydown.enter.exact.prevent="next" />
+          <UTextarea v-if="sel[step] === OTHER" autoresize :rows="1" :maxrows="6" v-model="texts[step]" :placeholder="questions[step]!.placeholder" aria-label="Other answer" maxlength="4000" class="w-full" autofocus @keydown.enter.exact.prevent="next" />
         </template>
-        <UInput v-else v-model="texts[step]" :placeholder="questions[step]!.placeholder" :aria-label="questions[step]!.prompt" maxlength="4000" class="w-full" @keydown.enter.exact.prevent="next" />
+        <UTextarea v-else autoresize :rows="1" :maxrows="6" v-model="texts[step]" :placeholder="questions[step]!.placeholder" :aria-label="questions[step]!.prompt" maxlength="4000" class="w-full" @keydown.enter.exact.prevent="next" />
       </div>
 
       <div v-else class="space-y-1" role="list" aria-label="Review answers">
         <div v-for="(q, i) in questions" :key="q.id" role="listitem">
-          <button type="button" class="block w-full rounded-md bg-(--ui-bg-panel) p-2 text-left text-sm hover:bg-elevated" @click="go(i)">
+          <button type="button" class="block w-full wrap-anywhere rounded-md bg-(--ui-bg-panel) p-2 text-left text-sm hover:bg-elevated" @click="go(i)">
             <span class="text-muted">{{ q.prompt }}</span>
             <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
             <span :class="picks[i] ? 'text-highlighted' : 'text-dimmed'">{{ picks[i]?.answer ?? '(no answer)' }}</span>

@@ -10,10 +10,10 @@ const mark = { '+': 'bg-success/25', '-': 'bg-error/25', ' ': '' }
   <template v-for="(b, i) in blocks" :key="i">
     <div v-if="b.kind === 'qa'" class="space-y-2">
       <div v-for="(it, j) in b.items" :key="j" class="space-y-1 rounded-md bg-(--ui-bg-panel) p-2">
-        <div class="font-semibold text-highlighted">{{ it.q }}</div>
-        <ul v-if="it.options?.length" class="list-disc ps-4 text-muted"><li v-for="o in it.options" :key="o">{{ o }}</li></ul>
-        <UBadge v-if="it.recommended" :label="`Recommended: ${it.recommended}`" color="primary" variant="soft" class="max-w-full whitespace-normal break-words" />
-        <div v-if="it.a !== undefined" class="whitespace-pre-wrap break-words text-toned">{{ it.a }}</div>
+        <div class="whitespace-pre-wrap wrap-anywhere font-semibold text-highlighted">{{ it.q }}</div>
+        <ul v-if="it.options?.length" class="list-disc ps-4 text-muted"><li v-for="o in it.options" :key="o" class="wrap-anywhere">{{ o }}</li></ul>
+        <UBadge v-if="it.recommended" color="primary" variant="soft" class="max-w-full whitespace-normal wrap-anywhere">Recommended: {{ it.recommended }}</UBadge>
+        <div v-if="it.a !== undefined" class="whitespace-pre-wrap wrap-anywhere text-toned">{{ it.a }}</div>
       </div>
     </div>
     <div v-else class="space-y-1">
