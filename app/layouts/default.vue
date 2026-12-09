@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChatStatus, ChatSummary } from '#shared/types/chat'
+import type { ChatStatus } from '#shared/types/chat'
 import type { PianoStatus } from '#shared/types/project'
 
 const { chats } = useChats()
@@ -37,7 +37,6 @@ const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version 
 const repoPaths = computed(() => new Set(projects.value.flatMap(p => p.repos.map(r => r.path))))
 const projectIds = computed(() => new Set(projects.value.map(p => p.id)))
 const route = useRoute()
-const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
 const newIn = (k: 'cwd' | 'project' | 'agent', v: string) => route.path === '/' && route.query[k] === v
 const agentIds = computed(() => new Set(agents.value.filter(a => !a.builtin).map(a => a.id)))
 const agentTo = (a: { id: string, builtin: boolean }) => a.builtin ? '/' : `/?agent=${a.id}`
@@ -47,21 +46,6 @@ const bucket = computed(() => chats.value.filter(c => c.agent ? !agentIds.value.
 const agentChats = (a: { id: string, builtin: boolean }) => a.builtin ? bucket.value : chats.value.filter(c => c.agent === a.id)
 const projectChats = (id: string) => chats.value.filter(c => c.project === id)
 const repoChats = (path: string) => chats.value.filter(c => c.repo === path)
-const groups = computed(() => {
-  const day = new Date().setHours(0, 0, 0, 0)
-  const DAY = 86_400_000
-  const out = [
-    { label: 'Today', items: [] as ChatSummary[] },
-    { label: 'Yesterday', items: [] as ChatSummary[] },
-    { label: 'Previous 7 days', items: [] as ChatSummary[] },
-    { label: 'Older', items: [] as ChatSummary[] },
-  ]
-  for (const c of visibleChats(bucket.value, openId.value).shown) {
-    const g = c.updatedAt >= day ? 0 : c.updatedAt >= day - DAY ? 1 : c.updatedAt >= day - 7 * DAY ? 2 : 3
-    out[g]!.items.push(c)
-  }
-  return out.filter(g => g.items.length)
-})
 // Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
 const tree1 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border-accented) after:border-(--ui-border-accented)'
 const tree2 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border) after:border-(--ui-border)'
@@ -148,15 +132,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     </div>
                   </UContextMenu>
                   <ul class="ml-7">
-                    <template v-if="a.builtin">
-                      <li v-if="!agentChats(a).length" :class="tree1"><p class="px-2 py-1.5 text-sm text-muted">No chats yet</p></li>
-                      <template v-for="g in groups" :key="g.label">
-                        <li :class="tree1"><h3 class="px-2 pt-1 text-xs font-medium text-muted">{{ g.label }}</h3></li>
-                        <li v-for="c in g.items" :key="c.id" :class="tree1"><ChatRow :chat="c" /></li>
-                      </template>
-                      <ChatGroup :chats="agentChats(a)" :label="a.name" :level-class="tree1" search-only />
-                    </template>
-                    <ChatGroup v-else :chats="agentChats(a)" :label="a.name" :level-class="tree1" />
+                    <ChatGroup :chats="agentChats(a)" :label="a.name" :level-class="tree1" />
                   </ul>
                 </li>
               </ul>
