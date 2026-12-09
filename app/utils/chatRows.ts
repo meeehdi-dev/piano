@@ -1,3 +1,5 @@
+import { splitAttachments } from '../../shared/utils/attachments'
+import { splitFrom } from '../../shared/utils/chatRefs'
 import type { ChatMessage, ChatPart } from '#shared/types/chat'
 
 type Tool = Extract<ChatPart, { type: 'tool' }>
@@ -30,3 +32,13 @@ export const toolNeighbors = (ids: string[], id?: string) => {
   const i = id === undefined ? -1 : ids.indexOf(id)
   return i < 0 ? {} : { prev: ids[i - 1], next: ids[i + 1] }
 }
+
+/** What a user bubble shows: `[from …]` header and attachment paths split off. */
+export const userView = (raw: string) => {
+  const { from, text } = splitFrom(raw)
+  return { from, ...splitAttachments(text) }
+}
+
+/** Copyable text of a row, as displayed: user text stripped, assistant text as raw markdown. */
+export const messageText = (r: { role: string; parts: ChatMessage['parts'] }) =>
+  r.parts.flatMap(p => p.type !== 'text' ? [] : [r.role === 'user' ? userView(p.text).text : p.text]).filter(Boolean).join('\n\n')

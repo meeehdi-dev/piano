@@ -94,6 +94,13 @@ watch(id, () => { toolsOpen.value = false })
 watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
 const textOf = (m: ChatMessage) => m.parts.flatMap(x => x.type === 'text' ? [x.text] : []).join('\n')
+const copyMessage = (id: string) => {
+  const text = messageText(rowById.value.get(id) ?? { role: '', parts: [] })
+  if (!text) return toast.add({ title: 'Nothing to copy' })
+  navigator.clipboard.writeText(text)
+    .then(() => toast.add({ title: 'Message copied' }), () => toast.add({ title: 'Could not copy the message', color: 'error' }))
+}
+const actions = [{ label: 'Copy message', icon: 'i-lucide-copy', onClick: (_: Event, m: { id: string }) => copyMessage(m.id) }]
 const history = computed(() => promptHistory([...(chat.value?.prompts ?? []).toReversed(), ...messages.value.filter(m => m.role === 'user').map(textOf), ...open.value.map(p => p.text)]))
 const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
@@ -263,7 +270,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
-        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
+        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', actions }" :assistant="{ variant: 'naked', actions }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
@@ -272,14 +279,12 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
-                <template v-for="from in [splitFrom(part.text)]" :key="0">
-                  <p v-if="from.from" class="mb-1 flex items-center gap-1 text-xs text-muted">from <ChatRef :id="from.from.id" /> · {{ from.from.place }}</p>
-                  <template v-for="s in [splitAttachments(from.text)]" :key="0">
-                    <div v-if="s.files.length" class="flex flex-wrap gap-1.5" :class="s.text && 'mb-2'">
-                      <ChatAttachmentBadge v-for="f in s.files" :key="f.path" :file="f" />
-                    </div>
-                    <ChatText v-if="s.text" :text="hardBreaks(s.text)" :streaming="false" />
-                  </template>
+                <template v-for="u in [userView(part.text)]" :key="0">
+                  <p v-if="u.from" class="mb-1 flex items-center gap-1 text-xs text-muted">from <ChatRef :id="u.from.id" /> · {{ u.from.place }}</p>
+                  <div v-if="u.files.length" class="flex flex-wrap gap-1.5" :class="u.text && 'mb-2'">
+                    <ChatAttachmentBadge v-for="f in u.files" :key="f.path" :file="f" />
+                  </div>
+                  <ChatText v-if="u.text" :text="hardBreaks(u.text)" :streaming="false" />
                 </template>
               </template>
               <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rowById.get(message.id)?.live" />

@@ -110,7 +110,7 @@ export default defineAppConfig({
         compact: { false: { container: 'pb-0', content: 'space-y-2' } },
       },
       // User bubble (soft) takes the sidebar color.
-      compoundVariants: [{ variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } }],
+      compoundVariants: [{ variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } }, { compact: false, actions: true, class: { container: 'pb-8' } }],
     },
     // Animate collapse/expand, but not while drag-resizing.
     dashboardSidebar: { slots: { root: 'overflow-x-clip transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none' }, variants: { side: { left: { root: 'border-e-0' } } } },
@@ -140,7 +140,7 @@ export default defineAppConfig({
       p: { base: 'my-0 not-first:mt-4' }, // no outer margin; keep spacing between paragraphs
       ul: { base: 'my-0' },
       ol: { base: 'my-0' },
-      pre: { slots: { base: 'border-0 bg-(--ui-bg-base)', header: 'border-0 bg-(--ui-bg-base)' } },
+      pre: { slots: { base: 'border-0 bg-(--ui-bg-base)', header: 'border-0 bg-(--ui-bg-base)', copy: 'ring-0' } },
       th: { base: 'border-0 first:border-s-0 bg-(--ui-bg-base)' },
       td: { base: 'border-0 first:border-s-0 bg-(--ui-bg-panel)' },
       blockquote: { base: 'border-0 bg-(--ui-bg-base) rounded-md px-4 py-2' },
