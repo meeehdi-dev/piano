@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChatStatus } from '#shared/types/chat'
+import type { ChatStatus, ChatSummary } from '#shared/types/chat'
 import type { PianoStatus } from '#shared/types/project'
 
 const { chats } = useChats()
@@ -47,8 +47,30 @@ const agentChats = (a: { id: string, builtin: boolean }) => a.builtin ? bucket.v
 const projectChats = (id: string) => chats.value.filter(c => c.project === id)
 const repoChats = (path: string) => chats.value.filter(c => c.repo === path)
 // Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
-const tree1 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border-accented) after:border-(--ui-border-accented)'
-const tree2 = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 last:after:hidden before:border-(--ui-border) after:border-(--ui-border)'
+const treeBase = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 before:border-(--tree) after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 after:border-(--tree)'
+const tree1 = `${treeBase} last:after:hidden`
+const tree1cont = treeBase // project chats followed by repos: the line runs on
+const tree2 = tree1
+const { isCollapsed, toggle, expand } = useTreeCollapse()
+const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
+const shownOf = (list: ChatSummary[]) => visibleChats(list, openId.value).shown.length
+const chatsBadge = (list: ChatSummary[], name: string) => {
+  const n = shownOf(list)
+  const blocked = list.filter(c => c.status === 'blocked').length
+  const running = list.filter(c => c.status === 'running').length
+  const note = [blocked && `${blocked} waiting`, running && `${running} running`].filter(Boolean).join(', ')
+  return {
+    n, status: blocked ? 'blocked' as const : running ? 'running' as const : undefined,
+    tip: `${n} active ${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
+    label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}${note && `, ${note}`}`,
+  }
+}
+// A collapsed branch holding the open chat opens again (only when the open chat or its place changes, so collapsing it by hand sticks).
+const openKeys = computed(() => {
+  const c = chats.value.find(x => x.id === openId.value)
+  return c ? chatKeys(c, projects.value, bucket.value.includes(c)).join('\n') : ''
+})
+watch(openKeys, k => k && expand(k.split('\n')), { immediate: true })
 const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-elevated'
 // Nuxt UI saves the width while dragging; a drop that collapses restores the width from drag start
 // (synced to the sidebar's own cookie ref via Nuxt's BroadcastChannel).
@@ -118,10 +140,16 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="agentTo(a)"
-                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="[agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                        :style="{ paddingInlineEnd: isCollapsed(`agent:${a.id}`) && shownOf(agentChats(a)) ? '7rem' : '2.25rem' }"
                         :aria-current="newIn('agent', a.id) ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span></NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                        <TreeBadge
+                          v-if="isCollapsed(`agent:${a.id}`) && shownOf(agentChats(a))" :id="`ag-${a.id}-badge`" icon="i-lucide-message-square"
+                          :count="chatsBadge(agentChats(a), a.name).n" :status="chatsBadge(agentChats(a), a.name).status" :tip="chatsBadge(agentChats(a), a.name).tip" :label="chatsBadge(agentChats(a), a.name).label"
+                          @click="toggle(`agent:${a.id}`, `ag-${a.id}-strip`)"
+                        />
                         <UDropdownMenu :items="agentItems(a)" :content="{ align: 'end' }">
                           <UButton
                             icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${a.name}`"
@@ -131,9 +159,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       </div>
                     </div>
                   </UContextMenu>
-                  <ul class="ml-7">
+                  <TreeBranch
+                    v-if="agentChats(a).length && (!isCollapsed(`agent:${a.id}`) || !shownOf(agentChats(a)))" :dom-id="`ag-${a.id}`" what="chats" :name="a.name" :level="1"
+                    :collapsible="!!shownOf(agentChats(a))" @toggle="toggle(`agent:${a.id}`, `ag-${a.id}-badge`)"
+                  >
                     <ChatGroup :chats="agentChats(a)" :label="a.name" :level-class="tree1" />
-                  </ul>
+                  </TreeBranch>
                 </li>
               </ul>
             </nav>
@@ -153,11 +184,22 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="`/?project=${p.id}`"
-                        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
+                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated"
+                        :style="{ paddingInlineEnd: `${2.25 + 2.5 * (+(isCollapsed(`project:${p.id}`) && !!shownOf(projectChats(p.id))) + +(isCollapsed(`repos:${p.id}`) && !!p.repos.length)) + 0.5}rem` }"
                         :class="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
                         :aria-current="newIn('project', p.id) || route.path === `/project/${p.id}` ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span></NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
+                        <TreeBadge
+                          v-if="isCollapsed(`project:${p.id}`) && shownOf(projectChats(p.id))" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
+                          :count="chatsBadge(projectChats(p.id), p.name).n" :status="chatsBadge(projectChats(p.id), p.name).status" :tip="chatsBadge(projectChats(p.id), p.name).tip" :label="chatsBadge(projectChats(p.id), p.name).label"
+                          @click="toggle(`project:${p.id}`, `pr-${p.id}-strip`)"
+                        />
+                        <TreeBadge
+                          v-if="isCollapsed(`repos:${p.id}`) && p.repos.length" :id="`rs-${p.id}-badge`" icon="i-lucide-git-branch"
+                          :count="p.repos.length" :tip="`${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'}`" :label="`Show ${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'} of ${p.name}`"
+                          @click="toggle(`repos:${p.id}`, `rs-${p.id}-strip`)"
+                        />
                         <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
                           <UButton
                             icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${p.name}`"
@@ -167,20 +209,35 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       </div>
                     </div>
                   </UContextMenu>
-                  <ul class="ml-7">
-                    <ChatGroup :chats="projectChats(p.id)" :label="p.name" :level-class="tree1" />
-                    <li v-for="r in p.repos" :key="r.path" :class="tree1">
-                      <NuxtLink
-                        :to="`/?cwd=${encodeURIComponent(r.path)}`"
-                        class="flex items-center gap-2 rounded-md py-1.5 pe-2 ps-2 text-sm hover:bg-elevated"
-                        :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
-                        :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
-                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span><GitSync :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" /><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
-                      <ul class="ml-7">
+                  <TreeBranch
+                    v-if="projectChats(p.id).length && (!isCollapsed(`project:${p.id}`) || !shownOf(projectChats(p.id)))" :dom-id="`pr-${p.id}`" what="chats" :name="p.name" :level="1"
+                    :collapsible="!!shownOf(projectChats(p.id))" @toggle="toggle(`project:${p.id}`, `pr-${p.id}-badge`)"
+                  >
+                    <ChatGroup :chats="projectChats(p.id)" :label="p.name" :level-class="p.repos.length && !isCollapsed(`repos:${p.id}`) ? tree1cont : tree1" />
+                  </TreeBranch>
+                  <TreeBranch v-if="p.repos.length && !isCollapsed(`repos:${p.id}`)" :dom-id="`rs-${p.id}`" what="repos" :name="p.name" :level="1" collapsible @toggle="toggle(`repos:${p.id}`, `rs-${p.id}-badge`)">
+                    <li v-for="(r, i) in p.repos" :key="r.path" :class="tree1">
+                      <div class="flex items-center">
+                        <NuxtLink
+                          :to="`/?cwd=${encodeURIComponent(r.path)}`"
+                          class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pe-2 ps-2 text-sm hover:bg-elevated"
+                          :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
+                          :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
+                          ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span><GitSync :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" /><GitStat :stat="gitStats[r.path]" :cwd="r.path" class="ms-auto" /></NuxtLink>
+                        <TreeBadge
+                          v-if="isCollapsed(`repo:${r.path}`) && shownOf(repoChats(r.path))" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
+                          :count="chatsBadge(repoChats(r.path), r.name).n" :status="chatsBadge(repoChats(r.path), r.name).status" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
+                          @click="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
+                        />
+                      </div>
+                      <TreeBranch
+                        v-if="repoChats(r.path).length && (!isCollapsed(`repo:${r.path}`) || !shownOf(repoChats(r.path)))" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"
+                        :collapsible="!!shownOf(repoChats(r.path))" @toggle="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-badge`)"
+                      >
                         <ChatGroup :chats="repoChats(r.path)" :label="r.name" :level-class="tree2" />
-                      </ul>
+                      </TreeBranch>
                     </li>
-                  </ul>
+                  </TreeBranch>
                 </li>
               </ul>
             </nav>
