@@ -198,7 +198,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <TreeBadge
                           v-if="isCollapsed(`project:${p.id}`) && shownOf(projectChats(p.id))" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
-                          :count="chatsBadge(projectChats(p.id), p.name).n" :status="chatsBadge(projectChats(p.id), p.name).status" :tip="chatsBadge(projectChats(p.id), p.name).tip" :label="chatsBadge(projectChats(p.id), p.name).label"
+                          :count="chatsBadge(projectChats(p.id), p.name).n" :tip="chatsBadge(projectChats(p.id), p.name).tip" :label="chatsBadge(projectChats(p.id), p.name).label"
                           @click.stop.prevent="toggle(`project:${p.id}`, `pr-${p.id}-strip`)"
                         />
                         <TreeBadge
@@ -237,7 +237,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" />
                         <TreeBadge
                           v-if="isCollapsed(`repo:${r.path}`) && shownOf(repoChats(r.path))" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
-                          :count="chatsBadge(repoChats(r.path), r.name).n" :status="chatsBadge(repoChats(r.path), r.name).status" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
+                          :count="chatsBadge(repoChats(r.path), r.name).n" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
                           @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
                         />
                         <ChatBadge v-for="c in repoLive(r.path)" :key="c.id" :chat="c" />
