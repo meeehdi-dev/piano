@@ -166,4 +166,21 @@ describe('file links', () => {
     const doc = await parseMarkdown('[x](~/x.md)')
     expect(links(doc)[0]?.[1]).toEqual({ path: '~/x.md' })
   })
+
+  describe('chat refs', () => {
+    const refs = (doc: any) => tags(doc, 'chat-ref')
+    it('turns a token in text into a chat-ref surviving security()', async () => {
+      const doc = await parseMarkdown('see <#chat:abc-1> now')
+      expect(refs(doc).map(r => r.slice(1))).toEqual([[{ id: 'abc-1' }, '<#chat:abc-1>']])
+    })
+    it('turns a whole-token inline code into a chat-ref', async () => {
+      expect(refs(await parseMarkdown('`<#chat:abc`'))).toHaveLength(0)
+      expect(refs(await parseMarkdown('`<#chat:abc>`'))).toHaveLength(1)
+    })
+    it('skips fenced code, links and file links', async () => {
+      expect(refs(await parseMarkdown('```\n<#chat:abc>\n```'))).toHaveLength(0)
+      expect(refs(await parseMarkdown('[<#chat:abc>](https://e.com)'))).toHaveLength(0)
+      expect(refs(await parseMarkdown('`x <#chat:abc>`'))).toHaveLength(0)
+    })
+  })
 })

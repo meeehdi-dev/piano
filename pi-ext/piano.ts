@@ -52,7 +52,7 @@ export default function (pi: any) {
       } catch {
         return text('unexpected response from piano', true)
       }
-      if (res?.id) return text(`Started chat ${res.id} in ${target}. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="${res.id}" to talk to it.`)
+      if (res?.id) return text(`Started chat <#chat:${res.id}> in ${target}. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="${res.id}" to talk to it.`)
       const l = parseTargets(JSON.stringify(res?.targets))
       return text(`${res?.error ?? 'failed to start chat'}${l.length ? `. Targets: ${describeTargets(l)}` : ''}`, true)
     },
@@ -61,7 +61,7 @@ export default function (pi: any) {
     name: 'send_chat',
     label: 'Send chat',
     description:
-      'Message another piano chat by id; returns at once. Replies arrive later as user messages starting with `[from chat …]`; answer those with send_chat. Use list:true to see chats.',
+      'Message another piano chat by id; returns at once. Replies arrive later as user messages starting with `[from <#chat:ID> …]`; answer those with send_chat. Chat ids appear as `<#chat:ID>`. Pass the ID (the token also works). Use list:true to see chats.',
     promptGuidelines: ['Use send_chat only to ask or answer another chat; never reply to a send_chat message that needs no answer.'],
     parameters: {
       type: 'object',
@@ -86,7 +86,7 @@ export default function (pi: any) {
         } catch {}
         return text(
           l.length
-            ? l.map((c) => `${c.id} "${c.title}" in ${c.place} [${c.status}${c.active ? '' : ', closed'}]`).join('\n')
+            ? l.map((c) => `- <#chat:${c.id}> "${c.title}" in ${c.place} [${c.status}${c.active ? '' : ', closed'}]`).join('\n')
             : 'No chats available',
         )
       }
@@ -99,7 +99,7 @@ export default function (pi: any) {
       } catch {
         return text('unexpected response from piano', true)
       }
-      return res?.ok ? text(`Sent to chat ${chat}`) : text(res?.error ?? 'failed to send', true)
+      return res?.ok ? text(`Sent to <#chat:${chat.trim().replace(/^<#chat:(.*)>$/, '$1')}>`) : text(res?.error ?? 'failed to send', true)
     },
   })
 }

@@ -7,6 +7,7 @@ import type {
   ChatDetail, ChatDialog, ChatEntriesPage, ChatLive, ChatModel, ChatRef, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
 } from '../../shared/types/chat'
 import { firstLine, pageOf, stripFrom, type RateLimit, type SessionView } from '../utils/sessionFile'
+import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
 import { Agents, GENERAL_ID } from './Agents'
@@ -402,7 +403,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const s = id ? (yield* list()).find((c) => c.id === id) : undefined
       const place = s ? (yield* placeOf)(s) : 'an unknown place'
       const title = firstLine(stripFrom(s?.title ?? 'New chat')).slice(0, 60).replaceAll('"', "'")
-      return `[from chat ${id ?? 'unknown'} "${title}" in ${place} (an agent, not the owner); reply with send_chat chat="${id ?? 'unknown'}"]\n\n${text}`
+      return `[from ${chatToken(id ?? 'unknown')} "${title}" in ${place} (an agent, not the owner); reply with send_chat chat="${id ?? 'unknown'}"]\n\n${text}`
     })
 
   /** Chats an agent may message: newest first, without the caller and missing worktrees. */
@@ -440,7 +441,8 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function*() {
       if (title === 'piano:chats') return { reply: yield* listRefs(caller) as Effect.Effect<unknown> }
       const a = yield* Effect.try({ try: () => JSON.parse(placeholder), catch: () => new BadRequest({ message: 'The request is not valid JSON' }) })
-      const chat = yield* need(() => str(a?.chat, 'chat', 200))
+      const rawChat = yield* need(() => str(a?.chat, 'chat', 200))
+      const chat = chatIdOf(rawChat) ?? rawChat
       const text = yield* need(() => str(a?.text, 'text'))
       const self = yield* callerId(caller)
       if (!self) return yield* new BadRequest({ message: 'The calling chat is unknown' })

@@ -72,3 +72,20 @@ describe('resultView', () => {
     expect(resultView('questionnaire', 'User cancelled at question "b" (2/2). Answers so far:\na: x', undefined, args).blocks[0]!.kind).toBe('text')
   })
 })
+
+describe('chat tools', () => {
+  it('send_chat args: token then text', () => {
+    expect(argBlocks('send_chat', { chat: 'abc', text: 'hi' })).toEqual([{ kind: 'md', label: 'to', text: '<#chat:abc>' }, { kind: 'md', text: 'hi' }])
+  })
+  it('send_chat token-form chat is not double-wrapped', () => {
+    expect(argBlocks('send_chat', { chat: '<#chat:abc>', text: 'hi' })?.[0]).toEqual({ kind: 'md', label: 'to', text: '<#chat:abc>' })
+  })
+  it('send_chat list:false still shows to/text', () => {
+    expect(argBlocks('send_chat', { chat: 'abc', text: 'hi', list: false })).toHaveLength(2)
+  })
+  it('send_chat list falls back', () => expect(argBlocks('send_chat', { list: true })).toBeUndefined())
+  it('results are md with hard breaks', () => {
+    expect(resultView('send_chat', 'a\nb').blocks).toEqual([{ kind: 'md', text: 'a  \nb' }])
+    expect(resultView('new_chat', 'Started <#chat:x>').blocks[0]!.kind).toBe('md')
+  })
+})

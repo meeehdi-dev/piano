@@ -270,11 +270,14 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
-                <template v-for="s in [splitAttachments(part.text)]" :key="0">
-                  <div v-if="s.files.length" class="flex flex-wrap gap-1.5" :class="s.text && 'mb-2'">
-                    <ChatAttachmentBadge v-for="f in s.files" :key="f.path" :file="f" />
-                  </div>
-                  <ChatText v-if="s.text" :text="hardBreaks(s.text)" :streaming="false" />
+                <template v-for="from in [splitFrom(part.text)]" :key="0">
+                  <p v-if="from.from" class="mb-1 flex items-center gap-1 text-xs text-muted">from <ChatRef :id="from.from.id" /> · {{ from.from.place }}</p>
+                  <template v-for="s in [splitAttachments(from.text)]" :key="0">
+                    <div v-if="s.files.length" class="flex flex-wrap gap-1.5" :class="s.text && 'mb-2'">
+                      <ChatAttachmentBadge v-for="f in s.files" :key="f.path" :file="f" />
+                    </div>
+                    <ChatText v-if="s.text" :text="hardBreaks(s.text)" :streaming="false" />
+                  </template>
                 </template>
               </template>
               <ChatText v-else-if="part.type === 'text'" :text="part.text" :streaming="!!rowById.get(message.id)?.live" />

@@ -11,8 +11,8 @@ type Json = Record<string, any> // eslint-disable-line @typescript-eslint/no-exp
 type ToolPart = Extract<ChatPart, { type: 'tool' }>
 
 /** First non-blank line, trimmed, max 80 chars: the placeholder title of an unnamed chat. */
-/** Drops the leading `[from chat …]` line piano puts before agent-sent messages, so it never becomes a title. */
-export const stripFrom = (t: string) => t.replace(/^\s*\[from chat [^\n]*\]\s*\n/, '')
+/** Drops the leading `[from <#chat:…]` line piano puts before agent-sent messages, so it never becomes a title. */
+export const stripFrom = (t: string) => t.replace(/^\s*\[from <#chat:[^\n]*\]\s*\n/, '')
 export const firstLine = (t: string) => t.split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 80) ?? ''
 
 export interface SessionEntry extends Json { type: string; id: string; parentId: string | null; timestamp: string }

@@ -1,4 +1,6 @@
+import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { editRows, diffRows, type DiffRow } from './diffRows'
+import { hardBreaks } from './breaks'
 import { subagentSteps } from './subagentArgs'
 
 export type Block =
@@ -71,6 +73,10 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
       if (!known.length || !known.every(k => str(a[k]) || typeof a[k] === 'number')) return
       return known.map(k => text(String(a[k]), k))
     }
+    case 'send_chat': {
+      if (!str(a.chat) || !str(a.text) || a.list === true) return
+      return [{ kind: 'md', label: 'to', text: chatToken(chatIdOf(a.chat) ?? a.chat) }, { kind: 'md', text: a.text }]
+    }
     case 'subagent':
       return subagentSteps(args)?.map(s => text(s.task, s.agent, s.mode))
     case 'web_search': {
@@ -120,6 +126,7 @@ export const resultView = (name: string, raw: string, diff?: string, args?: unkn
     case 'read': return one(code(t, str(a.path) ? langFromPath(a.path) : undefined))
     case 'edit': return diff ? { blocks: [], notice } : one(text(t))
     case 'subagent': case 'web_search': case 'fetch_content': case 'get_search_content': return one({ kind: 'md', text: t })
+    case 'new_chat': case 'send_chat': return one({ kind: 'md', text: hardBreaks(t) })
     case 'workflow_check': case 'workflow_git': {
       const [head = '', exit, ...rest] = t.split('\n')
       const code0 = /^Exit code: (-?\d+)/.exec(exit ?? '')

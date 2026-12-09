@@ -4,6 +4,7 @@ import footnotes from 'comark/plugins/footnotes'
 import linkify from 'comark/plugins/linkify'
 import security from 'comark/plugins/security'
 import taskList from 'comark/plugins/task-list'
+import { findChatRefs, chatIdOf } from '../../shared/utils/chatRefs'
 import { findPaths, parseFileRef } from '../../shared/utils/filePaths'
 import shiki from '@comark/plugin-shiki/core'
 
@@ -82,6 +83,41 @@ const filePaths = defineComarkPlugin(() => ({
   },
 }))
 
+/** `<#chat:ID>` tokens in text and inline code become `chat-ref` nodes. Replaces nodes, never mutates. */
+const chatRefs = defineComarkPlugin(() => ({
+  name: 'chat-refs',
+  post(state) {
+    const nodes = state.tree.nodes
+    const skip = state.reusableNodes?.length ?? 0
+    const ref = (id: string): Node => ['chat-ref', { id }, `<#chat:${id}>`] as Node
+    const walk = (n: Node): Node | Node[] => {
+      if (typeof n === 'string') {
+        const found = findChatRefs(n)
+        if (!found.length) return n
+        const out: Node[] = []
+        let at = 0
+        for (const f of found) {
+          if (f.start > at) out.push(n.slice(at, f.start))
+          out.push(ref(f.id))
+          at = f.end
+        }
+        if (at < n.length) out.push(n.slice(at))
+        return out
+      }
+      if (!Array.isArray(n)) return n
+      const [tag, attrs, ...kids] = n
+      if (tag === 'pre' || tag === 'a' || tag === 'file-link') return n
+      if (tag === 'code') {
+        const t = kids.length === 1 && typeof kids[0] === 'string' ? kids[0] : ''
+        const id = t.startsWith('<#chat:') ? chatIdOf(t) : undefined
+        return id ? ref(id) : n
+      }
+      return [tag, attrs, ...kids.flatMap(k => { const w = walk(k as Node); return typeof k === 'string' ? w as Node[] : [w as Node] })] as Node
+    }
+    for (let i = skip; i < nodes.length; i++) nodes[i] = walk(nodes[i]!) as Node
+  },
+}))
+
 /** footnotes() expects `[^x]` as a span token that only components() emits (and components() also eats `[x]`, `:x`). This emits just that. */
 const footnoteRefs = defineComarkPlugin(() => ({
   name: 'footnote-refs',
@@ -100,7 +136,7 @@ const footnoteRefs = defineComarkPlugin(() => ({
   }],
 }))
 
-const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), filePaths(), externalLinks({ target: '_blank' }), security()]
+const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), filePaths(), chatRefs(), externalLinks({ target: '_blank' }), security()]
 
 /** Grammars and themes load on first parse, as their own chunk. */
 let optionsP: Promise<ParserOptions> | undefined

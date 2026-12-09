@@ -991,7 +991,7 @@ describe('Chats: send_chat tool', () => {
   const A = 'chat-a'; const B = 'chat-b'
   const fileOf = (r: ReturnType<typeof rig>, id: string, cwd?: string) => join(r.root, sessionDirName(cwd ?? r.chatsCwd), `2026-01-01T10-00-00-000Z_${id}.jsonl`)
   const prompts = (r: ReturnType<typeof rig>) => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'prompt')
-  const injected = (r: ReturnType<typeof rig>) => prompts(r).filter((l) => l.message.startsWith('[from chat'))
+  const injected = (r: ReturnType<typeof rig>) => prompts(r).filter((l) => l.message.startsWith('[from <#chat:'))
   const got = (r: ReturnType<typeof rig>, id: string) => r.piLogs().filter((l) => l.kind === 'got' && l.id === id).map((l) => l.response)
   const rigS = () => {
     const r = rig({ newChat: true })
@@ -1044,7 +1044,7 @@ describe('Chats: send_chat tool', () => {
     const r = rigS()
     await Effect.runPromise(r.chats.close(B))
     expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
-    expect(injected(r)[0]!.message).toBe('[from chat chat-a "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nping')
+    expect(injected(r)[0]!.message).toBe('[from <#chat:chat-a> "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nping')
     expect(r.piLogs().filter((l) => l.kind === 'start')).toHaveLength(2) // B was spawned
     expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === B)).toMatchObject({ active: true })
     expect(r.raw.prepare('SELECT * FROM session_seen WHERE session_id = ?').all(B)).toEqual([])
@@ -1159,14 +1159,21 @@ describe('Chats: send_chat tool', () => {
     await r.close()
   })
 
+  it('a <#chat:B> token as target works like a bare id', async () => {
+    const r = rigS()
+    expect(await ask(r, sc({ chat: `<#chat:${B}>`, text: 'ping' }))).toEqual({ ok: true })
+    expect(injected(r)[0]!.message).toMatch(/\n\nping$/)
+    await r.close()
+  })
+
   it('a prefixed first message never becomes a title or a later prefix', async () => {
     const r = rigS()
-    const pre = '[from chat chat-a "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there'
+    const pre = '[from <#chat:chat-a> "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there'
     r.chatFile('chat-n', user('u1', null, pre) + asst('a1', 'u1', 'ok')) // file exists, no session name (auto-title failed)
     expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === 'chat-n')!.title).toBe('hello there')
     r.chatFile(A, user('u1', null, pre) + asst('a1', 'u1', 'ok')) // the sender itself
     expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
-    expect(injected(r)[0]!.message).toMatch(/^\[from chat chat-a "hello there" in General /)
+    expect(injected(r)[0]!.message).toMatch(/^\[from <#chat:chat-a> "hello there" in General /)
     await r.close()
   })
 
@@ -1175,7 +1182,7 @@ describe('Chats: send_chat tool', () => {
     await Effect.runPromise(r.chats.send(A, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'hello there' })}`)))
     await until(() => r.pi.live(fileOf(r, A)).dialogs.length === 1)
     const res = await Effect.runPromise(r.chats.answerUi(A, { requestId: 'nc1', confirmed: true }))
-    expect(injected(r)[0]!.message).toBe('[from chat chat-a "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there')
+    expect(injected(r)[0]!.message).toBe('[from <#chat:chat-a> "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there')
     expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === res.id)!.title).toBe('hello there')
     await r.close()
   })
