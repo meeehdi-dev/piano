@@ -205,7 +205,7 @@ const statusLine = computed(() => Object.entries(live.value.statuses ?? {}).sort
 // --- load older when the top sentinel scrolls into view, keeping the viewport where it was
 const top = useTemplateRef<HTMLElement>('top')
 const content = useTemplateRef<HTMLElement>('content')
-const { stuck, below, stick, anchor, hold } = useStickToBottom(content, id)
+const { stuck, below, above, stick, anchor, hold, toPrevious } = useStickToBottom(content, id)
 provide('piano:holdScroll', hold)
 const older = async () => {
   const sc = scrollParent(top.value)
@@ -295,6 +295,9 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         </div>
       </div>
       <UContainer v-else class="w-full flex-1 py-4">
+        <div v-if="above" class="sticky top-2 z-10 flex h-0 items-start justify-center">
+          <UButton class="rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-up" color="neutral" variant="soft" aria-label="Jump to previous prompt" @click="toPrevious(); track('chat.jump-previous')" />
+        </div>
         <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>

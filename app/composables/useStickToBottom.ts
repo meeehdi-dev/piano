@@ -8,13 +8,15 @@ export const scrollParent = (el: HTMLElement | null) => {
 export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref<unknown>) => {
   const stuck = ref(true)
   const below = ref(false)
+  const above = ref(false)
   let sc: HTMLElement | undefined
   let lastIntent = 0
   const intent = () => { lastIntent = Date.now() }
-  const measure = () => { if (sc) below.value = sc.scrollHeight - sc.scrollTop - sc.clientHeight > NEAR }
+  const measure = () => { if (sc) { below.value = sc.scrollHeight - sc.scrollTop - sc.clientHeight > NEAR; above.value = sc.scrollTop > NEAR } }
+  const smoothly = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
   const toBottom = (smooth = false) => {
     if (!sc) return
-    sc.scrollTo({ top: sc.scrollHeight, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
+    sc.scrollTo({ top: sc.scrollHeight, behavior: smooth ? smoothly() : 'instant' })
     measure()
   }
   // Set while a just-sent message is kept in view (see anchoredTarget); cleared by user intent, overflow or chat change.
@@ -102,5 +104,13 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
     stuck.value = false
     settle()
   }
-  return { stuck, below, stick, anchor, hold }
+  // Jump up to the last [data-role=user] element above the view (or the very top); unsticks so streaming doesn't pull back down.
+  const toPrevious = () => {
+    if (!sc) return
+    const scTop = sc.getBoundingClientRect().top
+    const prev = Array.from(content.value?.querySelectorAll<HTMLElement>('[data-role=user]') ?? []).findLast(el => el.getBoundingClientRect().top < scTop - 1)
+    held = null; anchorEl = null; stuck.value = false
+    sc.scrollTo({ top: prev ? Math.max(prev.getBoundingClientRect().top - scTop + sc.scrollTop - 16, 0) : 0, behavior: smoothly() })
+  }
+  return { stuck, below, above, stick, anchor, hold, toPrevious }
 }

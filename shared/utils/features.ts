@@ -66,6 +66,7 @@ export const UI_FEATURES = [
   { id: 'dialog.send-chat-accept', label: 'Accept send_chat after hop cap' },
   { id: 'message.copy', label: 'Copy message' },
   { id: 'chat.jump-latest', label: 'Jump to latest' },
+  { id: 'chat.jump-previous', label: 'Jump to previous prompt' },
   { id: 'key.stop', label: 'Esc to stop' },
   { id: 'key.close-chat', label: 'Ctrl+D close chat' },
   { id: 'key.restore-all', label: '⌥↑ restore all queued' },
