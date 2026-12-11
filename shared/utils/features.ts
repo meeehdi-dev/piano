@@ -21,6 +21,7 @@ export const ROUTE_FEATURES = [
   { id: 'file.view', method: 'GET', route: '/api/files', label: 'View file' },
   { id: 'fs.list', method: 'GET', route: '/api/fs/list', label: 'Browse folders' },
   { id: 'git.files', method: 'GET', route: '/api/git-status/files', label: 'List changed files' },
+  { id: 'git.diff', method: 'GET', route: '/api/git-status/diff', label: 'View file diff' },
   { id: 'project.create', method: 'POST', route: '/api/projects', label: 'Create project' },
   { id: 'project.edit', method: 'PATCH', route: '/api/projects/:id', label: 'Edit project' },
   { id: 'project.reorder', method: 'PUT', route: '/api/projects/order', label: 'Reorder projects' },

@@ -84,3 +84,23 @@ export const editRows = (edits: { oldText: string; newText: string }[]): DiffRow
     ...(i ? [{ sign: ' ' as const, parts: plain('...') }] : []),
     ...run(e.oldText.split('\n').map(text => ({ text })), e.newText.split('\n').map(text => ({ text }))),
   ])
+
+const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+
+/** `git diff` unified output -> rows (via pi's numbered format); headers dropped, hunks separated by `...`. */
+export const unifiedRows = (text: string): DiffRow[] => {
+  const out: string[] = []
+  let o = 0
+  let n = 0
+  let inHunk = false
+  for (const l of text.split('\n')) {
+    const h = HUNK.exec(l)
+    if (h) {
+      if (inHunk) out.push('  ...')
+      o = Number(h[1]); n = Number(h[2]); inHunk = true
+    } else if (inHunk && l[0] === '+') out.push(`+${n++} ${l.slice(1)}`)
+    else if (inHunk && l[0] === '-') out.push(`-${o++} ${l.slice(1)}`)
+    else if (inHunk && l[0] === ' ') { out.push(` ${n++} ${l.slice(1)}`); o++ }
+  }
+  return out.length ? diffRows(out.join('\n')) : []
+}

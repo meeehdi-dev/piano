@@ -156,3 +156,9 @@ export const isMerged = (cwd: string, branch: string, base: string | undefined):
 /** `git fetch --quiet` per cwd (non-interactive, 30 s, concurrency 4); failures are ignored. */
 export const fetchAll = (cwds: string[]): Effect.Effect<void> =>
   Effect.forEach(cwds, (c) => git(['-C', c, 'fetch', '--quiet'], undefined, 30000, NET_ENV), { concurrency: 4, discard: true })
+
+/** Unified diff of one changed file vs HEAD (untracked: vs /dev/null); `path` must come from `diffFiles(cwd)`. Undefined on git failure. */
+export const fileDiff = (cwd: string, f: GitFileStat): Effect.Effect<string | undefined> =>
+  git(['--no-optional-locks', '-C', cwd, 'diff', '--no-color', '--no-ext-diff', ...(f.untracked ? ['--no-index', '--', '/dev/null', f.path] : ['HEAD', '--', f.path])], undefined, 5000)
+    // --no-index exits 1 when files differ
+    .pipe(Effect.map((r) => (r.ok || (f.untracked && r.out) ? r.out : undefined)))

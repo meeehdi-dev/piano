@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { GitFileStat, GitStat } from '#shared/types/project'
+import { unifiedRows, type DiffRow } from '~/utils/diffRows'
 
 const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; iconOnly?: boolean }>()
 const s = computed(() => props.stat)
@@ -30,6 +31,17 @@ async function load(open: boolean) {
     if (mine === seq) { failed.value = true; files.value = undefined }
   } finally {
     if (mine === seq) loading.value = false
+  }
+}
+const diff = ref<{ path: string; rows?: DiffRow[]; failed?: boolean }>()
+async function loadDiff(open: boolean, path: string) {
+  if (!open) return
+  diff.value = { path }
+  try {
+    const r = await $fetch<{ diff: string }>('/api/git-status/diff', { query: { cwd: props.cwd, path } })
+    if (diff.value?.path === path) diff.value = { path, rows: unifiedRows(r.diff) }
+  } catch {
+    if (diff.value?.path === path) diff.value = { path, failed: true }
   }
 }
 const split = (p: string) => { const i = p.lastIndexOf('/'); return { dir: p.slice(0, i + 1), name: p.slice(i + 1) } }
@@ -70,7 +82,9 @@ const split = (p: string) => { const i = p.lastIndexOf('/'); return { dir: p.sli
           <p v-else-if="loading && !files" class="px-1 text-muted">Loading…</p>
           <p v-else-if="files && !files.length" class="px-1 text-muted">No changes.</p>
           <ul v-else-if="files" class="flex flex-col">
-            <li v-for="f in files" :key="f.path" class="flex items-center gap-4 px-1 py-0.5" :title="f.path">
+            <li v-for="f in files" :key="f.path">
+              <UPopover :content="{ side: 'right', align: 'start' }" @update:open="loadDiff($event, f.path)">
+              <button type="button" class="flex w-full cursor-pointer items-center gap-4 rounded-sm px-1 py-0.5 text-start hover:bg-elevated" :title="f.path">
               <span class="min-w-0 flex-1 truncate" dir="rtl">
                 <bdi><span class="text-muted">{{ split(f.path).dir }}</span><span class="font-medium text-highlighted">{{ split(f.path).name }}</span></bdi>
               </span>
@@ -80,6 +94,16 @@ const split = (p: string) => { const i = p.lastIndexOf('/'); return { dir: p.sli
                 <span v-if="f.added" class="text-success">+{{ f.added }}</span>
                 <span v-if="f.removed" class="text-error">−{{ f.removed }}</span>
               </span>
+              </button>
+              <template #content>
+                <div class="max-h-[70dvh] w-[min(48rem,90vw)] overflow-auto p-2 text-xs" @click.stop>
+                  <p v-if="diff?.failed" class="px-1 text-error" role="alert">Couldn't load the diff.</p>
+                  <p v-else-if="!diff?.rows" class="px-1 text-muted">Loading…</p>
+                  <p v-else-if="!diff.rows.length" class="px-1 text-muted">No text diff.</p>
+                  <ChatToolBlocks v-else :blocks="[{ kind: 'diff', label: f.path, rows: diff.rows }]" />
+                </div>
+              </template>
+              </UPopover>
             </li>
           </ul>
         </template>

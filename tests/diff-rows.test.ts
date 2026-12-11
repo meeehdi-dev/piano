@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diffRows, editRows } from '../app/utils/diffRows'
+import { diffRows, editRows, unifiedRows } from '../app/utils/diffRows'
 
 const marks = (r: { parts: { text: string; changed: boolean }[] }) => r.parts.filter(p => p.changed).map(p => p.text)
 
@@ -35,5 +35,12 @@ describe('editRows', () => {
     expect(r.every(x => x.num === undefined)).toBe(true)
     expect(marks(r[0]!)).toEqual(['1'])
     expect(marks(r[5]!)).toEqual([])
+  })
+})
+
+describe('unifiedRows', () => {
+  it('numbers lines from hunk headers and drops file headers', () => {
+    const text = ['diff --git a/x b/x', '--- a/x', '+++ b/x', '@@ -3,2 +3,2 @@', ' a', '-b', '+c', '@@ -10 +10,2 @@', ' d', '+e', ''].join('\n')
+    expect(unifiedRows(text).map(r => `${r.sign}${r.num ?? ''}`)).toEqual([' 3', '-4', '+4', ' ', ' 10', '+11'])
   })
 })
