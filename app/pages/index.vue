@@ -20,7 +20,6 @@ const target = computed(() => {
 })
 const cwd = computed(() => target.value?.cwd)
 const text = useDraft(() => `new:${cwd.value ?? ''}`)
-const { collapsed: toolsCollapsed, lg, open: toolsOpen, expanded: toolsExpanded, toggle: toggleTools } = useToolsSidebar()
 const busy = ref(false)
 const error = ref('')
 const hour = new Date().getHours()
@@ -45,14 +44,12 @@ const start = async () => {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-1">
-  <UDashboardPanel :ui="{ body: ['items-center justify-center', !toolsCollapsed && 'lg:rounded-tr-lg'] }">
+  <UDashboardPanel :ui="{ body: 'items-center justify-center' }">
     <template #header>
       <UDashboardNavbar :title="target?.repo ?? target?.name ?? 'piano'" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
           <UIcon :name="target?.repo ? 'i-lucide-git-branch' : target?.icon ?? 'i-lucide-message-square'" class="size-5 shrink-0 text-toned" aria-hidden="true" />
         </template>
-        <template #right><ChatToolsToggle :expanded="toolsExpanded" @click="toggleTools" /></template>
       </UDashboardNavbar>
     </template>
     <template #body>
@@ -71,9 +68,4 @@ const start = async () => {
       </div>
     </template>
   </UDashboardPanel>
-
-  <ChatToolsSidebar v-model:open="toolsOpen" :collapsed="toolsCollapsed" :lg="lg">
-    <ChatToolsPanel :tools="[]" />
-  </ChatToolsSidebar>
-  </div>
 </template>

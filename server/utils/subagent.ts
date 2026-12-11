@@ -44,7 +44,7 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
       agent: s(r.agent), source: s(r.agentSource, 'unknown'),
       status: STATUS.includes(r.status) ? r.status : 'running',
       ...(typeof r.step === 'number' ? { step: r.step } : {}),
-      task: s(r.task).slice(0, 200),
+      task: s(r.task),
       ...(error ? { error } : {}),
       items: all.slice(-KEEP), skipped: Math.max(0, all.length - KEEP),
       ...(isObj(u) ? { usage: { turns: n(u.turns), input: n(u.input), output: n(u.output), cacheRead: n(u.cacheRead), cacheWrite: n(u.cacheWrite), cost: n(u.cost), contextTokens: n(u.contextTokens) } } : {}),

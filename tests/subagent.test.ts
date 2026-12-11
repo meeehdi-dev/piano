@@ -23,9 +23,9 @@ describe('subagentView', () => {
     expect(v!.skipped).toBe(3)
     expect(v!.items[0]).toEqual({ type: 'text', text: 't3' })
   })
-  it('text: 3 lines, 300 chars; task 200', () => {
+  it('text: 3 lines, 300 chars; task in full', () => {
     const [v] = sv({ results: [res({ task: 'x'.repeat(500), messages: [asst({ type: 'text', text: 'a\nb\nc\nd' }, { type: 'text', text: 'y'.repeat(400) })] })] })!
-    expect(v!.task).toHaveLength(200)
+    expect(v!.task).toHaveLength(500)
     expect(v!.items[0]).toEqual({ type: 'text', text: 'a\nb\nc' })
     expect((v!.items[1] as any).text).toHaveLength(300)
   })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { argBlocks, fence, langFromPath, resultView } from '../app/utils/toolView'
+import { argBlocks, fence, langFromPath, resultView, toolIcon, visibleAgents } from '../app/utils/toolView'
 
 describe('fence', () => {
   it('is one backtick longer than the longest run', () => {
@@ -92,5 +92,23 @@ describe('chat tools', () => {
   it('results are md with hard breaks', () => {
     expect(resultView('send_chat', 'a\nb').blocks).toEqual([{ kind: 'md', text: 'a  \nb' }])
     expect(resultView('new_chat', 'Started <#chat:x>').blocks[0]!.kind).toBe('md')
+  })
+})
+
+describe('toolIcon / visibleAgents', () => {
+  it('icons', async () => {
+    const { icons } = await import('@iconify-json/lucide')
+    for (const n of ['bash', 'read', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content', 'get_search_content', 'subagent', 'questionnaire', 'workflow_question', 'send_chat', 'new_chat', 'workflow_git', 'workflow_check', 'nope']) {
+      const i = toolIcon(n).replace('i-lucide-', '')
+      expect(icons.icons[i] ?? icons.aliases?.[i], i).toBeTruthy()
+    }
+    expect(toolIcon('nope')).toBe('i-lucide-wrench')
+  })
+  it('visibleAgents', () => {
+    const s = (...x: string[]) => x.map(status => ({ status }))
+    expect(visibleAgents(s('completed', 'running'))).toEqual([0, 1])
+    expect(visibleAgents(s('completed', 'running', 'completed', 'completed', 'failed'))).toEqual([1, 3, 4])
+    expect(visibleAgents(s('running', 'pending', 'running', 'running'))).toEqual([0, 1, 2])
+    expect(visibleAgents(s('completed', 'completed', 'completed', 'completed'))).toEqual([1, 2, 3])
   })
 })

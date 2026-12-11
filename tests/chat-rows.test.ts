@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeLiveTools, messageText, toolNeighbors, toolsSinceLastUser } from '../app/utils/chatRows'
+import { mergeLiveTools, messageText, toolNeighbors } from '../app/utils/chatRows'
 
 const tool = (id: string, result?: string) => ({ type: 'tool' as const, id, name: 'web_search', args: {}, ...(result ? { result } : {}) })
 
@@ -15,24 +15,6 @@ describe('mergeLiveTools', () => {
     const { messages, rest } = mergeLiveTools(msgs, [])
     expect(messages[0]!.parts).toEqual([tool('a', 'saved')])
     expect(rest).toEqual([])
-  })
-})
-
-describe('toolsSinceLastUser', () => {
-  const row = (role: 'user' | 'assistant', parts: any[], queued?: boolean) => ({ role, parts, queued })
-  const u = (queued?: boolean) => row('user', [{ type: 'text', text: 'x' }], queued)
-  it('returns tools after the last user row, in order', () => {
-    const rows = [u(), row('assistant', [tool('a')]), u(), row('assistant', [tool('b'), tool('c')]), row('assistant', [tool('d')])]
-    expect(toolsSinceLastUser(rows).map(t => t.id)).toEqual(['b', 'c', 'd'])
-  })
-  it('a queued user row does not reset', () => {
-    expect(toolsSinceLastUser([u(), row('assistant', [tool('a')]), u(true)]).map(t => t.id)).toEqual(['a'])
-  })
-  it('a trailing sent user row empties the list', () => {
-    expect(toolsSinceLastUser([u(), row('assistant', [tool('a')]), u()])).toEqual([])
-  })
-  it('without a user row returns all tools', () => {
-    expect(toolsSinceLastUser([row('assistant', [tool('a')]), row('assistant', [tool('b')])]).map(t => t.id)).toEqual(['a', 'b'])
   })
 })
 

@@ -13,6 +13,12 @@ const busy = inject<Ref<boolean> | null>('piano:childModal', null)
 watch(childId, (v) => { if (busy) busy.value = !!v })
 
 const active = (s: SubagentView['status']) => s === 'pending' || s === 'running'
+const shown = computed(() => visibleAgents(props.agents))
+const hidden = computed(() => props.agents.flatMap((a, i) => (shown.value.includes(i) ? [] : [a])))
+const running = computed(() => props.agents.filter(a => active(a.status)).length)
+const failed = computed(() => props.agents.filter(a => bad(a.status)).length)
+const done = computed(() => props.agents.length - running.value - failed.value)
+const statusIcon = (s: SubagentView['status']) => active(s) ? 'i-lucide-loader-circle' : bad(s) ? 'i-lucide-x' : 'i-lucide-check'
 const bad = (s: SubagentView['status']) => s === 'failed' || s === 'aborted'
 const usageLine = (a: SubagentView) => {
   const u = a.usage
@@ -30,28 +36,43 @@ const usageLine = (a: SubagentView) => {
 
 <template>
   <div class="space-y-2">
-    <div v-for="(a, i) in agents" :key="i" class="space-y-1 rounded-md bg-(--ui-bg-base) p-2 text-xs">
-      <div class="flex items-center gap-1.5">
-        <UIcon v-if="active(a.status)" name="i-lucide-loader-circle" class="size-3.5 shrink-0 animate-spin text-warning motion-reduce:animate-none" aria-hidden="true" />
-        <UIcon v-else-if="bad(a.status)" name="i-lucide-x" class="size-3.5 shrink-0 text-error" aria-hidden="true" />
-        <UIcon v-else name="i-lucide-check" class="size-3.5 shrink-0 text-success" aria-hidden="true" />
-        <span class="font-semibold text-highlighted">{{ a.agent }}</span>
-        <span class="text-muted">({{ a.source }})</span>
-        <span v-if="a.step" class="text-muted">step {{ a.step }}</span>
-        <span v-if="active(a.status)" class="text-warning">[{{ a.status }}]</span>
-        <span v-else-if="bad(a.status)" class="text-error">[{{ a.status }}]</span>
-      </div>
-      <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
-      <template v-else>
-        <p v-if="a.skipped > 0" class="text-muted">… {{ a.skipped }} earlier items</p>
-        <template v-for="(it, j) in a.items" :key="j">
-          <p v-if="it.type === 'text'" class="whitespace-pre-wrap break-words text-toned">{{ it.text }}</p>
-          <ChatToolCall v-else :tool="it" :running="active(a.status) && it.result === undefined" class="bg-(--ui-bg-panel)" @open="childId = it.id" />
-        </template>
-        <p v-if="!a.items.length && !a.skipped" class="text-muted">(no output)</p>
+    <!-- Parallel agents: columns split by vertical separators (owner's request, an exception to the no-divider rule) -->
+    <div class="flex flex-col gap-3 rounded-md bg-(--ui-bg-base) p-2 text-xs sm:flex-row sm:gap-0">
+      <template v-for="(i, n) in shown" :key="i">
+        <USeparator v-if="n" orientation="vertical" class="hidden self-stretch px-2 sm:flex" />
+        <div v-for="a in [agents[i]!]" :key="0" class="flex min-w-0 flex-1 flex-col gap-1">
+          <div class="flex items-center gap-1.5">
+            <span class="font-semibold text-highlighted">{{ a.agent }}</span>
+            <span class="text-muted">({{ a.source }})</span>
+            <span v-if="a.step" class="text-muted">step {{ a.step }}</span>
+          </div>
+          <p v-if="a.task" class="whitespace-pre-wrap break-words text-muted">{{ a.task }}</p>
+          <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
+          <template v-else>
+            <p v-if="a.skipped > 0" class="text-muted">… {{ a.skipped }} earlier items</p>
+            <template v-for="(it, j) in a.items" :key="j">
+              <p v-if="it.type === 'text'" class="whitespace-pre-wrap break-words text-toned">{{ it.text }}</p>
+              <ChatToolCall v-else :tool="it" :running="active(a.status) && it.result === undefined" class="bg-(--ui-bg-panel)" @open="childId = it.id" />
+            </template>
+            <p v-if="!a.items.length && !a.skipped" class="text-muted">(no output)</p>
+          </template>
+          <div class="mt-auto flex items-center gap-1.5 pt-1" :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'">
+            <UIcon :name="statusIcon(a.status)" class="size-3.5 shrink-0" :class="active(a.status) && 'animate-spin motion-reduce:animate-none'" aria-hidden="true" />
+            <span>{{ a.status }}</span>
+            <span v-if="usageLine(a)" class="min-w-0 truncate text-dimmed">· {{ usageLine(a) }}</span>
+          </div>
+        </div>
       </template>
-      <p v-if="usageLine(a)" class="text-dimmed">{{ usageLine(a) }}</p>
     </div>
-  <ChatToolModal v-model="childId" :tools="children" :nav-ids="childNav" :running-ids="childRunning" z="z-60" />
+    <div v-if="agents.length > 1" class="flex flex-wrap items-center gap-3 text-xs text-muted">
+      <span v-if="running" class="inline-flex items-center gap-1"><UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin text-warning motion-reduce:animate-none" aria-hidden="true" />{{ running }} running</span>
+      <span v-if="done" class="inline-flex items-center gap-1"><UIcon name="i-lucide-check" class="size-3.5 text-success" aria-hidden="true" />{{ done }} done</span>
+      <span v-if="failed" class="inline-flex items-center gap-1"><UIcon name="i-lucide-x" class="size-3.5 text-error" aria-hidden="true" />{{ failed }} failed</span>
+      <span v-for="(a, k) in hidden" :key="k" class="inline-flex items-center gap-1 rounded-md bg-(--ui-bg-base) px-1.5 py-0.5">
+        <UIcon :name="statusIcon(a.status)" class="size-3" :class="active(a.status) ? 'animate-spin text-warning motion-reduce:animate-none' : bad(a.status) ? 'text-error' : 'text-success'" aria-hidden="true" />
+        {{ a.agent }}
+      </span>
+    </div>
+    <ChatToolModal v-model="childId" :tools="children" :nav-ids="childNav" :running-ids="childRunning" z="z-60" />
   </div>
 </template>

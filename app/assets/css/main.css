@@ -91,3 +91,14 @@
   color: var(--ui-text-dimmed);
   user-select: none;
 }
+
+/* tool card status glow: a typed property so the colour (not the gradient) can transition */
+@property --tool-glow {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+.tool-glow {
+  background-image: radial-gradient(ellipse 60% 160% at 100% 100%, var(--tool-glow), transparent);
+  transition: --tool-glow 0.6s ease;
+}

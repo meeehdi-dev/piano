@@ -78,7 +78,7 @@ watch([connection, chatStatus, alive], () => {
 }, { immediate: true })
 onBeforeUnmount(() => { conn.value = null })
 
-// --- tools sidebar: every tool since the last sent user message; mobile slide-over closes when the user sends
+// --- tool calls: subagent details are cached so they survive the live state ending
 const agentCache = new Map<string, SubagentView[]>()
 watch(() => live.value.tools, (ts) => { for (const t of ts ?? []) if (t.agents) agentCache.set(t.id, t.agents) }, { deep: true, immediate: true })
 const thinking = computed(() => !!live.value.thinking && !live.value.text && !live.value.tools?.length)
@@ -87,10 +87,6 @@ type Tool = Extract<ChatMessage['parts'][number], { type: 'tool' }>
 const toolId = ref<string>()
 const withAgents = (t: Tool) => t.agents ? t : { ...t, agents: agentCache.get(t.id) }
 const allTools = computed(() => rows.value.flatMap(r => r.parts.filter((p): p is Tool => p.type === 'tool')).map(withAgents))
-const tools = computed(() => toolsSinceLastUser(rows.value).map(t => t.agents ? t : { ...t, agents: agentCache.get(t.id) }))
-const { collapsed: toolsCollapsed, lg, open: toolsOpen, expanded: toolsExpanded, toggle: toggleTools } = useToolsSidebar()
-watch(id, () => { toolsOpen.value = false })
-watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
 const textOf = (m: ChatMessage) => m.parts.flatMap(x => x.type === 'text' ? [x.text] : []).join('\n')
 const stamp = (t: number) => { const d = new Date(t); return { datetime: d.toISOString(), title: d.toLocaleString() } }
@@ -264,7 +260,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
 <template>
   <div class="flex min-w-0 flex-1">
-  <UDashboardPanel class="scroll-shadow" :ui="{ body: ['p-0 sm:p-0 gap-0', !toolsCollapsed && 'lg:rounded-tr-lg'] }">
+  <UDashboardPanel class="scroll-shadow" :ui="{ body: 'p-0 sm:p-0 gap-0' }">
     <template #header>
       <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
         <template #leading>
@@ -280,7 +276,6 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               </span>
             </span>
           </UTooltip>
-          <ChatToolsToggle :expanded="toolsExpanded" @click="toggleTools" />
         </template>
       </UDashboardNavbar>
     </template>
@@ -308,7 +303,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <div v-if="part.type === 'reasoning'" class="text-xs/5 italic text-dimmed [&_*]:text-xs/5! [&_*]:text-dimmed!">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
               </div>
-              <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id; track('tool-modal.open-chat')" />
+              <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="withAgents(part)" :running="runningIds.has(part.id)" @open="toolId = part.id; track('tool-modal.open-chat')" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
                 <template v-for="u in [userView(part.text)]" :key="0">
@@ -367,11 +362,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       </div>
     </template>
   </UDashboardPanel>
-
-  <ChatToolsSidebar v-if="found" v-model:open="toolsOpen" :collapsed="toolsCollapsed" :lg="lg">
-    <ChatToolsPanel :tools="tools" :running="live.status === 'running'" @open="toolId = $event; track('tool-modal.open-panel')" />
-  </ChatToolsSidebar>
-  <ChatToolModal v-model="toolId" :tools="allTools" :nav-ids="tools.map(t => t.id)" :running-ids="runningIds" />
+  <ChatToolModal v-model="toolId" :tools="allTools" :nav-ids="allTools.map(t => t.id)" :running-ids="runningIds" />
   <ChatFileViewer />
   </div>
 </template>

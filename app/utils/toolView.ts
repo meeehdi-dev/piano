@@ -149,3 +149,18 @@ export const resultView = (name: string, raw: string, diff?: string, args?: unkn
     default: return one(text(t))
   }
 }
+
+const ICONS: Record<string, string> = {
+  bash: 'terminal', read: 'file-text', edit: 'file-pen', write: 'file-plus', grep: 'search-code', find: 'file-search', ls: 'folder-open',
+  web_search: 'globe', fetch_content: 'link', get_search_content: 'link', subagent: 'bot', questionnaire: 'circle-help', workflow_question: 'circle-help',
+  send_chat: 'send', new_chat: 'message-square-plus', workflow_git: 'git-branch', workflow_check: 'list-checks',
+}
+export const toolIcon = (name: string) => `i-lucide-${ICONS[name] ?? 'wrench'}`
+
+/** Indexes (ascending) of the agents to show: active ones first, then the latest finished. */
+export const visibleAgents = (agents: { status: string }[], max = 3): number[] => {
+  const idx = agents.map((_, i) => i)
+  const act = (i: number) => agents[i]!.status === 'pending' || agents[i]!.status === 'running'
+  const picked = [...idx.filter(act), ...idx.filter(i => !act(i)).reverse()].slice(0, max)
+  return picked.sort((x, y) => x - y)
+}
