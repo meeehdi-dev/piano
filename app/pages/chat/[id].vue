@@ -305,7 +305,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', ui: { actions: 'gap-1' } }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article:has([data-slot=indicator])]:hidden [&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5 [&>[data-role=assistant]+[data-role=assistant]]:mt-1' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
-              <div v-if="part.type === 'reasoning'" class="text-xs/5 italic text-dimmed [&_*]:text-xs/5!">
+              <div v-if="part.type === 'reasoning'" class="text-xs/5 italic text-dimmed [&_*]:text-xs/5! [&_*]:text-dimmed!">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
               </div>
               <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id; track('tool-modal.open-chat')" />
