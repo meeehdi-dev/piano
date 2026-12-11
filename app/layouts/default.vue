@@ -62,14 +62,18 @@ const projectLive = (p: { id: string, repos: { path: string }[] }) => live([
   ...(isCollapsed(`repos:${p.id}`) ? p.repos.flatMap(r => repoChats(r.path)) : []),
 ])
 const repoLive = (path: string) => isCollapsed(`repo:${path}`) ? live(repoChats(path)) : []
+const agentLive = (a: { id: string, builtin: boolean }) => isCollapsed(`agent:${a.id}`) ? live(agentChats(a)) : []
 const chatsBadge = (list: ChatSummary[], name: string) => {
-  const n = shownOf(list)
+  const shown = shownOf(list)
+  // No active chat: count them all (the branch only held the "more chats" search).
+  const n = shown || list.length
+  const what = shown ? 'active ' : ''
   const blocked = list.filter(c => c.status === 'blocked').length
   const running = list.filter(c => c.status === 'running').length
   const note = [blocked && `${blocked} waiting`, running && `${running} running`].filter(Boolean).join(', ')
   return {
     n, status: blocked ? 'blocked' as const : running ? 'running' as const : undefined,
-    tip: `${n} active ${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
+    tip: `${n} ${what}${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
     label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}${note && `, ${note}`}`,
   }
 }
@@ -152,10 +156,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         :aria-current="newIn('agent', a.id) ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span>
                         <TreeBadge
-                          v-if="isCollapsed(`agent:${a.id}`) && shownOf(agentChats(a))" :id="`ag-${a.id}-badge`" icon="i-lucide-message-square"
-                          :count="chatsBadge(agentChats(a), a.name).n" :status="chatsBadge(agentChats(a), a.name).status" :tip="chatsBadge(agentChats(a), a.name).tip" :label="chatsBadge(agentChats(a), a.name).label"
+                          v-if="isCollapsed(`agent:${a.id}`) && agentChats(a).length" :id="`ag-${a.id}-badge`" icon="i-lucide-message-square"
+                          :count="chatsBadge(agentChats(a), a.name).n" :tip="chatsBadge(agentChats(a), a.name).tip" :label="chatsBadge(agentChats(a), a.name).label"
                           @click.stop.prevent="toggle(`agent:${a.id}`, `ag-${a.id}-strip`)"
                         />
+                        <ChatBadge v-for="c in agentLive(a)" :key="c.id" :chat="c" :in-bucket="a.builtin" />
                       </NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="agentItems(a)" :content="{ align: 'end' }">
@@ -168,8 +173,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     </div>
                   </UContextMenu>
                   <TreeBranch
-                    v-if="agentChats(a).length && (!isCollapsed(`agent:${a.id}`) || !shownOf(agentChats(a)))" :dom-id="`ag-${a.id}`" what="chats" :name="a.name" :level="1"
-                    :collapsible="!!shownOf(agentChats(a))" @toggle="toggle(`agent:${a.id}`, `ag-${a.id}-badge`)"
+                    v-if="agentChats(a).length && !isCollapsed(`agent:${a.id}`)" :dom-id="`ag-${a.id}`" what="chats" :name="a.name" :level="1"
+                    collapsible @toggle="toggle(`agent:${a.id}`, `ag-${a.id}-badge`)"
                   >
                     <ChatGroup :chats="agentChats(a)" :label="a.name" :level-class="tree1" />
                   </TreeBranch>
@@ -197,7 +202,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         :aria-current="newIn('project', p.id) ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <TreeBadge
-                          v-if="isCollapsed(`project:${p.id}`) && shownOf(projectChats(p.id))" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
+                          v-if="isCollapsed(`project:${p.id}`) && projectChats(p.id).length" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(projectChats(p.id), p.name).n" :tip="chatsBadge(projectChats(p.id), p.name).tip" :label="chatsBadge(projectChats(p.id), p.name).label"
                           @click.stop.prevent="toggle(`project:${p.id}`, `pr-${p.id}-strip`)"
                         />
@@ -219,8 +224,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     </div>
                   </UContextMenu>
                   <TreeBranch
-                    v-if="projectChats(p.id).length && (!isCollapsed(`project:${p.id}`) || !shownOf(projectChats(p.id)))" :dom-id="`pr-${p.id}`" what="chats" :name="p.name" :level="1"
-                    :collapsible="!!shownOf(projectChats(p.id))" @toggle="toggle(`project:${p.id}`, `pr-${p.id}-badge`)"
+                    v-if="projectChats(p.id).length && !isCollapsed(`project:${p.id}`)" :dom-id="`pr-${p.id}`" what="chats" :name="p.name" :level="1"
+                    collapsible @toggle="toggle(`project:${p.id}`, `pr-${p.id}-badge`)"
                   >
                     <ChatGroup :chats="projectChats(p.id)" :label="p.name" :level-class="p.repos.length && !isCollapsed(`repos:${p.id}`) ? tree1cont : tree1" />
                   </TreeBranch>
@@ -236,7 +241,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span>
                           <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" />
                         <TreeBadge
-                          v-if="isCollapsed(`repo:${r.path}`) && shownOf(repoChats(r.path))" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
+                          v-if="isCollapsed(`repo:${r.path}`) && repoChats(r.path).length" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(repoChats(r.path), r.name).n" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
                           @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
                         />
@@ -253,8 +258,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       </div>
                       </UContextMenu>
                       <TreeBranch
-                        v-if="repoChats(r.path).length && (!isCollapsed(`repo:${r.path}`) || !shownOf(repoChats(r.path)))" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"
-                        :collapsible="!!shownOf(repoChats(r.path))" @toggle="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-badge`)"
+                        v-if="repoChats(r.path).length && !isCollapsed(`repo:${r.path}`)" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"
+                        collapsible @toggle="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-badge`)"
                       >
                         <ChatGroup :chats="repoChats(r.path)" :label="r.name" :level-class="tree2" />
                       </TreeBranch>

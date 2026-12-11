@@ -2,13 +2,14 @@
 import type { ChatSummary } from '#shared/types/chat'
 
 // A live (running/blocked) or unread chat inside a collapsed branch: opens it directly.
-const props = defineProps<{ chat: ChatSummary }>()
+// `inBucket`: listed under General (see chatKeys).
+const props = defineProps<{ chat: ChatSummary, inBucket?: boolean }>()
 const title = computed(() => props.chat.title || 'New chat')
 const { projects } = useProjects()
 const { expand } = useTreeCollapse()
 // Explicit expand: the layout's open-chat watcher skips it when the chat's branch keys match the open chat's.
 const open = () => {
-  expand(chatKeys(props.chat, projects.value, false))
+  expand(chatKeys(props.chat, projects.value, props.inBucket))
   void navigateTo(`/chat/${props.chat.id}`)
 }
 </script>
