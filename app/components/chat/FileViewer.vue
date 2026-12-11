@@ -6,7 +6,7 @@ const isMd = computed(() => /\.(md|markdown)$/i.test(name.value))
 const raw = ref(false)
 const track = useTrack()
 const media = computed(() => view.value ? mediaOf(view.value.path) : null)
-const rawUrl = computed(() => view.value && `/api/files/raw?${new URLSearchParams({ path: view.value.path, ...(view.value.cwd ? { cwd: view.value.cwd } : {}) })}`)
+const rawUrl = computed(() => view.value && rawFileUrl(view.value.path, view.value.cwd))
 
 interface FileRes { path: string; size: number; text?: string; binary?: boolean; truncated?: boolean }
 const file = ref<FileRes>()

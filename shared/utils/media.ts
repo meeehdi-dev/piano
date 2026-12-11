@@ -14,3 +14,6 @@ export const mediaOf = (path: string): { type: string; kind: MediaKind } | null 
   const m = MEDIA[path.split('/').pop()?.split('.').pop()?.toLowerCase() ?? '']
   return m && /\.[^/]+$/.test(path) ? { type: m[0], kind: m[1] } : null
 }
+
+/** URL streaming a previewable file inline (server/api/files/raw.get.ts). */
+export const rawFileUrl = (path: string, cwd?: string) => '/api/files/raw?' + new URLSearchParams({ path, ...(cwd ? { cwd } : {}) })

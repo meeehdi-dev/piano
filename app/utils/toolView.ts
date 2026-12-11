@@ -2,6 +2,7 @@ import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { editRows, diffRows, type DiffRow } from './diffRows'
 import { hardBreaks } from './breaks'
 import { subagentSteps } from './subagentArgs'
+import { mediaOf } from '../../shared/utils/media'
 
 export type Block =
   | { kind: 'md'; label?: string; meta?: string; text: string }
@@ -164,4 +165,10 @@ export const visibleAgents = (agents: { status: string }[], max = 3): number[] =
   const act = (i: number) => agents[i]!.status === 'pending' || agents[i]!.status === 'running'
   const picked = [...idx.filter(act), ...idx.filter(i => !act(i)).reverse()].slice(0, max)
   return picked.sort((x, y) => x - y)
+}
+
+/** Path of a finished, successful `read` of an image or pdf (shown as a preview, not text), else ''. */
+export const readMedia = (t: { name: string; args?: unknown; result?: string; isError?: boolean }) => {
+  const p = isObj(t.args) && str(t.args.path) ? t.args.path : ''
+  return t.name === 'read' && p && t.result !== undefined && !t.isError && ['image', 'pdf'].includes(mediaOf(p)?.kind ?? '') ? p : ''
 }

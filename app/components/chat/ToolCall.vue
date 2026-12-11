@@ -9,8 +9,7 @@ const path = computed(() => {
 const emit = defineEmits<{ open: [] }>()
 const cwd = inject<Ref<string | undefined>>('fileCwd', ref(undefined))
 // A successful read of an image/pdf opens the file lightbox instead of the tool modal.
-const lightbox = computed(() => props.tool.name === 'read' && path.value && props.tool.result !== undefined && !props.tool.isError && ['image', 'pdf'].includes(mediaOf(path.value)?.kind ?? ''))
-const onOpen = () => lightbox.value ? openFile(path.value, undefined, cwd.value) : emit('open')
+const onOpen = () => readMedia(props.tool) ? openFile(path.value, undefined, cwd.value) : emit('open')
 // Answered questionnaire: Q → A inline under the header.
 const qa = computed(() => {
   const t = props.tool

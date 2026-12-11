@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { argBlocks, fence, langFromPath, resultView, toolIcon, visibleAgents } from '../app/utils/toolView'
+import { argBlocks, fence, langFromPath, readMedia, resultView, toolIcon, visibleAgents } from '../app/utils/toolView'
 
 describe('fence', () => {
   it('is one backtick longer than the longest run', () => {
@@ -110,5 +110,20 @@ describe('toolIcon / visibleAgents', () => {
     expect(visibleAgents(s('completed', 'running', 'completed', 'completed', 'failed'))).toEqual([1, 3, 4])
     expect(visibleAgents(s('running', 'pending', 'running', 'running'))).toEqual([0, 1, 2])
     expect(visibleAgents(s('completed', 'completed', 'completed', 'completed'))).toEqual([1, 2, 3])
+  })
+})
+
+describe('readMedia', () => {
+  const r = (path: string, extra = {}) => readMedia({ name: 'read', args: { path }, result: 'Read image file', ...extra })
+  it('finished image/pdf reads', () => {
+    expect(r('/a/b.PNG')).toBe('/a/b.PNG')
+    expect(r('doc.pdf')).toBe('doc.pdf')
+  })
+  it('not text, video, errors, running or other tools', () => {
+    expect(r('a.ts')).toBe('')
+    expect(r('a.mp4')).toBe('')
+    expect(r('a.png', { isError: true })).toBe('')
+    expect(r('a.png', { result: undefined })).toBe('')
+    expect(readMedia({ name: 'edit', args: { path: 'a.png' }, result: 'ok' })).toBe('')
   })
 })
