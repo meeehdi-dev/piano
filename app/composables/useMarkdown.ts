@@ -4,6 +4,7 @@ import footnotes from 'comark/plugins/footnotes'
 import linkify from 'comark/plugins/linkify'
 import security from 'comark/plugins/security'
 import taskList from 'comark/plugins/task-list'
+import { parseAttachmentPath, pathRe } from '../../shared/utils/attachments'
 import { findChatRefs, chatIdOf } from '../../shared/utils/chatRefs'
 import { findPaths, parseFileRef, type FileRef } from '../../shared/utils/filePaths'
 import shiki from '@comark/plugin-shiki/core'
@@ -40,6 +41,35 @@ const chatLinks = defineComarkPlugin(() => ({
       return [tag, a, ...kids.map(prefix)] as Node
     }
     for (let i = skip; i < nodes.length; i++) nodes[i] = section ? prefix(plain(nodes[i]!)) : plain(nodes[i]!)
+  },
+}))
+
+/** Uploaded attachment paths in text become `attachment-badge` nodes (no children, so later plugins leave them alone). */
+const attachments = defineComarkPlugin(() => ({
+  name: 'attachments',
+  post(state) {
+    const nodes = state.tree.nodes
+    const skip = state.reusableNodes?.length ?? 0
+    const walk = (n: Node): Node[] => {
+      if (typeof n === 'string') {
+        const out: Node[] = []
+        let at = 0
+        for (const m of n.matchAll(pathRe())) {
+          if (!parseAttachmentPath(m[2]!)) continue
+          const start = m.index + m[1]!.length
+          if (start > at) out.push(n.slice(at, start))
+          out.push(['attachment-badge', { path: m[2]! }] as Node)
+          at = start + m[2]!.length
+        }
+        if (at < n.length) out.push(n.slice(at))
+        return out
+      }
+      if (!Array.isArray(n)) return [n]
+      const [tag, attrs, ...kids] = n
+      if (tag === 'pre' || tag === 'code' || tag === 'a') return [n]
+      return [[tag, attrs, ...kids.flatMap(k => walk(k as Node))] as Node]
+    }
+    nodes.splice(skip, Infinity, ...nodes.slice(skip).flatMap(walk))
   },
 }))
 
@@ -136,7 +166,7 @@ const footnoteRefs = defineComarkPlugin(() => ({
   }],
 }))
 
-const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), filePaths(), chatRefs(), externalLinks({ target: '_blank' }), security()]
+const basePlugins = [linkify(), taskList(), footnoteRefs(), footnotes({ hr: false }), chatLinks(), attachments(), filePaths(), chatRefs(), externalLinks({ target: '_blank' }), security()]
 
 /** Grammars and themes load on first parse, as their own chunk. */
 let optionsP: Promise<ParserOptions> | undefined

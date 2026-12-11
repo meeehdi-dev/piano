@@ -26,12 +26,9 @@ export const toolNeighbors = (ids: string[], id?: string) => {
   return i < 0 ? {} : { prev: ids[i - 1], next: ids[i + 1] }
 }
 
-/** What a user bubble shows: `[from …]` header and attachment paths split off. */
-export const userView = (raw: string) => {
-  const { from, text } = splitFrom(raw)
-  return { from, ...splitAttachments(text) }
-}
+/** What a user bubble shows: `[from …]` header split off; attachment paths stay inline (rendered as badges). */
+export const userView = splitFrom
 
 /** Copyable text of a row, as displayed: user text stripped, assistant text as raw markdown. */
 export const messageText = (r: { role: string; parts: ChatMessage['parts'] }) =>
-  r.parts.flatMap(p => p.type !== 'text' ? [] : [r.role === 'user' ? userView(p.text).text : p.text]).filter(Boolean).join('\n\n')
+  r.parts.flatMap(p => p.type !== 'text' ? [] : [r.role === 'user' ? splitAttachments(userView(p.text).text).text : p.text]).filter(Boolean).join('\n\n')

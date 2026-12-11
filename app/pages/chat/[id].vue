@@ -312,9 +312,6 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <template v-else-if="part.type === 'text' && message.role === 'user'">
                 <template v-for="u in [userView(part.text)]" :key="0">
                   <p v-if="u.from" class="mb-1 flex items-center gap-1 text-xs text-muted">from <ChatRef :id="u.from.id" /> · {{ u.from.place }}</p>
-                  <div v-if="u.files.length" class="flex flex-wrap gap-1.5" :class="u.text && 'mb-2'">
-                    <ChatAttachmentBadge v-for="f in u.files" :key="f.path" :file="f" />
-                  </div>
                   <ChatText v-if="u.text" :text="hardBreaks(u.text)" :streaming="false" />
                 </template>
               </template>

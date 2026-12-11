@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { fade } from 'comark/effects'
 import type { MarkdownDocument } from 'comark'
+import AttachmentBadge from './AttachmentBadge.vue'
 import ChatRef from './ChatRef.vue'
 import FileLink from './FileLink.vue'
 import { createLiveParser, parseLiveMarkdown, parseMarkdown, peekMarkdown } from '~/composables/useMarkdown'
@@ -38,6 +39,6 @@ onBeforeUnmount(() => { dead = true })
 </script>
 
 <template>
-  <MarkdownDocument v-if="tree" :value="tree" :streaming="streaming" :effects="effects" :components="streaming ? { ChatRef } : { FileLink, ChatRef }" class="min-w-0 space-y-2 break-words" />
+  <MarkdownDocument v-if="tree" :value="tree" :streaming="streaming" :effects="effects" :components="streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge }" class="min-w-0 space-y-2 break-words" />
   <p v-else class="min-w-0 whitespace-pre-wrap break-words">{{ text }}</p>
 </template>

@@ -167,6 +167,15 @@ describe('file links', () => {
     expect(links(doc)[0]?.[1]).toEqual({ path: '~/x.md' })
   })
 
+  it('turns attachment paths into inline attachment-badge nodes, not inside code', async () => {
+    const P = '/var/folders/x/T/piano-0b9f6f0e-1c2d-4e3f-8a4b-5c6d7e8f9a0b/shot.png'
+    const doc = await parseMarkdown(`see ${P} here`)
+    expect(tags(doc, 'attachment-badge').map(n => n[1])).toEqual([{ path: P }])
+    expect(tags(doc, 'file-link')).toEqual([])
+    expect(JSON.stringify(doc.nodes)).toContain('see ')
+    expect(tags(await parseMarkdown('`' + P + '`'), 'attachment-badge')).toEqual([])
+  })
+
   describe('chat refs', () => {
     const refs = (doc: any) => tags(doc, 'chat-ref')
     it('turns a token in text into a chat-ref surviving security()', async () => {
