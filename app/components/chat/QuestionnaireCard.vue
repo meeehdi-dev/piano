@@ -80,9 +80,9 @@ watch(step, () => nextTick(focusFirst))
       </div>
     </div>
 
-    <div v-if="!multi || step === steps - 1" class="flex gap-2">
-      <UButton label="Submit" :loading="busy" :disabled="busy" @click="submit" />
+    <div class="flex items-center gap-2">
+      <UButton v-if="!multi || step === steps - 1" label="Submit" :loading="busy" :disabled="busy" @click="submit" />
+      <UButton label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
     </div>
-    <UButton label="Cancel" color="neutral" variant="ghost" size="sm" :disabled="busy" @click="emit('answer', { cancelled: true })" />
   </div>
 </template>
