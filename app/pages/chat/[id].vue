@@ -181,6 +181,8 @@ const restore = async (pick?: { index: number; text: string }, rowId?: string) =
   } finally { restoring.value = false; restoringId.value = undefined }
 }
 watch(id, () => { pending.value = [] })
+// `/new` in the composer: a new chat in the same place, like the sidebar's new-chat.
+const newChat = () => { const c = chats.value.find(x => x.id === id.value); void navigateTo(c ? newChatPath(c) : '/') }
 // Esc stops the run like pi, unless it's closing an open modal/popover or cancelling IME composition.
 const onEsc = (e: KeyboardEvent) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) { track('key.stop'); void stop() }
@@ -312,7 +314,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
-        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', ui: { actions: 'gap-1' } }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article:has([data-slot=indicator])]:hidden [&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
+        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', ui: { actions: 'gap-1' } }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article:has([data-slot=indicator])]:hidden [&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5 [&>[data-role=assistant]+[data-role=assistant]]:mt-1' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
@@ -370,7 +372,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <pre v-for="[key, w] in widgetsAt('aboveEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <ChatDialogCard v-for="(d, i) in live.dialogs" :key="d.requestId" :dialog="d" :first="i === 0" :busy="answering.has(d.requestId)" @answer="answer(d.requestId, $event)" />
-        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" dequeue @submit="send" @stop="stop" @dequeue="track('key.restore-all'); restore()" />
+        <ChatComposer v-model="input" :history="history" v-model:model="model" :status="chatStatus" dequeue @submit="send" @command="newChat" @stop="stop" @dequeue="track('key.restore-all'); restore()" />
         <pre v-for="[key, w] in widgetsAt('belowEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <p v-if="statusLine" class="text-xs text-muted truncate">{{ statusLine }}</p>
       </UContainer>

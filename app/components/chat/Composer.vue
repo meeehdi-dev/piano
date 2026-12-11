@@ -4,7 +4,7 @@ import type { ChatModel } from '#shared/types/chat'
 import type { MarkdownLike } from '~/utils/composer-editor'
 
 const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string; history?: string[]; dequeue?: boolean }>(), { status: 'ready', history: () => [] })
-const emit = defineEmits<{ submit: []; stop: []; dequeue: [] }>()
+const emit = defineEmits<{ submit: []; stop: []; dequeue: []; command: [name: 'new'] }>()
 // RAW markdown with full temp paths: what is submitted, drafted and recalled from history.
 const text = defineModel<string>({ default: '' })
 const model = defineModel<ChatModel | null>('model', { default: null })
@@ -58,7 +58,20 @@ function onHistory(dir: 'up' | 'down') {
   editor()?.commands.focus(d < 0 ? 'start' : 'end')
 }
 
+// Slash commands piano handles itself; anything else (e.g. pi's own /commands) is sent as typed.
+const commands = [{ kind: 'command', name: 'new', label: '/new', description: 'Start a new chat', icon: 'i-lucide-square-pen' }] as const
+function runCommand(name: 'new') {
+  text.value = ''
+  emit('command', name)
+}
+const handlers = { command: { canExecute: () => true, isActive: () => false, execute: (_e: Editor, item: { name: 'new' }) => ({ run: () => runCommand(item.name) }) } }
+// Only a `/` at the very start of the message opens the menu.
+const menuRoot = () => document.body // outside the scrolling wrapper, so the menu isn't clipped
+const suggestion = { allow: ({ range }: { range: { from: number } }) => range.from === 1 }
+
 function onSubmit() {
+  const cmd = commands.find(c => text.value.trim() === c.label)
+  if (cmd) return runCommand(cmd.name)
   if (!uploading.value.length) emit('submit')
 }
 
@@ -254,8 +267,13 @@ onBeforeUnmount(() => {
             :extensions="extensions"
             :editor-props="editorProps"
             :ui="{ base: 'px-0 py-0 sm:px-0' }"
+            :handlers="handlers"
             @update:model-value="onUpdate"
-          />
+          >
+            <template #default="{ editor: e }">
+              <UEditorSuggestionMenu :editor="e" :items="[...commands] as any" :suggestion="suggestion" :filter-fields="['name']" :append-to="menuRoot" :options="{ placement: 'top-start' }" />
+            </template>
+          </UEditor>
         </div>
       </template>
       <template #footer>
