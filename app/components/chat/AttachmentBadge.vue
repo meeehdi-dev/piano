@@ -20,6 +20,7 @@ const open = ref(false)
       :to="!missing && !file.image ? uploadUrl(path) : undefined"
       :target="!missing && !file.image ? '_blank' : undefined"
       class="max-w-full align-middle"
+      :class="!missing && 'bg-(--ui-bg-panel) hover:bg-elevated'"
       @click="file.image && !missing && (open = true)"
     />
   </UTooltip>
