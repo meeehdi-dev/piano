@@ -24,12 +24,12 @@ const pending = ref<Pending[]>([])
 const lastSeq = () => messages.value.at(-1)?.seq ?? -1
 const open = computed(() => pending.value.filter(p => !messages.value.some(m => m.role === 'user' && m.seq > p.baseSeq && m.parts.some(x => x.type === 'text' && x.text === p.text))))
 
-type Row = { id: string; role: 'user' | 'assistant'; parts: ChatMessage['parts']; error?: string; live?: boolean; queued?: boolean; qIndex?: number; moved?: boolean }
+type Row = { id: string; role: 'user' | 'assistant'; parts: ChatMessage['parts']; createdAt?: number; error?: string; live?: boolean; queued?: boolean; qIndex?: number; moved?: boolean }
 // Dequeued bubbles stay a moment, showing "Moved to composer", before they go.
 const held = ref<Row[]>([])
 const rows = computed<Row[]>(() => {
   const merged = mergeLiveTools(messages.value, live.value.tools)
-  const out: Row[] = merged.messages.map(m => ({ id: m.id, role: m.role, parts: m.parts, error: m.error }))
+  const out: Row[] = merged.messages.map(m => ({ id: m.id, role: m.role, parts: m.parts, createdAt: m.createdAt, error: m.error }))
   const user = (p: { requestId?: string; text: string }, i: number, q: boolean, qIndex?: number): Row => ({ id: `opt-${p.requestId ?? `q${i}`}`, role: 'user', parts: [{ type: 'text', text: p.text }], queued: q, qIndex })
   open.value.filter(p => !p.queued).forEach((p, i) => out.push(user(p, i, false)))
   const l = live.value
@@ -105,6 +105,8 @@ watch(id, () => { toolsOpen.value = false })
 watch(() => tools.value.length, (n) => { if (!n) toolsOpen.value = false })
 
 const textOf = (m: ChatMessage) => m.parts.flatMap(x => x.type === 'text' ? [x.text] : []).join('\n')
+const stamp = (t: number) => { const d = new Date(t); return { datetime: d.toISOString(), title: d.toLocaleString() } }
+const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const lastTextIndex = (id: string) => rowById.value.get(id)?.parts.findLastIndex(p => p.type === 'text' && p.text.trim()) ?? -1
 const copiedId = ref<string>()
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
@@ -310,7 +312,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <div ref="content">
         <div ref="top" class="h-px" aria-hidden="true" />
         <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
-        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft' }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
+        <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', ui: { actions: 'gap-1' } }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
               <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
@@ -330,7 +332,8 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
               <template v-else-if="part.type === 'text'">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
                 <!-- After the last text part, not below trailing tools: copy only covers text. -->
-                <div v-if="i === lastTextIndex(message.id)" class="-ms-1.5 flex">
+                <div v-if="i === lastTextIndex(message.id)" class="flex gap-1">
+                  <time v-if="rowById.get(message.id)?.createdAt" class="self-center text-xs text-muted tabular-nums" v-bind="stamp(rowById.get(message.id)!.createdAt!)">{{ hhmm(rowById.get(message.id)!.createdAt!) }}</time>
                   <UTooltip text="Copy message">
                     <UButton size="sm" color="neutral" variant="ghost" aria-label="Copy message" :icon="copiedId === message.id ? 'i-lucide-copy-check' : 'i-lucide-copy'" @click="copyMessage(message.id)" />
                   </UTooltip>
@@ -353,6 +356,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
             <UTooltip v-if="message.role === 'user' && messageText(rowById.get(message.id) ?? { role: '', parts: [] })" text="Copy message">
               <UButton size="sm" color="neutral" variant="ghost" aria-label="Copy message" :icon="copiedId === message.id ? 'i-lucide-copy-check' : 'i-lucide-copy'" @click="copyMessage(message.id)" />
             </UTooltip>
+            <time v-if="message.role === 'user' && rowById.get(message.id)?.createdAt" class="text-xs text-muted tabular-nums" v-bind="stamp(rowById.get(message.id)!.createdAt!)">{{ hhmm(rowById.get(message.id)!.createdAt!) }}</time>
           </template>
         </UChatMessages>
         <p v-if="live.status === 'error' && live.error" class="mt-2 text-sm text-error" role="alert">{{ live.error }}</p>
