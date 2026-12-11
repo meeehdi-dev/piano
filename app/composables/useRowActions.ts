@@ -8,8 +8,13 @@ export const useRowActions = () => {
   const route = useRoute()
   const { remove: removeChat, moveToWorktree, closeWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
   const { guard } = useTrust()
-  const { refresh: refreshProjects, refreshGit } = useProjects()
-  const { remove: removeAgent } = useAgents()
+  const { projects, refresh: refreshProjects, refreshGit, reorder: reorderProjects, reorderRepos } = useProjects()
+  const { agents, remove: removeAgent, reorder: reorderAgents } = useAgents()
+  /** Move up / down items for `key` within `keys`. */
+  const moveItems = (keys: string[], key: string, reorder: (k: string[]) => unknown) => [
+    { label: 'Move up', icon: 'i-lucide-arrow-up', disabled: keys[0] === key, onSelect: () => { const n = shiftKey(keys, key, -1); if (n) void reorder(n) } },
+    { label: 'Move down', icon: 'i-lucide-arrow-down', disabled: keys.at(-1) === key, onSelect: () => { const n = shiftKey(keys, key, 1); if (n) void reorder(n) } },
+  ]
 
   const { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
   const chatDeleting = useState('ra-chat-deleting', () => false)
@@ -208,18 +213,21 @@ export const useRowActions = () => {
     } catch (e) { fail(e, 'Could not remove the repo.') } finally { repoRemoving.value = false }
   }
   const repoItems = (p: Project, path: string) => [[
+    ...moveItems(p.repos.map(r => r.path), path, k => reorderRepos(p.id, k)),
     { label: 'Remove repo', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => { repoPending.value = { project: p, path } } },
   ]]
 
   const projectItems = (p: Project) => [[
+    ...moveItems(projects.value.map(x => x.id), p.id, reorderProjects),
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
     { label: 'Add repo…', icon: 'i-lucide-folder-plus', onSelect: () => openRepoPicker(p) },
     { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },
   ]]
 
   const agentItems = (a: Agent) => [[
+    ...moveItems(agents.value.map(x => x.id), a.id, reorderAgents),
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
-    ...(a.builtin ? [] : [{ label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) }]),
+    { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
   ]]
 
   return {

@@ -24,5 +24,19 @@ export const useProjects = () => {
     void refresh()
     return p
   }
-  return { projects, refresh, gitStats, refreshGit, fetchGit, create, update }
+  const put = async (url: string, body: object, what: string) => {
+    try { await $fetch(url, { method: 'PUT', body }) } catch { useToast().add({ title: `Could not reorder ${what}`, color: 'error' }) }
+    await refresh()
+  }
+  /** Optimistic reorder. */
+  const reorder = async (ids: string[]) => {
+    const by = new Map(projects.value.map(p => [p.id, p]))
+    projects.value = ids.flatMap(id => by.get(id) ?? [])
+    await put('/api/projects/order', { ids }, 'projects')
+  }
+  const reorderRepos = async (id: string, paths: string[]) => {
+    projects.value = projects.value.map(p => p.id === id ? { ...p, repos: paths.flatMap(path => p.repos.find(r => r.path === path) ?? []) } : p)
+    await put(`/api/projects/${id}/repos/order`, { paths }, 'repos')
+  }
+  return { projects, refresh, gitStats, refreshGit, fetchGit, create, update, reorder, reorderRepos }
 }

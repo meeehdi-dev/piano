@@ -82,7 +82,7 @@ const run = async (message) => {
     await new Promise((r) => dialogs.set('qn1', (c) => { log({ kind: 'got', id: 'qn1', response: c }); r() }))
   } else if (message.includes('newchat')) {
     // 'newchat:<json>' sends piano:new_chat with that JSON (default: General); always asks for targets first
-    const raw = message.includes('newchat:') ? message.slice(message.indexOf('newchat:') + 8) : JSON.stringify({ target: 'general', prompt: 'hello there' })
+    const raw = message.includes('newchat:') ? message.slice(message.indexOf('newchat:') + 8) : JSON.stringify({ target: 'agent:general', prompt: 'hello there' })
     out({ type: 'extension_ui_request', id: 'nt1', method: 'input', title: 'piano:targets', placeholder: '' })
     out({ type: 'extension_ui_request', id: 'nc1', method: 'input', title: 'piano:new_chat', placeholder: raw })
     await Promise.all(['nt1', 'nc1'].map((id) => new Promise((r) => dialogs.set(id, r))))

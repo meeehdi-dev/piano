@@ -10,8 +10,8 @@ const { agents } = useAgents()
 const target = computed(() => {
   const q = (v: unknown) => typeof v === 'string' ? v : ''
   const repo = q(route.query.cwd), pid = q(route.query.project), aid = q(route.query.agent)
-  const a = aid ? agents.value.find(a => a.id === aid) : undefined
-  if (a) return { cwd: a.builtin ? undefined : a.cwd, name: a.name, icon: `i-lucide-${a.icon ?? 'bot'}`, repo: undefined }
+  const a = aid ? agents.value.find(a => a.id === aid) : repo || pid ? undefined : agents.value[0] // no target: the first agent
+  if (a) return { cwd: a.cwd, name: a.name, icon: `i-lucide-${a.icon ?? 'bot'}`, repo: undefined }
   if (repo) {
     for (const p of projects.value) { const r = p.repos.find(r => r.path === repo); if (r) return { cwd: repo, name: p.name, icon: `i-lucide-${p.icon ?? 'folder'}`, repo: r.name } }
   }

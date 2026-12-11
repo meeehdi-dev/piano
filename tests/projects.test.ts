@@ -86,6 +86,21 @@ describe('project icons', () => {
   })
 })
 
+describe('reorder', () => {
+  it('projects and repos follow the given order', async () => {
+    const s = setup()
+    const a = await go(s.p.create('A')); const b = await go(s.p.create('B'))
+    await go(s.p.reorder([b.id, a.id]))
+    expect((await go(s.p.list())).map((x) => x.name)).toEqual(['B', 'A'])
+    const r1 = s.repo('r1'); const r2 = s.repo('r2')
+    await go(s.p.addRepo(a.id, r1)); await go(s.p.addRepo(a.id, r2))
+    await go(s.p.reorderRepos(a.id, [r2, r1]))
+    expect((await go(s.p.get(a.id))).repos.map((x) => x.path)).toEqual([r2, r1])
+    expect((await fail(s.p.reorderRepos('nope', [])))._tag).toBe('NotFound')
+    expect((await fail(s.p.reorder('x')))._tag).toBe('BadRequest')
+  })
+})
+
 describe('repos', () => {
   it('remove repo and delete project', async () => {
     const s = setup()

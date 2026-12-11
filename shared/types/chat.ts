@@ -54,7 +54,7 @@ export interface ChatDialog {
 export interface ChatRef { id: string; title: string; place: string; status: ChatStatus; active: boolean; updatedAt: number }
 
 /** A place the `new_chat` tool can start a chat in. */
-export interface ChatTarget { id: string; label: string; kind: 'general' | 'agent' | 'project' | 'repo'; cwd: string }
+export interface ChatTarget { id: string; label: string; kind: 'agent' | 'project' | 'repo'; cwd: string }
 
 export interface ChatLive {
   /** Streamed partial answer so far (empty when idle). */

@@ -5,7 +5,10 @@ const props = defineProps<{ chats: ChatSummary[], levelClass: string, label: str
 const route = useRoute()
 const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
 const vis = computed(() => visibleChats(props.chats, openId.value))
-const days = computed(() => dateGroups(vis.value.shown))
+const keys = computed(() => vis.value.shown.filter(c => c.active).map(c => c.id))
+const { reorder } = useChats()
+const { attrs, bar } = useDragSort()
+const scope = computed(() => `chats:${props.label}`)
 const open = ref(false)
 const ra = useRowActions()
 const confirmId = ref<string>()
@@ -27,11 +30,9 @@ const groups = computed(() => [{
 </script>
 
 <template>
-  <template v-for="g in days" :key="g.label">
-    <!-- Not clickable: no branch curve, only the straight line continuing down. -->
-    <li :class="[levelClass, 'before:hidden']"><h3 class="px-2 pt-1 text-xs font-medium text-muted"><span class="sr-only">{{ label }} </span>{{ g.label }}</h3></li>
-    <li v-for="c in g.items" :key="c.id" :class="levelClass"><ChatRow :chat="c" /></li>
-  </template>
+  <li v-for="c in vis.shown" :key="c.id" :class="levelClass" v-bind="c.active ? attrs(scope, c.id, keys, reorder) : {}">
+    <ChatRow :chat="c" :siblings="keys" /><DropBar :at="bar(scope, c.id)" />
+  </li>
   <li v-if="vis.hidden > 0" :class="levelClass">
     <button
       type="button" class="flex w-full items-center gap-2 rounded-md py-1.5 ps-2 text-xs text-muted hover:bg-elevated"

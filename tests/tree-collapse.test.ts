@@ -10,8 +10,8 @@ describe('toggleKey', () => {
 
 describe('chatKeys', () => {
   const projects = [{ id: 'p1', repos: [{ path: '/r' }] }, { id: 'p2', repos: [] }]
-  it('agent chat', () => expect(chatKeys({ agent: 'x' }, projects, false)).toEqual(['agent:x']))
-  it('project chat', () => expect(chatKeys({ project: 'p2' }, projects, false)).toEqual(['project:p2']))
-  it('repo chat includes its repos branch', () => expect(chatKeys({ repo: '/r' }, projects, false)).toEqual(['repo:/r', 'repos:p1']))
-  it('bucket chat', () => expect(chatKeys({}, projects, true)).toEqual(['agent:general']))
+  it('agent chat', () => expect(chatKeys({ agent: 'x' }, projects)).toEqual(['agent:x']))
+  it('project chat', () => expect(chatKeys({ project: 'p2' }, projects)).toEqual(['project:p2']))
+  it('repo chat includes its repos branch', () => expect(chatKeys({ repo: '/r' }, projects)).toEqual(['repo:/r', 'repos:p1']))
+  it('no place', () => expect(chatKeys({}, projects)).toEqual([]))
 })

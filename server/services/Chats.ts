@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, watch as fsWatch } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, watch as fsWatch } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type {
@@ -10,7 +10,7 @@ import { firstLine, pageOf, stripFrom, type RateLimit, type SessionView } from '
 import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
-import { Agents, GENERAL_ID } from './Agents'
+import { Agents } from './Agents'
 import { Db } from './Db'
 import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
@@ -70,7 +70,7 @@ export interface MakeChatsDeps {
   gitExec?: Exec
 }
 
-const UPSERT_ACTIVE = 'INSERT INTO chat_active (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET at = excluded.at'
+const UPSERT_ACTIVE = 'INSERT INTO chat_active (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING' // a send to an active chat keeps its place; create / re-activation lands on top
 const UPSERT_SEEN = 'INSERT INTO session_seen (session_id, seen_at) VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET seen_at = excluded.seen_at'
 
 export const makeChats = (d: MakeChatsDeps) => {
@@ -97,21 +97,12 @@ export const makeChats = (d: MakeChatsDeps) => {
   interface Known { cwd: string; repo?: string; branch?: string; missing?: true; projectId?: string; agent?: string }
 
 
-  /** Chats cwd + agent folders + every project folder, repo and worktree + folders of deleted projects (leftovers are tagged General). */
+  /** Agent folders + every project folder, repo and worktree. Anything else (deleted agents/projects, repos no longer in a project) is hidden. */
   const knownCwds: Effect.Effect<Known[]> = Effect.gen(function*() {
     const l: Known[] = yield* projects.cwds().pipe(Effect.orElseSucceed((): Known[] => []))
-    const have = new Set(l.map((c) => c.cwd))
-    let dirs: string[] = []
-    const projectsRoot = join(canon(d.dataDir), 'projects')
-    try { dirs = readdirSync(projectsRoot, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(projectsRoot, e.name)) } catch { /* none yet */ }
-    const ag = (yield* agents.list().pipe(Effect.orElseSucceed(() => [] as { id: string; cwd: string; builtin: boolean }[]))).filter((a) => !a.builtin)
-    const taken = new Set([chatsCwd, ...l.map((c) => c.cwd)])
-    // Repos no longer in a project have no entry here, so they stay unlisted; only project-folder leftovers are General.
-    return [
-      { cwd: chatsCwd, agent: GENERAL_ID }, ...l.filter((c) => c.cwd !== chatsCwd),
-      ...ag.filter((a) => !taken.has(a.cwd)).map((a): Known => ({ cwd: a.cwd, agent: a.id })),
-      ...dirs.filter((c) => !have.has(c) && c !== chatsCwd).map((cwd): Known => ({ cwd, agent: GENERAL_ID })),
-    ]
+    const ag = yield* agents.list().pipe(Effect.orElseSucceed(() => [] as { id: string; cwd: string }[]))
+    const taken = new Set(l.map((c) => c.cwd))
+    return [...l, ...ag.filter((a) => !taken.has(a.cwd)).map((a): Known => ({ cwd: a.cwd, agent: a.id }))]
   })
 
   /** A pending chat whose file never appeared (prompt failed or was handled elsewhere) must not linger. */
@@ -176,9 +167,9 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.orElseSucceed(() => new Map<string, string>()),
   )
 
-  const activeSet = db.all<{ session_id: string }>('SELECT session_id FROM chat_active').pipe(
-    Effect.map((rows) => new Set(rows.map((r) => r.session_id))),
-    Effect.orElseSucceed(() => new Set<string>()),
+  const activeSet = db.all<{ session_id: string; at: number }>('SELECT session_id, at FROM chat_active').pipe(
+    Effect.map((rows) => new Map(rows.map((r) => [r.session_id, r.at]))),
+    Effect.orElseSucceed(() => new Map<string, number>()),
   )
 
   const statusFor = (file: string, lastAssistantAt?: number, seenAt?: number): ChatStatus => {
@@ -214,7 +205,8 @@ export const makeChats = (d: MakeChatsDeps) => {
         if (have.has(id) || existsSync(p.file) || !cwds.some((c) => resolve(c) === p.cwd)) continue
         out.push({ id, title: synthView(id, p).info!.title, createdAt: p.createdAt, updatedAt: p.createdAt, ...tag(p.cwd), status: statusFor(p.file), ...(icons.has(id) ? { icon: icons.get(id) } : {}), ...(active.has(id) ? { active: true as const } : {}) })
       }
-      return out.sort((a, b) => b.updatedAt - a.updatedAt)
+      // active chats: manual order (chat_active.at desc); the rest newest first
+      return out.sort((a, b) => a.active && b.active ? active.get(b.id)! - active.get(a.id)! : a.active ? -1 : b.active ? 1 : b.updatedAt - a.updatedAt)
     })
 
   const get = (id: string) =>
@@ -222,8 +214,8 @@ export const makeChats = (d: MakeChatsDeps) => {
       const loc = yield* locate(id)
       const view = yield* readView(id, loc)
       const cwd = view.info?.cwd ?? loc.cwd
-      const proj = cwd === chatsCwd ? undefined : yield* projects.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined))
-      const agent = proj ? undefined : (yield* agents.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined)))?.id ?? GENERAL_ID // leftovers are General
+      const proj = yield* projects.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined))
+      const agent = proj ? undefined : (yield* agents.byCwd(cwd).pipe(Effect.orElseSucceed(() => undefined)))?.id
       const detail: ChatDetail = {
         id, title: view.info?.title ?? 'New chat', cwd, model: view.info?.model ?? null,
         context: { tokens: view.info?.contextTokens ?? 0, autoCompact: pi.autoCompact() },
@@ -281,14 +273,13 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- mutations ----------------------------------------------------------------------------------------
 
-  /** Where a chat may live: the Chats folder, an agent's folder, a project's own folder or one of its repos (never a worktree). */
-  type Kind = 'bucket' | 'agent' | 'repo' | 'folder' | undefined
+  /** Where a chat may live: an agent's folder (also the Chats folder when it is one), a project's own folder or one of its repos (never a worktree). */
+  type Kind = 'agent' | 'repo' | 'folder' | undefined
   const cwdKind = (cwd: string): Effect.Effect<Kind> =>
-    cwd === chatsCwd ? Effect.succeed('bucket')
-      : projects.byCwd(cwd).pipe(
-        Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch ? undefined : h.repo ? 'repo' : 'folder')
-          : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? 'agent' : undefined)))),
-        Effect.orElseSucceed(() => undefined))
+    projects.byCwd(cwd).pipe(
+      Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch ? undefined : h.repo ? 'repo' : 'folder')
+        : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? 'agent' : undefined)))),
+      Effect.orElseSucceed(() => undefined))
   const cwdAllowed = (cwd: string) => cwdKind(cwd).pipe(Effect.map((k) => !!k))
   const mkFolder = (cwd: string) => Effect.try({ try: () => { mkdirSync(cwd, { recursive: true }) }, catch: () => new BadRequest({ message: 'Could not create the project folder' }) })
 
@@ -318,7 +309,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const { text, cwd, model } = a
       const raw = a.title ?? text
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, an agent folder, a project folder or a project repo' })
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder, a project folder or a project repo' })
       let agentsText: string | undefined
       if (kind === 'folder') yield* mkFolder(cwd)
       if (kind === 'folder' || kind === 'agent') agentsText = yield* syncFolder(cwd)
@@ -384,7 +375,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         return s.branch ? `${base}@${s.branch}` : base
       }
       if (s.project) return `${ps.find((p) => p.id === s.project)?.name ?? s.project} (folder)`
-      return as.find((a) => a.id === s.agent)?.name ?? 'General'
+      return as.find((a) => a.id === s.agent)?.name ?? ''
     }
   })
 
@@ -412,7 +403,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const self = yield* callerId(caller)
       const place = yield* placeOf
       // shortcut: 50 most recent chats; add a query/offset param if agents need older ones
-      return (yield* list()).filter((c) => c.id !== self && !c.missing).slice(0, 50)
+      return (yield* list()).filter((c) => c.id !== self && !c.missing).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 50)
         .map((c): ChatRef => ({ id: c.id, title: c.title, place: place(c), status: c.status, active: !!c.active, updatedAt: c.updatedAt }))
     }).pipe(Effect.orElseSucceed(() => [] as ChatRef[]))
 
@@ -592,6 +583,20 @@ export const makeChats = (d: MakeChatsDeps) => {
       return { ok: true as const }
     })
 
+  /** Manual order of active chats: the given ids take their current `at` slots (desc) in the new order. */
+  const reorder = (ids: unknown) =>
+    Effect.gen(function*() {
+      if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) return yield* new BadRequest({ message: 'ids must be an array of strings (max 500)' })
+      const have = yield* db.all<{ session_id: string; at: number }>('SELECT session_id, at FROM chat_active')
+      const at = new Map(have.map((r) => [r.session_id, r.at]))
+      const mine = [...new Set(ids as string[])].filter((i) => at.has(i))
+      const slots = mine.map((i) => at.get(i)!).sort((a, b) => b - a)
+      // ties get distinct values so the order sticks
+      for (let i = 1; i < slots.length; i++) if (slots[i]! >= slots[i - 1]!) slots[i] = slots[i - 1]! - 1
+      for (const [i, id] of mine.entries()) yield* db.run('UPDATE chat_active SET at = ? WHERE session_id = ?', slots[i]!, id)
+      return { ok: true as const }
+    })
+
   const seen = (id: string) =>
     Effect.gen(function*() {
       yield* locate(id)
@@ -726,14 +731,14 @@ export const makeChats = (d: MakeChatsDeps) => {
       }), (path) => `(the worktree was left at ${path})`).pipe(Effect.tap(() => Effect.sync(() => { retry.delete(id) })))
     })
 
-  /** Fork a chat into another allowed cwd (Chats folder, agent folder, project folder or project repo); the old chat is trashed. Body `{ cwd }`. */
+  /** Fork a chat into another allowed cwd (agent folder, project folder or project repo); the old chat is trashed. Body `{ cwd }`. */
   const moveTo = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const c = (body as Record<string, unknown> | null)?.cwd
       if (typeof c !== 'string' || !c.startsWith('/')) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
       const cwd = resolve(c)
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be the chats folder, an agent folder, a project folder or a project repo' })
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder, a project folder or a project repo' })
       const loc = yield* locate(id)
       if (resolve(loc.cwd) === cwd) return yield* new BadRequest({ message: 'The chat is already there' })
       return yield* forkMove(id, loc, () => (kind === 'folder' ? mkFolder(cwd) : Effect.void).pipe(Effect.as(cwd)))
@@ -842,7 +847,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         }))
     })
 
-  return { list, limits, get, entries, create, send, abort, dequeue, patch, seen, answerUi, remove, moveToWorktree, closeWorktree, moveTo, edit, suggest, close, models, watch }
+  return { list, limits, get, entries, create, send, abort, dequeue, patch, seen, answerUi, remove, moveToWorktree, closeWorktree, moveTo, edit, suggest, close, reorder, models, watch }
 }
 
 export class Chats extends Context.Service<Chats, ReturnType<typeof makeChats>>()('piano/services/Chats') {

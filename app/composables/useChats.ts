@@ -57,7 +57,15 @@ export const useChats = () => {
     chats.value = chats.value.map(c => c.id === id && c.status === 'done' ? { ...c, status: 'idle' } : c)
     await $fetch(`/api/chats/${id}/seen`, { method: 'POST' }).catch(() => {})
   }
-  return { chats, loaded, refresh, create, remove, moveToWorktree, closeWorktree, editChat, moveTo, closeChat, suggestTitle, markSeen }
+  /** Optimistic: `ids` = a group's active chats in the new order; they take the same slots in the list. */
+  const reorder = async (ids: string[]) => {
+    const by = new Map(chats.value.map(c => [c.id, c]))
+    const next = [...ids]
+    chats.value = chats.value.map(c => ids.includes(c.id) ? by.get(next.shift()!)! : c)
+    try { await $fetch('/api/chats/order', { method: 'PUT', body: { ids } }) } catch { toast.add({ title: 'Could not reorder chats', color: 'error' }) }
+    await refresh()
+  }
+  return { chats, loaded, refresh, create, reorder, remove, moveToWorktree, closeWorktree, editChat, moveTo, closeChat, suggestTitle, markSeen }
 }
 
 /** Runs `fn` now and every `ms` while the tab is visible (or always, with `whileHidden`). Call from setup; stops on unmount. */

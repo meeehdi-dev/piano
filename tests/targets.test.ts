@@ -13,13 +13,13 @@ import { fakeGit } from './fake-git'
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 
 describe('new_chat targets', () => {
-  it('orders General, agents, then project folder + repos; no worktrees; matches id, label, cwd', async () => {
+  it('orders agents (General first), then project folder + repos; no worktrees; matches id, label, cwd', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'targets-')))
     const home = join(root, 'home'); const data = join(root, 'data'); const chats = join(data, 'chats')
     mkdirSync(home); mkdirSync(chats, { recursive: true })
     const raw = new DatabaseSync(':memory:'); migrate(raw)
     const db = makeDb(raw); const fake = fakeGit()
-    const projects = makeProjects(db, data, fake.exec); const agents = makeAgents(db, projects, data, chats, home)
+    const projects = makeProjects(db, data, fake.exec); const agents = makeAgents(db, projects, data, chats, home); await go(agents.seedGeneral())
     const repo = join(home, 'api'); mkdirSync(repo); fake.repos.add(repo); fake.branches.add('main')
     const wt = join(root, 'wt'); mkdirSync(wt)
     fake.worktrees.push({ repo, path: wt, branch: 'feat' })
@@ -29,9 +29,9 @@ describe('new_chat targets', () => {
     const before = fake.calls.length
     const t = await go(listTargets(projects, agents))
     expect(fake.calls.length).toBe(before) // no git calls
-    expect(t.map((x) => x.id)).toEqual(['general', `agent:${w.id}`, `project:${p.id}`, `repo:${p.id}:api`])
+    expect(t.map((x) => x.id)).toEqual(['agent:general', `agent:${w.id}`, `project:${p.id}`, `repo:${p.id}:api`])
     expect(t.map((x) => x.label)).toEqual(['General', 'Writer', 'Shop (folder)', 'Shop/api'])
-    expect(t.map((x) => x.kind)).toEqual(['general', 'agent', 'project', 'repo'])
+    expect(t.map((x) => x.kind)).toEqual(['agent', 'agent', 'project', 'repo'])
     expect(resolveTarget(t, 'shop/API')?.id).toBe(`repo:${p.id}:api`)
     expect(resolveTarget(t, `project:${p.id}`)?.label).toBe('Shop (folder)')
     expect(resolveTarget(t, repo)?.kind).toBe('repo')

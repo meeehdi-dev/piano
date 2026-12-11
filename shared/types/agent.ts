@@ -1,13 +1,11 @@
 /** DTOs shared by the agents API (server/api/agents/**) and the UI. An agent = name + icon + working folder; its AGENTS.md is the prompt. */
 export interface Agent {
-  /** `general` for the built-in agent, else a uuid. */
+  /** a uuid (`general` for the one seeded for the Chats folder). */
   id: string
   name: string
   icon: string | null
-  /** Canonical working folder (General: the Chats folder). */
+  /** Canonical working folder. */
   cwd: string
-  /** The built-in General agent: not stored, cannot be edited or deleted. */
-  builtin: boolean
   createdAt?: number
   updatedAt?: number
 }

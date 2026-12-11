@@ -76,7 +76,7 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = exp
     Effect.gen(function*() {
       const ps = yield* (id
         ? db.all<ProjectRow>('SELECT * FROM project WHERE id = ?', id)
-        : db.all<ProjectRow>('SELECT * FROM project ORDER BY created_at, id'))
+        : db.all<ProjectRow>('SELECT * FROM project ORDER BY position IS NULL, position, created_at, id'))
       const repos = yield* (id
         ? db.all<RepoRow>('SELECT project_id, path FROM project_repo WHERE project_id = ? ORDER BY position, path', id)
         : db.all<RepoRow>('SELECT project_id, path FROM project_repo ORDER BY position, path'))
@@ -179,6 +179,21 @@ export const makeProjects = (db: Context.Service.Shape<typeof Db>, dataDir = exp
     list: () => rows().pipe(Effect.map(({ ps, repos }) => ps.map((p) => build(p, repos)))),
 
     get,
+
+    reorder: (ids: unknown) =>
+      Effect.gen(function*() {
+        if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) return yield* new BadRequest({ message: 'ids must be an array of strings (max 500)' })
+        for (const [i, id] of (ids as string[]).entries()) yield* db.run('UPDATE project SET position = ? WHERE id = ?', i, id)
+        return { ok: true as const }
+      }),
+
+    reorderRepos: (id: string, paths: unknown) =>
+      Effect.gen(function*() {
+        yield* get(id)
+        if (!Array.isArray(paths) || paths.length > 500 || paths.some((i) => typeof i !== 'string')) return yield* new BadRequest({ message: 'paths must be an array of strings (max 500)' })
+        for (const [i, path] of (paths as string[]).entries()) yield* db.run('UPDATE project_repo SET position = ? WHERE project_id = ? AND path = ?', i, id, path)
+        return { ok: true as const }
+      }),
 
     create: (name: unknown, icon?: unknown) =>
       Effect.gen(function*() {

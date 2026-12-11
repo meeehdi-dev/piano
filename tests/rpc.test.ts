@@ -65,7 +65,7 @@ describe('RpcClient', () => {
 })
 
 describe('new_chat wiring', () => {
-  const T = [{ id: 'general', label: 'General', kind: 'general', cwd: '/c' }]
+  const T = [{ id: 'general', label: 'General', kind: 'agent', cwd: '/c' }]
   const nc = { ext: { extension: '/x/piano.ts', targets: async () => T } }
   const send = (r: ReturnType<typeof rig>, file: string, json?: string) => r.pi.send(file, r.cwd, json ? `newchat:${json}` : 'newchat')
   const replies = (r: ReturnType<typeof rig>) => r.log().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')

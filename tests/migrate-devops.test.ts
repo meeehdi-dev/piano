@@ -45,7 +45,7 @@ const setup = (over: Partial<Env> = {}, opts: { noTable?: boolean } = {}) => {
   mkdirSync(p.chatsDir, { recursive: true })
   writeFileSync(join(p.chatsDir, 'AGENTS.md'), 'scratch')
   const db = new DatabaseSync(p.sqlite)
-  for (const m of MIGRATIONS) if (!(opts.noTable && m.includes('TABLE IF NOT EXISTS agent'))) db.exec(m)
+  for (const m of MIGRATIONS) if (!(opts.noTable && /TABLE (IF NOT EXISTS )?agent\b/.test(m))) db.exec(m)
   db.close()
 
   const trust: TrustStore = {

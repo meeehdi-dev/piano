@@ -50,6 +50,7 @@ const rig = (opts: { spyPi?: (pi: PiApi) => PiApi; trust?: { required: boolean }
   writeFileSync(trashBin, `#!/bin/sh\nmv "$1" "${trash}/"\n`); chmodSync(trashBin, 0o755)
   const sessions = Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(root))))
   const agents = makeAgents(db, projects, join(dir, 'data'), chatsCwd, dir)
+  Effect.runSync(agents.seedGeneral())
   const chats = makeChats({ db, sessions, pi, projects, agents, chatsCwd, dataDir: join(dir, 'data'), trashBin, gitExec: fake.exec })
 
   const chatFile = (id: string, body: string, cwd = chatsCwd) => {
@@ -696,7 +697,7 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     await r.close()
   })
 
-  it('project folder: create mkdirs, tags project, ?project= lists it, detail has project; untagged after project delete', async () => {
+  it('project folder: create mkdirs, tags project, ?project= lists it, detail has project; hidden after project delete', async () => {
     const r = rig()
     const p = await go(r.projects.create('P'))
     expect(p.cwd).toBe(join(r.dir, 'data', 'projects', p.id))
@@ -708,9 +709,7 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     expect((await go(r.chats.list(p.id))).map((c) => c.id)).toEqual([id])
     expect((await go(r.chats.get(id!))).project).toEqual({ id: p.id, name: 'P', icon: null })
     await go(r.projects.remove(p.id))
-    const after = (await listed(r))[id!]
-    expect(after).toBeDefined()
-    expect(after.project).toBeUndefined()
+    expect((await listed(r))[id!]).toBeUndefined()
     await r.close()
   })
 
@@ -780,6 +779,28 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     await drop(r, ID, file)
     await go(r.chats.remove(ID))
     expect(r.raw.prepare('SELECT 1 FROM chat_active WHERE session_id = ?').get(ID)).toBeUndefined()
+    await r.close()
+  })
+
+  it('order: send keeps place, close + resend goes top, reorder is manual and keeps slots', async () => {
+    const r = rig()
+    r.chatFile(ID, BASIC)
+    const at = (id: string) => (r.raw.prepare('SELECT at FROM chat_active WHERE session_id = ?').get(id) as any)?.at
+    r.raw.prepare('INSERT INTO chat_active (session_id, at) VALUES (?, 100), (?, 200)').run('x', 'y')
+    await go(r.chats.send(ID, body('hi')))
+    const t = at(ID)
+    expect(t).toBeGreaterThan(200)
+    await go(r.chats.send(ID, body('again')))
+    expect(at(ID)).toBe(t)
+    expect((await go(r.chats.list())).filter((c) => c.active).map((c) => c.id)).toEqual([ID])
+    await go(r.chats.close(ID)); await go(r.chats.send(ID, body('back')))
+    expect(at(ID)).toBeGreaterThanOrEqual(t)
+    await go(r.chats.reorder(['y', 'nope', 'x', ID]))
+    expect(at('y')).toBeGreaterThan(at('x')); expect(at('x')).toBeGreaterThan(at(ID))
+    r.raw.prepare('UPDATE chat_active SET at = 5').run()
+    await go(r.chats.reorder([ID, 'x', 'y']))
+    expect([ID, 'x', 'y'].map(at)).toEqual([5, 4, 3])
+    expect((await fail(r.chats.reorder('x')))._tag).toBe('BadRequest')
     await r.close()
   })
 
@@ -871,17 +892,19 @@ describe('Chats: agents', () => {
     return { ...r, a, dir }
   }
 
-  it('list/get tag agent chats, chats-folder chats and leftovers of deleted projects as General', async () => {
+  it('list/get tag agent chats and chats-folder chats; leftovers of deleted projects/agents are hidden', async () => {
     const s = await setup()
     s.chatFile('a1', BASIC, s.a.cwd); s.chatFile('g1', BASIC)
     const left = join(s.dir, '..', 'data', 'projects', 'gone'); mkdirSync(left, { recursive: true })
     s.chatFile('l1', BASIC, left)
     const l = await go(s.chats.list())
     const byId = Object.fromEntries(l.map((c) => [c.id, c.agent]))
-    expect(byId).toEqual({ a1: s.a.id, g1: 'general', l1: 'general' })
+    expect(byId).toEqual({ a1: s.a.id, g1: 'general' })
     expect((await go(s.chats.get('a1'))).agent).toBe(s.a.id)
     expect((await go(s.chats.get('g1'))).agent).toBe('general')
-    expect((await go(s.chats.get('l1'))).agent).toBe('general')
+    expect((await fail(s.chats.get('l1')))._tag).toBe('NotFound')
+    await go(s.agents.remove(s.a.id)); await go(s.agents.remove('general'))
+    expect(await go(s.chats.list())).toEqual([])
     await s.close()
   })
 
@@ -933,7 +956,7 @@ describe('Chats: new_chat tool', () => {
   }
 
   it('creates the chat at once: pi gets {id}, chat listed, no dialog', async () => {
-    const r = await rigN(JSON.stringify({ target: 'general', prompt: 'hello there' }))
+    const r = await rigN(JSON.stringify({ target: 'agent:general', prompt: 'hello there' }))
     const { id } = r.answer()
     expect(id).toEqual(expect.any(String))
     expect((await Effect.runPromise(r.chats.list())).some((c) => c.id === id)).toBe(true)
@@ -944,10 +967,10 @@ describe('Chats: new_chat tool', () => {
   it.each([
     ['not json', 'not valid JSON'],
     [JSON.stringify({ target: 'nope', prompt: 'x' }), 'Unknown target'],
-    [JSON.stringify({ target: 'general', prompt: '  ' }), 'prompt is empty'],
+    [JSON.stringify({ target: 'agent:general', prompt: '  ' }), 'prompt is empty'],
   ])('bad request %s → {error, targets}, no chat', async (json, msg) => {
     const r = await rigN(json)
-    expect(r.answer()).toMatchObject({ error: expect.stringContaining(msg), targets: [{ id: 'general' }] })
+    expect(r.answer()).toMatchObject({ error: expect.stringContaining(msg), targets: [{ id: 'agent:general' }] })
     expect(await Effect.runPromise(r.chats.list())).toHaveLength(1)
     expect(r.pi.live(r.file).dialogs).toEqual([])
     await r.close()
@@ -959,11 +982,11 @@ describe('Chats: new_chat tool', () => {
     await Effect.runPromise(r.chats.send(ID, body('hi')))
     await until(() => r.pi.live(readdirFile(r)).status === 'idle' && r.pi.has(readdirFile(r)))
     r.trustState.required = true // the caller's process is pooled already; only the new chat would need a spawn
-    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'go' })}`))).catch(() => {})
+    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: 'agent:general', prompt: 'go' })}`))).catch(() => {})
     const file = readdirFile(r)
     const replies = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response' && l.id === 'nc1')
     await until(() => replies().length > 0)
-    expect(JSON.parse(replies()[0].value)).toMatchObject({ error: expect.stringContaining('trust decision'), targets: [{ id: 'general' }] })
+    expect(JSON.parse(replies()[0].value)).toMatchObject({ error: expect.stringContaining('trust decision'), targets: [{ id: 'agent:general' }] })
     expect(await Effect.runPromise(r.chats.list())).toHaveLength(1)
     expect(r.pi.live(file).dialogs).toEqual([])
     await r.close()
@@ -973,7 +996,7 @@ describe('Chats: new_chat tool', () => {
     const r = rig({ newChat: true, env: { FAKE_PI_UNIQUE_SID: '1' } })
     r.chatFile(ID, BASIC)
     // each prompt starts with a plain line, so the prefix title never contains the `newchat:` marker
-    const nest = (n: number): string => n === 0 ? 'end' : `newchat:${JSON.stringify({ target: 'general', prompt: `x\n${nest(n - 1)}` })}`
+    const nest = (n: number): string => n === 0 ? 'end' : `newchat:${JSON.stringify({ target: 'agent:general', prompt: `x\n${nest(n - 1)}` })}`
     await Effect.runPromise(r.chats.send(ID, body(nest(12))))
     const replies = () => r.piLogs().filter((l) => l.type === 'extension_ui_response' && l.id === 'nc1').map((l) => JSON.parse(l.value))
     await until(() => replies().some((v) => v.error))
@@ -1178,7 +1201,7 @@ describe('Chats: send_chat tool', () => {
 
   it('new_chat: the prompt gets the prefix, the title comes from the raw prompt', async () => {
     const r = rigS()
-    await Effect.runPromise(r.chats.send(A, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'hello there' })}`)))
+    await Effect.runPromise(r.chats.send(A, body(`newchat:${JSON.stringify({ target: 'agent:general', prompt: 'hello there' })}`)))
     const rep = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response' && l.id === 'nc1')
     await until(() => rep().length > 0)
     const res = JSON.parse(rep()[0].value)

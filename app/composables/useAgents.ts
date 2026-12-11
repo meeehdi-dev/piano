@@ -1,6 +1,6 @@
 import type { Agent, AgentCreate, AgentPatch } from '#shared/types/agent'
 
-/** Shared agent list (sidebar), General first. Call refresh() after create/update/delete. */
+/** Shared agent list (sidebar), Call refresh() after create/update/delete. */
 export const useAgents = () => {
   const agents = useState<Agent[]>('agents', () => [])
   const refresh = async () => {
@@ -20,5 +20,12 @@ export const useAgents = () => {
     await $fetch(`/api/agents/${id}`, { method: 'DELETE' })
     await refresh()
   }
-  return { agents, refresh, create, update, remove }
+  /** Optimistic: `ids` = the agents in the new order. */
+  const reorder = async (ids: string[]) => {
+    const by = new Map(agents.value.map(a => [a.id, a]))
+    agents.value = ids.flatMap(id => by.get(id) ?? [])
+    try { await $fetch('/api/agents/order', { method: 'PUT', body: { ids } }) } catch { useToast().add({ title: 'Could not reorder agents', color: 'error' }) }
+    await refresh()
+  }
+  return { agents, refresh, create, update, remove, reorder }
 }

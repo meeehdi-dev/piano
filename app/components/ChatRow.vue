@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import type { ChatSummary } from '#shared/types/chat'
 
-const props = defineProps<{ chat: ChatSummary, onDone?: () => unknown, indent?: string }>()
+const props = defineProps<{ chat: ChatSummary, onDone?: () => unknown, indent?: string, siblings?: string[] }>()
 const { chatItems, askCloseWorktree } = useChatMenu()
 const { closeChat } = useChats()
 const { gitStats } = useProjects()
 const route = useRoute()
-const items = computed(() => chatItems(props.chat, props.onDone))
+const items = computed(() => chatItems(props.chat, props.onDone, props.siblings))
 const title = computed(() => props.chat.title || 'New chat')
 const close = async () => {
   const here = route.path === `/chat/${props.chat.id}`

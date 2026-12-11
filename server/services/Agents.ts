@@ -14,7 +14,6 @@ import { Projects } from './Projects'
 
 interface AgentRow { id: string; name: string; icon: string | null; cwd: string; created_at: number; updated_at: number }
 
-export const GENERAL_ID = 'general'
 const validName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && n.trim().length <= 100
 const MAX_INSTRUCTIONS = 200_000
 
@@ -25,14 +24,10 @@ export const makeAgents = (
   chatsCwd: string,
   home = homedir(),
 ) => {
-  const general = (): Effect.Effect<Agent, DbError> =>
-    db.get<{ name: string | null; icon: string | null }>('SELECT name, icon FROM general_agent WHERE id = 1').pipe(
-      Effect.map((r) => ({ id: GENERAL_ID, name: r?.name ?? 'General', icon: r?.icon ?? null, cwd: chatsCwd, builtin: true })))
-  const build = (r: AgentRow): Agent => ({ id: r.id, name: r.name, icon: r.icon, cwd: r.cwd, builtin: false, createdAt: r.created_at, updatedAt: r.updated_at })
+  const build = (r: AgentRow): Agent => ({ id: r.id, name: r.name, icon: r.icon, cwd: r.cwd, createdAt: r.created_at, updatedAt: r.updated_at })
 
   const get = (id: string): Effect.Effect<Agent, NotFound | DbError> =>
     Effect.gen(function*() {
-      if (id === GENERAL_ID) return yield* general()
       const r = yield* db.get<AgentRow>('SELECT * FROM agent WHERE id = ?', id)
       if (!r) return yield* new NotFound({ message: 'Agent not found' })
       return build(r)
@@ -45,7 +40,6 @@ export const makeAgents = (
       if (!existsSync(p) || !statSync(p).isDirectory()) return yield* new BadRequest({ message: 'Folder does not exist' })
       const real = realpathSync(resolve(p))
       if (!real.startsWith(canon(home) + sep)) return yield* new BadRequest({ message: 'Folder must be inside your home folder' })
-      if (real === canon(chatsCwd)) return yield* new BadRequest({ message: 'This is the Chats folder (the General agent)' })
       if ((yield* projects.cwds()).some((c) => canon(c.cwd) === real)) return yield* new BadRequest({ message: 'This folder belongs to a project' })
       if (yield* db.get('SELECT 1 AS x FROM agent WHERE cwd = ?', real)) return yield* new BadRequest({ message: 'This folder is already an agent' })
       return real
@@ -64,20 +58,43 @@ export const makeAgents = (
     })
 
   return {
-    /** General first, then stored agents oldest first. */
+    /**
+     * One-time: the Chats folder becomes an ordinary agent ("General", keeps the id `general` so old links stay valid), first in order.
+     * Name/icon come from the legacy `general_agent` row. Recorded in `meta`, so deleting it later sticks.
+     */
+    seedGeneral: (): Effect.Effect<void, DbError> =>
+      Effect.gen(function*() {
+        if (yield* db.get('SELECT 1 AS x FROM meta WHERE key = ?', 'general_seeded')) return
+        const cwd = canon(chatsCwd)
+        if (!(yield* db.get('SELECT 1 AS x FROM agent WHERE cwd = ?', cwd))) {
+          const old = yield* db.get<{ name: string | null; icon: string | null }>('SELECT name, icon FROM general_agent WHERE id = 1')
+          const now = Date.now()
+          yield* db.run('INSERT INTO agent (id, name, icon, cwd, position, created_at, updated_at) VALUES (?, ?, ?, ?, -1, ?, ?)', 'general', old?.name ?? 'General', old?.icon ?? null, cwd, now, now)
+        }
+        yield* db.run("INSERT INTO meta (key, value) VALUES ('general_seeded', '1')")
+      }),
+
+    /** Manual order (`position`), then oldest first. */
     list: (): Effect.Effect<Agent[], DbError> =>
       Effect.gen(function*() {
-        const rs = yield* db.all<AgentRow>('SELECT * FROM agent ORDER BY created_at, id')
-        return [yield* general(), ...rs.map(build)]
+        const rs = yield* db.all<AgentRow>('SELECT * FROM agent ORDER BY position IS NULL, position, created_at, id')
+        return rs.map(build)
       }),
 
     get,
+
+    /** Manual order. */
+    reorder: (ids: unknown): Effect.Effect<{ ok: true }, BadRequest | DbError> =>
+      Effect.gen(function*() {
+        if (!Array.isArray(ids) || ids.length > 500 || ids.some((i) => typeof i !== 'string')) return yield* new BadRequest({ message: 'ids must be an array of strings (max 500)' })
+        for (const [i, id] of (ids as string[]).entries()) yield* db.run('UPDATE agent SET position = ? WHERE id = ?', i, id)
+        return { ok: true as const }
+      }),
 
     /** Agent whose folder is `cwd` (canonical compare), if any. */
     byCwd: (cwd: string): Effect.Effect<Agent | undefined, DbError> =>
       Effect.gen(function*() {
         const c = canon(cwd)
-        if (c === canon(chatsCwd)) return yield* general()
         const r = yield* db.get<AgentRow>('SELECT * FROM agent WHERE cwd = ?', c)
         return r ? build(r) : undefined
       }),
@@ -122,13 +139,6 @@ export const makeAgents = (
         if (!hasName && !hasIcon) return yield* new BadRequest({ message: 'Nothing to update' })
         if (hasName && !validName(patch.name)) return yield* new BadRequest({ message: 'Agent name is required (max 100 characters)' })
         if (hasIcon && patch.icon !== null && !isLucide(patch.icon)) return yield* new BadRequest({ message: 'Unknown icon' })
-        if (id === GENERAL_ID) {
-          yield* db.run(
-            `INSERT INTO general_agent (id, name, icon) VALUES (1, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET name = CASE WHEN ? THEN excluded.name ELSE name END, icon = CASE WHEN ? THEN excluded.icon ELSE icon END`,
-            hasName ? (patch.name as string).trim() : null, hasIcon ? (patch.icon as string | null) : null, hasName ? 1 : 0, hasIcon ? 1 : 0)
-          return yield* get(id)
-        }
         const r = yield* db.run(
           'UPDATE agent SET name = CASE WHEN ? THEN ? ELSE name END, icon = CASE WHEN ? THEN ? ELSE icon END, updated_at = ? WHERE id = ?',
           hasName ? 1 : 0, hasName ? (patch.name as string).trim() : null, hasIcon ? 1 : 0, (patch.icon as string | null | undefined) ?? null, Date.now(), id)
@@ -139,7 +149,6 @@ export const makeAgents = (
     /** Deletes the DB row only; the folder is never touched. */
     remove: (id: string): Effect.Effect<{ ok: true }, BadRequest | NotFound | DbError> =>
       Effect.gen(function*() {
-        if (id === GENERAL_ID) return yield* new BadRequest({ message: 'The General agent cannot be deleted' })
         const r = yield* db.run('DELETE FROM agent WHERE id = ?', id)
         if (r.changes === 0) return yield* new NotFound({ message: 'Agent not found' })
         return { ok: true as const }
@@ -152,7 +161,9 @@ export class Agents extends Context.Service<Agents, ReturnType<typeof makeAgents
     Agents,
     Effect.gen(function*() {
       const { dataDir, chatsCwd } = yield* AppConfig
-      return Agents.of(makeAgents(yield* Db, yield* Projects, dataDir, chatsCwd))
+      const agents = makeAgents(yield* Db, yield* Projects, dataDir, chatsCwd)
+      yield* agents.seedGeneral()
+      return Agents.of(agents)
     }),
   )
 }

@@ -39,6 +39,9 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   `CREATE TABLE IF NOT EXISTS general_agent (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, icon TEXT)`,
   `CREATE TABLE IF NOT EXISTS usage (feature TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (feature, day))`,
   `ALTER TABLE usage ADD COLUMN last_at INTEGER`,
+  `ALTER TABLE agent ADD COLUMN position INTEGER`,
+  `ALTER TABLE project ADD COLUMN position INTEGER`,
+  `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
 ]
 
 export const openDb = (dataDir: string): DatabaseSync => {

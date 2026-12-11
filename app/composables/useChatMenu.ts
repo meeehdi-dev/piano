@@ -50,11 +50,16 @@ export const useChatMenu = () => {
     closeWtToken.value++
   }
   const { projects, gitStats } = useProjects()
+  const { reorder: reorderChats } = useChats()
   const toast = useToast()
   const track = useTrack()
   const copyId = (c: ChatSummary) => { track('chat.copy-id'); return navigator.clipboard.writeText(c.id)
     .then(() => toast.add({ title: 'Chat id copied' }), () => toast.add({ title: 'Could not copy the id', color: 'error' })) }
-  const chatItems = (c: ChatSummary, onDone?: () => unknown) => [[
+  const chatItems = (c: ChatSummary, onDone?: () => unknown, siblings?: string[]) => [[
+    ...(siblings?.includes(c.id) ? [
+      { label: 'Move up', icon: 'i-lucide-arrow-up', disabled: siblings[0] === c.id, onSelect: () => { const n = shiftKey(siblings, c.id, -1); if (n) void reorderChats(n) } },
+      { label: 'Move down', icon: 'i-lucide-arrow-down', disabled: siblings.at(-1) === c.id, onSelect: () => { const n = shiftKey(siblings, c.id, 1); if (n) void reorderChats(n) } },
+    ] : []),
     { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
     { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
     ...(c.repo && !c.branch && projects.value.some(p => p.repos.some(r => r.path === c.repo)) ? [{ label: 'Move to worktree…', icon: 'i-lucide-git-fork', onSelect: () => askMoveChat(c, onDone) }] : []),
