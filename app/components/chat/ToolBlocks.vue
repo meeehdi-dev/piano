@@ -11,9 +11,12 @@ const mark = { '+': 'bg-success/25', '-': 'bg-error/25', ' ': '' }
     <div v-if="b.kind === 'qa'" class="space-y-2">
       <div v-for="(it, j) in b.items" :key="j" class="space-y-1 rounded-md bg-(--ui-bg-panel) p-2">
         <div class="whitespace-pre-wrap wrap-anywhere font-semibold text-highlighted">{{ it.q }}</div>
-        <ul v-if="it.options?.length" class="list-disc ps-4 text-muted"><li v-for="o in it.options" :key="o" class="wrap-anywhere">{{ o }}</li></ul>
-        <UBadge v-if="it.recommended" color="primary" variant="soft" class="max-w-full whitespace-normal wrap-anywhere">Recommended: {{ it.recommended }}</UBadge>
-        <div v-if="it.a !== undefined" class="whitespace-pre-wrap wrap-anywhere text-toned">{{ it.a }}</div>
+        <div v-if="it.options?.length" class="flex flex-wrap gap-1">
+          <UBadge v-for="o in it.options" :key="o" :color="o === it.a ? 'primary' : 'neutral'" :variant="o === it.a ? 'solid' : 'soft'" class="max-w-full whitespace-normal wrap-anywhere" :aria-label="o === it.a ? `${o} (chosen)` : undefined">
+            {{ o }}<span v-if="o === it.recommended" class="opacity-75">· Recommended</span>
+          </UBadge>
+        </div>
+        <div v-if="it.a !== undefined && !it.options?.includes(it.a)" class="whitespace-pre-wrap wrap-anywhere text-highlighted"><span class="text-dimmed" aria-hidden="true">→ </span>{{ it.a }}</div>
       </div>
     </div>
     <div v-else class="space-y-1">

@@ -66,12 +66,12 @@ describe('resultView', () => {
   })
   const args = { questions: [{ id: 'a', prompt: 'A?', options: ['x'] }, { id: 'b', prompt: 'B?' }] }
   it('questionnaire answered', () => {
-    expect(resultView('questionnaire', 'a: x\nb: free', undefined, args).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x' }, { q: 'B?', a: 'free' }] })
+    expect(resultView('questionnaire', 'a: x\nb: free', undefined, args).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x', options: ['x'] }, { q: 'B?', a: 'free' }] })
   })
   it('questionnaire recommended only when in options', () => {
     const rec = { questions: [{ id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' }, { id: 'b', prompt: 'B?', options: ['x'], recommended: 'z' }, { id: 'c', prompt: 'C?', recommended: 'x' }] }
     expect(argBlocks('questionnaire', rec)).toEqual([{ kind: 'qa', items: [{ q: 'A?', options: ['x', 'y'], recommended: 'y' }, { q: 'B?', options: ['x'] }, { q: 'C?', options: undefined }] }])
-    expect(resultView('questionnaire', 'a: x\nb: x\nc: t', undefined, rec).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x', recommended: 'y' }, { q: 'B?', a: 'x' }, { q: 'C?', a: 't' }] })
+    expect(resultView('questionnaire', 'a: x\nb: x\nc: t', undefined, rec).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x', options: ['x', 'y'], recommended: 'y' }, { q: 'B?', a: 'x', options: ['x'] }, { q: 'C?', a: 't' }] })
   })
   it('questionnaire cancelled falls back to text', () => {
     expect(resultView('questionnaire', 'User cancelled at question "b" (2/2). Answers so far:\na: x', undefined, args).blocks[0]!.kind).toBe('text')

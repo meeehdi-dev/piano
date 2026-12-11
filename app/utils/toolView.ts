@@ -137,14 +137,15 @@ export const resultView = (name: string, raw: string, diff?: string, args?: unkn
     case 'questionnaire': {
       const qs = argBlocks('questionnaire', args)?.[0]
       if (qs?.kind !== 'qa') return one(text(t))
-      const ids = (Array.isArray(a.questions) ? a.questions as Obj[] : []).map(q => String(q.id))
+      const raw = Array.isArray(a.questions) ? a.questions as Obj[] : []
+      const ids = raw.map(q => String(q.id))
       const answers = new Map<string, string>()
       for (const line of t.split('\n')) {
         const i = line.indexOf(': ')
         if (i < 0 || !ids.includes(line.slice(0, i))) return one(text(t))
         answers.set(line.slice(0, i), line.slice(i + 2))
       }
-      return { blocks: [{ kind: 'qa', items: qs.items.map((q, i) => ({ q: q.q, a: answers.get(ids[i]!), ...(q.recommended ? { recommended: q.recommended } : {}) })) }], notice }
+      return { blocks: [{ kind: 'qa', items: qs.items.map((q, i) => ({ q: q.q, a: answers.get(ids[i]!), ...(strs(raw[i]!.options) ? { options: raw[i]!.options } : {}), ...(q.recommended ? { recommended: q.recommended } : {}) })) }], notice }
     }
     default: return one(text(t))
   }

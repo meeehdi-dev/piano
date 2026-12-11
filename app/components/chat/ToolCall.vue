@@ -7,6 +7,13 @@ const path = computed(() => {
   return (props.tool.name === 'read' || props.tool.name === 'edit') && typeof p === 'string' ? p : ''
 })
 defineEmits<{ open: [] }>()
+// Answered questionnaire: Q → A inline under the header.
+const qa = computed(() => {
+  const t = props.tool
+  if (t.name !== 'questionnaire' || t.isError || t.result === undefined) return
+  const b = resultView(t.name, t.result, undefined, t.args).blocks[0]
+  return b?.kind === 'qa' ? b.items : undefined
+})
 // Same colour as ChatToolStatus's icon; layered over the background colour the parent sets.
 const status = computed(() => props.running && props.tool.result === undefined ? 'warning' : props.tool.isError ? 'error' : 'success')
 // On a status change the glow and icon slide off to the right, swap, then slide back (each half = the CSS transition).
@@ -32,6 +39,13 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         <UIcon v-else name="i-lucide-check" class="size-4 text-success" aria-label="Done" />
       </span>
     </button>
+    <dl v-if="qa" class="mt-1.5 space-y-1 ps-6 text-xs">
+      <div v-for="(it, i) in qa" :key="i" class="wrap-anywhere">
+        <dt class="inline text-muted">{{ it.q }}</dt>
+        <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
+        <dd class="inline text-highlighted">{{ it.a ?? '(no answer)' }}</dd>
+      </div>
+    </dl>
     <ChatSubagentCards v-if="tool.agents?.length" class="mt-2" :agents="tool.agents" />
   </div>
 </template>

@@ -16,6 +16,8 @@ const args = computed(() => {
 })
 
 const argView = computed(() => tool.value && argBlocks(tool.value.name, tool.value.args, tool.value.diff))
+// An answered questionnaire's result already repeats the questions (with options); show them once.
+const hideArgs = computed(() => out.value?.blocks[0]?.kind === 'qa')
 // Finished, non-error result; live agents show as cards instead.
 const out = computed(() => {
   const t = tool.value
@@ -50,7 +52,8 @@ defineShortcuts({
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           <div ref="content" class="space-y-2 text-xs">
-            <ChatToolBlocks v-if="argView" :blocks="argView" />
+            <template v-if="hideArgs" />
+            <ChatToolBlocks v-else-if="argView" :blocks="argView" />
             <pre v-else-if="args && args !== '{}'" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted"><ChatPathText :text="args" /></pre>
             <ChatSubagentCards v-if="tool.agents?.length" :agents="tool.agents" />
             <template v-else-if="out">
