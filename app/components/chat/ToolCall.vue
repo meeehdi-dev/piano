@@ -11,7 +11,9 @@ defineEmits<{ open: [] }>()
 const status = computed(() => props.running && props.tool.result === undefined ? 'warning' : props.tool.isError ? 'error' : 'success')
 // On a status change the glow and icon slide off to the right, swap, then slide back (each half = the CSS transition).
 const lit = ref(status.value)
-const off = ref(false)
+// Starts off-card so a new card slides its glow and icon in like a status change.
+const off = ref(true)
+onMounted(() => requestAnimationFrame(() => requestAnimationFrame(() => { off.value = false })))
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(status, (s) => { off.value = true; clearTimeout(timer); timer = setTimeout(() => { lit.value = s; off.value = false }, 300) })
 onBeforeUnmount(() => clearTimeout(timer))
