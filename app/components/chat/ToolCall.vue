@@ -6,7 +6,11 @@ const path = computed(() => {
   const p = (props.tool.args as { path?: unknown } | null)?.path
   return (props.tool.name === 'read' || props.tool.name === 'edit') && typeof p === 'string' ? p : ''
 })
-defineEmits<{ open: [] }>()
+const emit = defineEmits<{ open: [] }>()
+const cwd = inject<Ref<string | undefined>>('fileCwd', ref(undefined))
+// A successful read of an image/pdf opens the file lightbox instead of the tool modal.
+const lightbox = computed(() => props.tool.name === 'read' && path.value && props.tool.result !== undefined && !props.tool.isError && ['image', 'pdf'].includes(mediaOf(path.value)?.kind ?? ''))
+const onOpen = () => lightbox.value ? openFile(path.value, undefined, cwd.value) : emit('open')
 // Answered questionnaire: Q → A inline under the header.
 const qa = computed(() => {
   const t = props.tool
@@ -29,7 +33,7 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
 
 <template>
   <div class="tool-glow min-w-0 rounded-lg px-3 py-2 text-sm" :class="off && 'tool-glow-off'" :style="glow">
-    <button type="button" class="flex w-full cursor-pointer items-center gap-2 text-start" aria-haspopup="dialog" @click="$emit('open')">
+    <button type="button" class="flex w-full cursor-pointer items-center gap-2 text-start" aria-haspopup="dialog" @click="onOpen">
       <UIcon :name="toolIcon(tool.name)" class="size-4 shrink-0 text-muted" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate"><span class="font-semibold text-highlighted">{{ tool.name }}</span><span v-if="path" class="ms-2 text-muted" :title="path">{{ path.split('/').pop() }}</span></span>
       <!-- Follows `lit`, not the live status, so the icon swaps while it's faded out with the glow. -->
