@@ -102,8 +102,6 @@ export default defineAppConfig({
         { color: ['neutral', 'primary', 'secondary', 'success', 'info', 'warning', 'error'], variant: ['outline', 'subtle', 'soft'], class: { root: 'has-[textarea:focus-visible]:ring-0 has-[textarea:focus-visible]:outline-0 has-[[contenteditable]:focus-visible]:ring-0 has-[[contenteditable]:focus-visible]:outline-0' } },
       ],
     },
-    // Thinking is rendered as markdown (ChatText), so drop the pre-wrap.
-    chatReasoning: { slots: { body: 'whitespace-normal' } },
     chatMessage: {
       slots: { actions: '[@media(hover:hover)]:opacity-100' }, // always visible, not hover-only
       variants: {

@@ -81,20 +81,8 @@ onBeforeUnmount(() => { conn.value = null })
 // --- tools sidebar: every tool since the last sent user message; mobile slide-over closes when the user sends
 const agentCache = new Map<string, SubagentView[]>()
 watch(() => live.value.tools, (ts) => { for (const t of ts ?? []) if (t.agents) agentCache.set(t.id, t.agents) }, { deep: true, immediate: true })
-// shortcut: in memory only, lost on reload; persist if older chats need it
-const thoughtFor = reactive(new Map<string, number>())
-let t0: number | undefined
-let lastText = ''
 const thinking = computed(() => !!live.value.thinking && !live.value.text && !live.value.tools?.length)
-watch(() => live.value.thinking, (t) => { if (t) lastText = t })
-watch(thinking, (on) => {
-  if (on) t0 = Date.now()
-  else {
-    if (t0 !== undefined && lastText) thoughtFor.set(lastText, Math.max(1, Math.ceil((Date.now() - t0) / 1000)))
-    t0 = undefined
-  }
-})
-watch(id, () => { toolId.value = undefined; agentCache.clear(); thoughtFor.clear(); t0 = undefined; lastText = '' })
+watch(id, () => { toolId.value = undefined; agentCache.clear() })
 type Tool = Extract<ChatMessage['parts'][number], { type: 'tool' }>
 const toolId = ref<string>()
 const withAgents = (t: Tool) => t.agents ? t : { ...t, agents: agentCache.get(t.id) }
@@ -317,9 +305,9 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
         <UChatMessages :messages="rows" :status="chatStatus" :user="{ variant: 'soft', ui: { actions: 'gap-1' } }" :assistant="{ variant: 'naked' }" :should-auto-scroll="false" :should-scroll-to-bottom="false" :auto-scroll="false" :ui="{ root: '[&>article:has([data-slot=indicator])]:hidden [&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5 [&>[data-role=assistant]+[data-role=assistant]]:mt-1' }">
           <template #content="{ message }">
             <template v-for="(part, i) in (rowById.get(message.id)?.parts ?? [])" :key="i">
-              <UChatReasoning v-if="part.type === 'reasoning'" default-open :auto-close-delay="0" :text="part.text" :duration="thoughtFor.get(part.text)" :streaming="!!rowById.get(message.id)?.live && thinking">
+              <div v-if="part.type === 'reasoning'" class="text-xs/5 italic text-dimmed [&_*]:text-xs/5!">
                 <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
-              </UChatReasoning>
+              </div>
               <ChatToolCall v-else-if="part.type === 'tool'" class="bg-(--ui-bg-base)" :tool="part" :running="runningIds.has(part.id)" @open="toolId = part.id; track('tool-modal.open-chat')" />
               <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">{{ part.text }}</p>
               <template v-else-if="part.type === 'text' && message.role === 'user'">
