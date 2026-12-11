@@ -280,7 +280,7 @@ onBeforeUnmount(() => {
         <UButton icon="i-lucide-paperclip" color="neutral" variant="ghost" aria-label="Attach files" class="mr-auto" @click="picker?.click()" />
         <input ref="picker" type="file" multiple hidden @change="onPick">
         <ChatModelPicker v-model="model" />
-        <UChatPromptSubmit :status="props.status" :disabled="(!text.trim() && props.status === 'ready') || uploading.length > 0" @stop="emit('stop')" />
+        <UChatPromptSubmit :status="props.status" streaming-color="error" streaming-variant="soft" submitted-color="error" submitted-variant="soft" :disabled="(!text.trim() && props.status === 'ready') || uploading.length > 0" @stop="emit('stop')" />
       </template>
     </UChatPrompt>
     <p v-if="error" class="mt-2 text-sm text-error" role="alert">{{ error }}</p>
