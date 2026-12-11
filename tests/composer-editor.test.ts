@@ -59,6 +59,14 @@ describe('exact round trips', () => {
     expect(roundTrip(md)).toBe(md)
   })
 
+  it('chat token becomes a chatRef and round-trips', () => {
+    for (const md of ['ask <#chat:abc-1> now', '**see** <#chat:abc-1>', 'a<#chat:x>b\nline']) {
+      expect(JSON.stringify(toDoc(md, m))).toContain('"type":"chatRef"')
+      expect(roundTrip(md)).toBe(md)
+    }
+    expect(JSON.stringify(toDoc('<#chat:../x>', m))).not.toContain('chatRef')
+  })
+
   it('bare path becomes an attachment', () => {
     expect(JSON.stringify(toDoc(`a ${P} b`, m))).toContain('"type":"attachment"')
     expect(JSON.stringify(toDoc(`a${P}`, m))).not.toContain('"type":"attachment"')

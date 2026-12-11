@@ -128,6 +128,12 @@ const editorProps = {
       return true
     }
     const e2 = editor()
+    // A copied chat id (sidebar "Copy id") pastes as a chat badge.
+    const id = e.clipboardData?.getData('text/plain').trim()
+    if (e2 && id && !e2.isActive('codeBlock') && chatTitle(id) !== undefined) {
+      e.preventDefault()
+      return e2.commands.insertContent([{ type: 'chatRef', attrs: { id } }, { type: 'text', text: ' ' }])
+    }
     if (e2 && e.clipboardData?.getData('text/plain')) return pasteText(e2)(view, e)
     e.preventDefault()
     return true
@@ -166,7 +172,9 @@ watch(paths, (ps) => {
   }
 }, { immediate: true })
 const isMissing = (p: string) => states.get(p)?.value === 'missing'
-const extensions = composerExtensions({ onSubmit, onHistory, isMissing, onDequeue: () => props.dequeue ? (emit('dequeue'), true) : false })
+const { chats } = useChats()
+const chatTitle = (id: string) => { const c = chats.value.find(x => x.id === id); return c && (c.title || 'New chat') }
+const extensions = composerExtensions({ onSubmit, onHistory, isMissing, chatTitle, onDequeue: () => props.dequeue ? (emit('dequeue'), true) : false })
 const tiles = computed(() => paths.value.flatMap((p) => {
   const file = parseAttachmentPath(p)
   return file ? [{ file, missing: isMissing(p) }] : []

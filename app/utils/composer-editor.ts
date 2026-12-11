@@ -7,6 +7,7 @@ import { Table, TableKit, renderTableToMarkdown } from '@tiptap/extension-table'
 import { watchEffect } from 'vue'
 
 import { leadingPath, parseAttachmentPath, pathRe, tokenFor } from '../../shared/utils/attachments'
+import { chatToken, findChatRefs } from '../../shared/utils/chatRefs'
 
 /** The two things of TipTap's MarkdownManager the composer uses. */
 export interface MarkdownLike { parse: (md: string) => JSONContent; serialize: (doc: JSONContent) => string }
@@ -85,7 +86,15 @@ const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
 
 function literalLine(line: string): JSONContent[] {
   const out: JSONContent[] = []
-  const text = (t: string) => { if (t) out.push({ type: 'text', text: t }) }
+  const text = (t: string) => {
+    let at = 0
+    for (const f of findChatRefs(t)) {
+      if (f.start > at) out.push({ type: 'text', text: t.slice(at, f.start) })
+      out.push({ type: 'chatRef', attrs: { id: f.id } })
+      at = f.end
+    }
+    if (at < t.length) out.push({ type: 'text', text: t.slice(at) })
+  }
   let last = 0
   for (const m of line.matchAll(pathRe())) {
     if (!parseAttachmentPath(m[2]!)) continue
@@ -238,6 +247,46 @@ export const Attachment = Node.create<{ isMissing?: (path: string) => boolean },
   },
 })
 
+/** A `<#chat:ID>` token, shown as a chip with the chat's title and written back as the token. */
+export const ChatRefNode = Node.create<{ chatTitle?: (id: string) => string | undefined }>({
+  name: 'chatRef',
+  group: 'inline',
+  inline: true,
+  atom: true,
+  addOptions: () => ({}),
+  addAttributes: () => ({ id: { default: '' } }),
+  parseHTML: () => [{ tag: 'span[data-type="chat-ref"]', getAttrs: el => ({ id: (el as HTMLElement).dataset.id ?? '' }) }],
+  renderHTML: ({ node, HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'chat-ref', 'data-id': node.attrs.id }, HTMLAttributes), chatToken(node.attrs.id)],
+  renderText: ({ node }) => chatToken(node.attrs.id),
+  markdownTokenName: 'chatRef',
+  markdownTokenizer: {
+    name: 'chatRef',
+    level: 'inline',
+    start: (src: string) => src.indexOf('<#chat:'),
+    tokenize(src: string) {
+      const f = findChatRefs(src.slice(0, 120))[0] // a token is at most 108 chars
+      return f?.start === 0 ? { type: 'chatRef', raw: src.slice(0, f.end), id: f.id } : undefined
+    },
+  },
+  parseMarkdown: (token, h) => h.createNode('chatRef', { id: token.id }),
+  renderMarkdown: node => chatToken(node.attrs?.id ?? ''),
+  addNodeView() {
+    const { chatTitle } = this.options
+    return ({ node }) => {
+      const id: string = node.attrs.id
+      const dom = document.createElement('span')
+      dom.className = 'rounded bg-elevated px-1 text-sm'
+      dom.title = chatToken(id)
+      const stop = watchEffect(() => {
+        const title = chatTitle?.(id)
+        dom.textContent = `# ${title ?? id.slice(0, 8)}`
+        dom.classList.toggle('text-muted', title === undefined)
+      })
+      return { dom, destroy: stop }
+    }
+  },
+})
+
 /** A line that is exactly ``` plus an optional language (```json). Returns the language ('' if none), or null when the line isn't a fence. */
 export const fenceLanguage = (line: string) => /^```([\w+#.-]*)$/.exec(line)?.[1] ?? null
 
@@ -343,10 +392,11 @@ export const composerKeys = (o: ComposerKeyOptions) =>
   })
 
 /** The extensions the composer adds on top of StarterKit (configured with `composerProps.starterKit`). */
-export const composerExtensions = (o: ComposerKeyOptions & { isMissing?: (path: string) => boolean }) => [
+export const composerExtensions = (o: ComposerKeyOptions & { isMissing?: (path: string) => boolean; chatTitle?: (id: string) => string | undefined }) => [
   RawText,
   HardBreak.extend({ renderMarkdown: () => '\n' }),
   Attachment.configure({ isMissing: o.isMissing }),
+  ChatRefNode.configure({ chatTitle: o.chatTitle }),
   TableKit.configure({ table: false }),
   ComposerTable.configure({ resizable: false }),
   TaskList,
