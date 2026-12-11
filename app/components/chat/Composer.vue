@@ -134,6 +134,8 @@ const editorProps = {
   },
   handleDOMEvents: {
     keydown(view: unknown, e: KeyboardEvent) {
+      // ProseMirror preventDefaults Esc (captureKeyDown), which would hide it from the page's Esc-to-stop.
+      if (e.key === 'Escape') return true
       const e2 = editor()
       return !!e2 && shiftEnterKeydown(e2)(view, e)
     },
