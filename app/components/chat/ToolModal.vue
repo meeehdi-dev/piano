@@ -28,7 +28,7 @@ const childOpen = ref(false)
 provide('piano:childModal', childOpen)
 
 const content = useTemplateRef<HTMLElement>('content')
-useStickToBottom(content, model)
+provide('piano:holdScroll', useStickToBottom(content, model).hold)
 defineShortcuts({
   arrowleft: () => open.value && !childOpen.value && go(nav.value.prev, 'key'),
   arrowright: () => open.value && !childOpen.value && go(nav.value.next, 'key'),

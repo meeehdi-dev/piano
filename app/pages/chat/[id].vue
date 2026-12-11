@@ -205,7 +205,8 @@ const statusLine = computed(() => Object.entries(live.value.statuses ?? {}).sort
 // --- load older when the top sentinel scrolls into view, keeping the viewport where it was
 const top = useTemplateRef<HTMLElement>('top')
 const content = useTemplateRef<HTMLElement>('content')
-const { stuck, below, stick, anchor } = useStickToBottom(content, id)
+const { stuck, below, stick, anchor, hold } = useStickToBottom(content, id)
+provide('piano:holdScroll', hold)
 const older = async () => {
   const sc = scrollParent(top.value)
   if (stuck.value && sc && sc.scrollHeight > sc.clientHeight) return

@@ -92,13 +92,18 @@
   user-select: none;
 }
 
-/* tool card status glow: a typed property so the colour (not the gradient) can transition */
-@property --tool-glow {
-  syntax: '<color>';
-  inherits: false;
-  initial-value: transparent;
+/* tool card status glow: an inverted ellipse (transparent inside, colour outside) gives a concave edge
+   from ~40% along the bottom to ~80% along the top. On a status change the glow and the status icon
+   slide off to the right while fading (so no sliver lingers at the bottom), swap, then come back. */
+.tool-glow { position: relative; isolation: isolate; overflow: hidden; }
+.tool-glow::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 84% 122% at 0% 0%, transparent 95%, var(--tool-glow) 150%);
 }
-.tool-glow {
-  background-image: radial-gradient(ellipse 60% 160% at 100% 100%, var(--tool-glow), transparent);
-  transition: --tool-glow 0.6s ease;
-}
+.tool-glow::before, .tool-glow-icon { transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out; }
+.tool-glow-off::before { transform: translateX(100%); opacity: 0; }
+.tool-glow-off .tool-glow-icon { transform: translateX(0.75rem); opacity: 0; }

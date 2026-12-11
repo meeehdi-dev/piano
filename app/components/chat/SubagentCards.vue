@@ -12,6 +12,14 @@ const childNav = computed(() => (props.agents.find(a => a.items.some(it => it.ty
 const busy = inject<Ref<boolean> | null>('piano:childModal', null)
 watch(childId, (v) => { if (busy) busy.value = !!v })
 
+// Prompts start collapsed; keyed by agent index.
+const openPrompts = reactive(new Set<number>())
+// Keeps the clicked button where it is on screen while the prompt opens/closes (set by the scroll owner).
+const holdScroll = inject<((el: HTMLElement) => void) | null>('piano:holdScroll', null)
+const togglePrompt = (i: number, e: MouseEvent) => {
+  holdScroll?.(e.currentTarget as HTMLElement)
+  if (!openPrompts.delete(i)) openPrompts.add(i)
+}
 const active = (s: SubagentView['status']) => s === 'pending' || s === 'running'
 const shown = computed(() => visibleAgents(props.agents))
 const hidden = computed(() => props.agents.flatMap((a, i) => (shown.value.includes(i) ? [] : [a])))
@@ -42,16 +50,21 @@ const usageLine = (a: SubagentView) => {
         <USeparator v-if="n" orientation="vertical" class="hidden self-stretch px-2 sm:flex" />
         <div v-for="a in [agents[i]!]" :key="0" class="flex min-w-0 flex-1 flex-col gap-1">
           <div class="flex items-center gap-1.5">
-            <span class="font-semibold text-highlighted">{{ a.agent }}</span>
-            <span class="text-muted">({{ a.source }})</span>
+            <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{ a.agent }}</span>
             <span v-if="a.step" class="text-muted">step {{ a.step }}</span>
+            <UButton v-if="a.task" color="neutral" variant="link" size="xs" class="ms-auto p-0 text-muted" label="Prompt" trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: ['size-3.5 transition-transform duration-200', openPrompts.has(i) && 'rotate-180'] }" :aria-expanded="openPrompts.has(i)" @click="togglePrompt(i, $event)" />
           </div>
-          <p v-if="a.task" class="whitespace-pre-wrap break-words text-muted">{{ a.task }}</p>
+          <!-- Controlled from the title-row button; UCollapsible animates the height. -->
+          <UCollapsible v-if="a.task" :open="openPrompts.has(i)">
+            <template #content>
+              <p class="whitespace-pre-wrap break-words text-muted">{{ a.task }}</p>
+            </template>
+          </UCollapsible>
           <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
           <template v-else>
             <p v-if="a.skipped > 0" class="text-muted">… {{ a.skipped }} earlier items</p>
             <template v-for="(it, j) in a.items" :key="j">
-              <p v-if="it.type === 'text'" class="whitespace-pre-wrap break-words text-toned">{{ it.text }}</p>
+              <ChatText v-if="it.type === 'text'" :text="it.text" :streaming="false" class="text-toned [&_*]:text-xs!" />
               <ChatToolCall v-else :tool="it" :running="active(a.status) && it.result === undefined" class="bg-(--ui-bg-panel)" @open="childId = it.id" />
             </template>
             <p v-if="!a.items.length && !a.skipped" class="text-muted">(no output)</p>

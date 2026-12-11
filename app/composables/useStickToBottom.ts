@@ -27,8 +27,25 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
     if (t.mode === 'stuck') { anchorEl = null; stuck.value = true; toBottom() } else sc.scrollTop = t.top
   }
 
+  // Held: an element the user just toggled keeps its on-screen position while the content around it animates.
+  // When the content gets shorter than the view allows, the browser clamps the scroll, so it ends at the bottom.
+  let held: { el: HTMLElement; offset: number; until: number } | null = null
+  const keepHeld = () => {
+    if (!sc || !held) return false
+    if (Date.now() > held.until || !held.el.isConnected) { held = null; return false }
+    sc.scrollTop += held.el.getBoundingClientRect().top - sc.getBoundingClientRect().top - held.offset
+    return true
+  }
+  const hold = (el: HTMLElement, ms = 400) => {
+    if (!sc) return
+    anchorEl = null
+    stuck.value = false
+    held = { el, offset: el.getBoundingClientRect().top - sc.getBoundingClientRect().top, until: Date.now() + ms }
+  }
+
   const onScroll = () => {
     measure()
+    if (held && Date.now() <= held.until) return
     if (anchorEl) {
       if (Date.now() - lastIntent >= 500) return
       anchorEl = null
@@ -50,7 +67,8 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
     let prevH = s.clientHeight
     const ro = new ResizeObserver(() => {
       const h = s.clientHeight
-      if (anchorEl) settle()
+      if (keepHeld()) { /* toggled element stays put */ }
+      else if (anchorEl) settle()
       else if (stuck.value) toBottom()
       else if (h !== prevH) s.scrollTop = keepBottom(prevH, h, s.scrollTop) // no user intent, so the scroll handler can't unstick
       prevH = h
@@ -74,15 +92,15 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
     })
   }, { flush: 'post' })
 
-  watch(resetKey, () => { anchorEl = null; stuck.value = true; toBottom() })
+  watch(resetKey, () => { held = null; anchorEl = null; stuck.value = true; toBottom() })
 
   // smooth: animated scroll for explicit jumps; stays stuck while it runs (no user intent), and new content snaps to the bottom.
-  const stick = (smooth = false) => { anchorEl = null; stuck.value = true; toBottom(smooth) }
+  const stick = (smooth = false) => { held = null; anchorEl = null; stuck.value = true; toBottom(smooth) }
   const anchor = (el: HTMLElement | null) => {
     if (!el) return stick()
     anchorEl = el
     stuck.value = false
     settle()
   }
-  return { stuck, below, stick, anchor }
+  return { stuck, below, stick, anchor, hold }
 }
