@@ -1,6 +1,6 @@
 import type { Editor, JSONContent } from '@tiptap/core'
 
-import { Extension, mergeAttributes, Node } from '@tiptap/core'
+import { Decoration, Extension, mergeAttributes, Node } from '@tiptap/core'
 import HardBreak from '@tiptap/extension-hard-break'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableKit, renderTableToMarkdown } from '@tiptap/extension-table'
@@ -199,6 +199,62 @@ const RawText = Extension.create({
   name: 'rawText',
   priority: 1, // after the Markdown extension, which creates the manager in onBeforeCreate
   onBeforeCreate() { patchRaw((this.editor as unknown as { markdown?: unknown }).markdown) },
+})
+
+type Highlighter = Awaited<ReturnType<typeof import('shiki')['getSingletonHighlighter']>>
+let highlighter: Highlighter | undefined
+const langLoads = new Map<string, Promise<boolean>>()
+/** Loads shiki and `lang` once; resolves false for a language shiki doesn't know. */
+export const loadLang = (lang: string) => {
+  let p = langLoads.get(lang)
+  if (!p) {
+    p = import('shiki').then(async (s) => {
+      if (!(lang in s.bundledLanguages || lang in s.bundledLanguagesAlias)) return false
+      // same themes as the rendered messages (useMarkdown)
+      const h = await s.getSingletonHighlighter({ themes: ['github-light-default', 'github-dark-default'] })
+      await h.loadLanguage(lang as never)
+      highlighter = h
+      return true
+    }).catch(() => false)
+    langLoads.set(lang, p)
+  }
+  return p
+}
+
+/** Shiki token decorations for every code block whose language is loaded; `missing` gets the languages still to load. */
+export function codeDecorations(doc: Editor['state']['doc'], missing?: (lang: string) => void): Decoration[] {
+  const out: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'codeBlock') return
+    const lang = String(node.attrs.language ?? '').toLowerCase()
+    if (!lang) return false
+    if (!highlighter?.getLoadedLanguages().includes(lang)) return void missing?.(lang), false
+    try {
+      const { tokens } = highlighter.codeToTokens(node.textContent, { lang: lang as never, themes: { light: 'github-light-default', dark: 'github-dark-default' }, defaultColor: false })
+      for (const t of tokens.flat()) {
+        if (!t.htmlStyle || !t.content.trim()) continue
+        const style = Object.entries(t.htmlStyle).map(([k, v]) => `${k}:${v}`).join(';')
+        out.push(Decoration.Inline(pos + 1 + t.offset, pos + 1 + t.offset + t.content.length, { class: 'code-tok', style }))
+      }
+    } catch { /* decorations must not throw: leave the block plain */ }
+    return false
+  })
+  return out
+}
+
+/** Colors fenced code blocks that name a language (```json) with shiki tokens, like the rendered output. */
+const CodeHighlight = Extension.create({
+  name: 'codeHighlight',
+  addDecorations() {
+    const { editor } = this
+    const asked = new Set<string>()
+    const missing = (lang: string) => {
+      if (asked.has(lang)) return
+      asked.add(lang)
+      void loadLang(lang).then(ok => { if (ok && !editor.isDestroyed) editor.commands.updateDecorations('codeHighlight') })
+    }
+    return { shouldUpdate: ({ tr }) => tr.docChanged, create: ({ state }) => codeDecorations(state.doc, missing) }
+  },
 })
 
 /** A pasted/uploaded file's path, shown as a `[name.ext]` chip and written as the bare path. */
@@ -401,6 +457,7 @@ export const composerExtensions = (o: ComposerKeyOptions & { isMissing?: (path: 
   ComposerTable.configure({ resizable: false }),
   TaskList,
   TaskItem.configure({ nested: true }),
+  CodeHighlight,
   composerKeys(o),
 ]
 

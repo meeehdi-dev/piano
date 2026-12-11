@@ -1,7 +1,7 @@
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import { canonTable, composerExtensions, composerProps, fenceLanguage, pasteText, shiftEnterKeydown, tableFromLines, toDoc, toMarkdown } from '../app/utils/composer-editor'
+import { canonTable, codeDecorations, composerExtensions, composerProps, fenceLanguage, loadLang, pasteText, shiftEnterKeydown, tableFromLines, toDoc, toMarkdown } from '../app/utils/composer-editor'
 
 // @tiptap/markdown and starter-kit aren't direct deps: resolve them through @nuxt/ui, like the editor does
 const req = createRequire(realpathSync(`${process.cwd()}/node_modules/@nuxt/ui/package.json`))
@@ -292,5 +292,20 @@ describe('pasteText', () => {
     e.commands.setTextSelection(2)
     paste(e, '*z*')
     expect(e.getJSON().content).toHaveLength(1)
+  })
+})
+
+describe('code highlighting', () => {
+  it('colors a ```json block once its grammar loads, and leaves plain blocks alone', async () => {
+    const e = make('```json\n{"a": 1}\n```\n\n```\nplain\n```')
+    const asked: string[] = []
+    expect(codeDecorations(e.state.doc, l => asked.push(l))).toEqual([])
+    expect(asked).toEqual(['json'])
+    expect(await loadLang('json')).toBe(true)
+    expect(await loadLang('nope-lang')).toBe(false)
+    const d = codeDecorations(e.state.doc) as any[]
+    expect(d.map(x => e.state.doc.textBetween(x.from, x.to)).join('')).toBe('{"a": 1}')
+    expect(d.every(x => x.to < e.state.doc.child(0).nodeSize)).toBe(true)
+    expect(d[0].attrs.style).toContain('--shiki-dark')
   })
 })
