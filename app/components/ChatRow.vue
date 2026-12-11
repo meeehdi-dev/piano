@@ -30,8 +30,8 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
           <span class="min-w-0 truncate">{{ title }}</span>
           <GitStat icon-only v-if="chat.branch && !chat.missing" :branch="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
           <UPopover v-if="chat.missing" :content="{ side: 'right', align: 'start' }">
-            <button type="button" :title="`branch ${chat.branch}, worktree removed`" :aria-label="`branch ${chat.branch}, worktree removed`" class="min-w-0 shrink-999 cursor-pointer rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs text-dimmed" @click.stop.prevent>
-              <UIcon name="i-lucide-git-branch-minus" class="size-3 align-middle" aria-hidden="true" />
+            <button type="button" :title="`branch ${chat.branch}, worktree removed`" :aria-label="`branch ${chat.branch}, worktree removed`" class="inline-flex min-h-5 min-w-0 shrink-999 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs text-dimmed" @click.stop.prevent>
+              <UIcon name="i-lucide-git-branch-minus" class="size-3" aria-hidden="true" />
             </button>
             <template #content>
               <div class="flex max-w-xs flex-col gap-2 p-3 text-sm" @click.stop>
