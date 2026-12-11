@@ -12,7 +12,11 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
   let lastIntent = 0
   const intent = () => { lastIntent = Date.now() }
   const measure = () => { if (sc) below.value = sc.scrollHeight - sc.scrollTop - sc.clientHeight > NEAR }
-  const toBottom = () => { if (sc) { sc.scrollTop = sc.scrollHeight; measure() } }
+  const toBottom = (smooth = false) => {
+    if (!sc) return
+    sc.scrollTo({ top: sc.scrollHeight, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' })
+    measure()
+  }
   // Set while a just-sent message is kept in view (see anchoredTarget); cleared by user intent, overflow or chat change.
   let anchorEl: HTMLElement | null = null
   const settle = () => {
@@ -72,7 +76,8 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
 
   watch(resetKey, () => { anchorEl = null; stuck.value = true; toBottom() })
 
-  const stick = () => { anchorEl = null; stuck.value = true; toBottom() }
+  // smooth: animated scroll for explicit jumps; stays stuck while it runs (no user intent), and new content snaps to the bottom.
+  const stick = (smooth = false) => { anchorEl = null; stuck.value = true; toBottom(smooth) }
   const anchor = (el: HTMLElement | null) => {
     if (!el) return stick()
     anchorEl = el

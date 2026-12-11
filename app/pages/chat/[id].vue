@@ -366,7 +366,7 @@ watch(() => chats.value.find(c => c.id === id.value)?.status, (s) => { if (s ===
 
     <template v-if="found" #footer>
       <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
-      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick(); track('chat.jump-latest')" />
+      <UButton v-if="!stuck && below" class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest" @click="stick(true); track('chat.jump-latest')" />
       <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
         <pre v-for="[key, w] in widgetsAt('aboveEditor')" :key="key" class="font-mono text-xs text-muted whitespace-pre overflow-x-auto">{{ w.lines.join('\n') }}</pre>
         <ChatDialogCard v-for="(d, i) in live.dialogs" :key="d.requestId" :dialog="d" :first="i === 0" :busy="answering.has(d.requestId)" @answer="answer(d.requestId, $event)" />

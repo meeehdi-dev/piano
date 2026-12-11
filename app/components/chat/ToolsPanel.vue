@@ -29,7 +29,7 @@ const { stuck, below, stick } = useStickToBottom(root, computed(() => props.tool
   </div>
   <!-- h-0 so the sticky button takes no room; it floats above the scroller's bottom edge -->
   <div v-if="!stuck && below" class="pointer-events-none sticky bottom-2 flex h-0 justify-center">
-    <UButton class="pointer-events-auto -translate-y-full rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest tool" @click="stick()" />
+    <UButton class="pointer-events-auto -translate-y-full rounded-full shadow-xl shadow-black/10 dark:shadow-black/50" icon="i-lucide-arrow-down" color="neutral" variant="soft" aria-label="Jump to latest tool" @click="stick(true)" />
   </div>
   </div>
 </template>
