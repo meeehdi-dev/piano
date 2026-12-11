@@ -922,91 +922,66 @@ describe('Chats: agents', () => {
 })
 
 describe('Chats: new_chat tool', () => {
-  const rigN = async (prompt = 'hello there', target = 'general') => {
+  const rigN = async (json: string) => {
     const r = rig({ newChat: true })
     r.chatFile(ID, BASIC)
-    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target, prompt })}`)))
+    await Effect.runPromise(r.chats.send(ID, body(`newchat:${json}`)))
     const file = readdirFile(r)
-    await until(() => r.pi.live(file).dialogs.length === 1)
-    const replies = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')
-    return { ...r, file, replies }
+    const replies = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response' && l.id === 'nc1')
+    await until(() => replies().length > 0)
+    return { ...r, file, answer: () => JSON.parse(replies()[0].value) }
   }
 
-  it('accept creates the chat, pi gets {id}, route result has the id', async () => {
-    const r = await rigN()
-    expect(r.pi.live(r.file).dialogs[0]).toMatchObject({ requestId: 'nc1', method: 'confirm', newChat: { target: 'general', label: 'General', cwd: r.chatsCwd, prompt: 'hello there' } })
-    const res = await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))
-    expect(res.id).toEqual(expect.any(String))
-    expect((await Effect.runPromise(r.chats.list())).some((c) => c.id === res.id)).toBe(true)
-    await until(() => r.replies().some((l) => l.id === 'nc1'))
-    const got = r.replies().find((l) => l.id === 'nc1')
-    expect(JSON.parse(got.value)).toEqual({ id: res.id })
+  it('creates the chat at once: pi gets {id}, chat listed, no dialog', async () => {
+    const r = await rigN(JSON.stringify({ target: 'general', prompt: 'hello there' }))
+    const { id } = r.answer()
+    expect(id).toEqual(expect.any(String))
+    expect((await Effect.runPromise(r.chats.list())).some((c) => c.id === id)).toBe(true)
     expect(r.pi.live(r.file).dialogs).toEqual([])
     await r.close()
   })
 
-  it('decline answers cancelled', async () => {
-    const r = await rigN()
-    await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: false }))
-    await until(() => r.replies().some((l) => l.id === 'nc1'))
-    expect(r.replies().find((l) => l.id === 'nc1')).toMatchObject({ cancelled: true })
+  it.each([
+    ['not json', 'not valid JSON'],
+    [JSON.stringify({ target: 'nope', prompt: 'x' }), 'Unknown target'],
+    [JSON.stringify({ target: 'general', prompt: '  ' }), 'prompt is empty'],
+  ])('bad request %s → {error, targets}, no chat', async (json, msg) => {
+    const r = await rigN(json)
+    expect(r.answer()).toMatchObject({ error: expect.stringContaining(msg), targets: [{ id: 'general' }] })
     expect(await Effect.runPromise(r.chats.list())).toHaveLength(1)
+    expect(r.pi.live(r.file).dialogs).toEqual([])
     await r.close()
   })
 
-  it('a target that vanishes before accept → {error, targets}', async () => {
+  it('trust required → error reply, no chat', async () => {
     const r = rig({ newChat: true })
     r.chatFile(ID, BASIC)
-    const p = await Effect.runPromise(r.projects.create('Alpha'))
-    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: `project:${p.id}`, prompt: 'go' })}`)))
+    await Effect.runPromise(r.chats.send(ID, body('hi')))
+    await until(() => r.pi.live(readdirFile(r)).status === 'idle' && r.pi.has(readdirFile(r)))
+    r.trustState.required = true // the caller's process is pooled already; only the new chat would need a spawn
+    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'go' })}`))).catch(() => {})
     const file = readdirFile(r)
-    await until(() => r.pi.live(file).dialogs.length === 1)
-    await Effect.runPromise(r.projects.remove(p.id))
-    const e = await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))
-    expect(e._tag).toBe('BadRequest')
-    await until(() => r.piLogs().some((l) => l.type === 'extension_ui_response' && l.id === 'nc1'))
-    const got = r.piLogs().find((l) => l.type === 'extension_ui_response' && l.id === 'nc1')
-    expect(JSON.parse(got.value)).toMatchObject({ error: expect.stringContaining('no longer exists'), targets: [{ id: 'general' }] })
+    const replies = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response' && l.id === 'nc1')
+    await until(() => replies().length > 0)
+    expect(JSON.parse(replies()[0].value)).toMatchObject({ error: expect.stringContaining('trust decision'), targets: [{ id: 'general' }] })
+    expect(await Effect.runPromise(r.chats.list())).toHaveLength(1)
+    expect(r.pi.live(file).dialogs).toEqual([])
     await r.close()
   })
 
-  it('trust_required passes through and keeps the card', async () => {
-    const r = await rigN()
-    r.trustState.required = true
-    expect((await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true })))._tag).toBe('TrustRequired')
-    expect(r.pi.live(r.file).dialogs).toHaveLength(1)
-    r.trustState.required = false
-    expect((await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))).id).toEqual(expect.any(String))
-    await r.close()
-  })
-
-  it('a second accept while the first runs is a Conflict', async () => {
-    const r = await rigN()
-    const [a, b] = await Promise.all([
-      Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true })).catch((e) => e),
-      Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true })).catch((e) => e),
-    ])
-    const tags = [a, b].map((x: any) => x?._tag ?? 'ok').sort()
-    expect(tags).toEqual(['Conflict', 'ok'])
-    await r.close()
-  })
-
-  it('the caller clearing the card while the chat is created still returns {ok, id}', async () => {
-    let file = ''
-    const r = rig({ newChat: true, spyPi: (pi) => ({ ...pi, start: async (a: any) => { await pi.answerDialog(file, { requestId: 'nc1', cancelled: true }); return pi.start(a) } }) as PiApi })
+  it('hop cap: the hop carries parent → child across distinct chats; the 11th new_chat errors', async () => {
+    const r = rig({ newChat: true, env: { FAKE_PI_UNIQUE_SID: '1' } })
     r.chatFile(ID, BASIC)
-    await Effect.runPromise(r.chats.send(ID, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'hello there' })}`)))
-    file = readdirFile(r)
-    await until(() => r.pi.live(file).dialogs.length === 1)
-    const res = await Effect.runPromise(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: true }))
-    expect(res.id).toEqual(expect.any(String))
-    await r.close()
-  })
-
-  it('declining a card that is already gone is a Conflict', async () => {
-    const r = await rigN()
-    await r.pi.answerDialog(r.file, { requestId: 'nc1', cancelled: true })
-    expect((await fail(r.chats.answerUi(ID, { requestId: 'nc1', confirmed: false })))._tag).toBe('Conflict')
+    // each prompt starts with a plain line, so the prefix title never contains the `newchat:` marker
+    const nest = (n: number): string => n === 0 ? 'end' : `newchat:${JSON.stringify({ target: 'general', prompt: `x\n${nest(n - 1)}` })}`
+    await Effect.runPromise(r.chats.send(ID, body(nest(12))))
+    const replies = () => r.piLogs().filter((l) => l.type === 'extension_ui_response' && l.id === 'nc1').map((l) => JSON.parse(l.value))
+    await until(() => replies().some((v) => v.error))
+    expect(replies().find((v) => v.error)).toEqual({ error: 'Hop cap reached; ask the owner' })
+    const ids = replies().filter((v) => v.id).map((v) => v.id)
+    expect(ids).toHaveLength(10)
+    expect(new Set(ids).size).toBe(10) // a chain of distinct chats, not one reused id
+    expect(await Effect.runPromise(r.chats.list())).toHaveLength(11) // the root + 10 created
     await r.close()
   })
 })
@@ -1204,8 +1179,9 @@ describe('Chats: send_chat tool', () => {
   it('new_chat: the prompt gets the prefix, the title comes from the raw prompt', async () => {
     const r = rigS()
     await Effect.runPromise(r.chats.send(A, body(`newchat:${JSON.stringify({ target: 'general', prompt: 'hello there' })}`)))
-    await until(() => r.pi.live(fileOf(r, A)).dialogs.length === 1)
-    const res = await Effect.runPromise(r.chats.answerUi(A, { requestId: 'nc1', confirmed: true }))
+    const rep = () => r.piLogs().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response' && l.id === 'nc1')
+    await until(() => rep().length > 0)
+    const res = JSON.parse(rep()[0].value)
     expect(injected(r)[0]!.message).toBe('[from <#chat:chat-a> "hello" in General (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nhello there')
     expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === res.id)!.title).toBe('hello there')
     await r.close()

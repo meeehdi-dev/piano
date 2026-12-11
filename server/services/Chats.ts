@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, watch as fsWatch } fr
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type {
-  ChatDetail, ChatDialog, ChatEntriesPage, ChatLive, ChatModel, ChatRef, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
+  ChatDetail, ChatDialog, ChatEntriesPage, ChatModel, ChatRef, ChatStatus, ChatSummary, ChatUpdate, ModelsResponse,
 } from '../../shared/types/chat'
 import { firstLine, pageOf, stripFrom, type RateLimit, type SessionView } from '../utils/sessionFile'
 import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
@@ -436,10 +436,34 @@ export const makeChats = (d: MakeChatsDeps) => {
       track(loc)
     })
 
-  /** `piano:chats` and `piano:send_chat`, from the process `caller`. Every failure is a reply `{ error }`. */
+  /** `piano:new_chat`: creates the chat at once (no owner card). Failures reply `{ error, targets }`; the hop-cap reply is `{ error }` only. */
+  const newChatRequest = (caller: Loc, placeholder: string) =>
+    Effect.gen(function*() {
+      const targets = yield* listTargets(projects, agents).pipe(Effect.orElseSucceed(() => []))
+      return yield* Effect.gen(function*() {
+        const a = yield* Effect.try({ try: () => JSON.parse(placeholder), catch: () => new BadRequest({ message: 'The request is not valid JSON' }) })
+        const prompt = typeof a?.prompt === 'string' ? a.prompt : ''
+        if (!prompt.trim()) return yield* new BadRequest({ message: 'The prompt is empty' })
+        const t = typeof a?.target === 'string' ? resolveTarget(targets, a.target) : undefined
+        if (!t) return yield* new BadRequest({ message: `Unknown target: ${String(a?.target ?? '')}` })
+        const self = yield* callerId(caller)
+        const h = ((self ? hops.get(self) : 0) ?? 0) + 1
+        if (h > HOP_CAP) return { reply: { error: 'Hop cap reached; ask the owner' } }
+        const made = yield* prefixFor(caller, prompt).pipe(Effect.flatMap((text) => createIn({ text, title: prompt, cwd: t.cwd })))
+        if (!made.id) return yield* new BadRequest({ message: 'The prompt was handled without starting a chat' })
+        setHop(made.id, h)
+        return { reply: { id: made.id } as unknown }
+      }).pipe(Effect.catch((e) => Effect.succeed({ reply: {
+        error: e instanceof TrustRequired ? 'Target needs a trust decision; ask the owner to open it' : (e as { message?: string }).message ?? 'failed',
+        targets,
+      } as unknown })))
+    })
+
+  /** `piano:chats`, `piano:send_chat` and `piano:new_chat`, from the process `caller`. Every failure is a reply `{ error }`. */
   const pianoRequest = (caller: Loc, title: string, placeholder: string) =>
     Effect.gen(function*() {
       if (title === 'piano:chats') return { reply: yield* listRefs(caller) as Effect.Effect<unknown> }
+      if (title === 'piano:new_chat') return yield* newChatRequest(caller, placeholder)
       const a = yield* Effect.try({ try: () => JSON.parse(placeholder), catch: () => new BadRequest({ message: 'The request is not valid JSON' }) })
       const rawChat = yield* need(() => str(a?.chat, 'chat', 200))
       const chat = chatIdOf(rawChat) ?? rawChat
@@ -575,34 +599,8 @@ export const makeChats = (d: MakeChatsDeps) => {
       return { ok: true as const }
     })
 
-  /** `new_chat` accepts in flight (a double click must not create two chats). */
+  /** `send_chat` accepts in flight (a double click must not deliver twice). */
   const accepting = new Set<string>()
-
-  /** Accept of a `new_chat` card: re-resolve the target, create, tell pi. TrustRequired keeps the card pending. */
-  const acceptNewChat = (loc: Loc, requestId: string, nc: NonNullable<ChatLive['dialogs'][number]['newChat']>) =>
-    Effect.gen(function*() {
-      if (accepting.has(requestId)) return yield* new Conflict({ message: 'Already starting this chat' })
-      accepting.add(requestId)
-      const created = yield* Effect.gen(function*() {
-        const targets = yield* listTargets(projects, agents).pipe(Effect.orElseSucceed(() => []))
-        const t = resolveTarget(targets, nc.target)
-        const made = yield* (t
-          ? prefixFor(loc, nc.prompt).pipe(Effect.flatMap((text) => createIn({ text, title: nc.prompt, cwd: t.cwd })))
-          : Effect.fail(new BadRequest({ message: `Target ${nc.label} no longer exists` })))
-        if (!made.id) return yield* new BadRequest({ message: 'The prompt was handled without starting a chat' })
-        return made
-      }).pipe(
-        Effect.tapError((e) => e instanceof TrustRequired ? Effect.void
-          : listTargets(projects, agents).pipe(
-            Effect.orElseSucceed(() => []),
-            Effect.flatMap((targets) => piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ error: e.message, targets }) }))),
-            Effect.ignore)),
-        Effect.ensuring(Effect.sync(() => { accepting.delete(requestId) })),
-      )
-      // The chat exists now: the caller may have aborted meanwhile, which must not fail the request.
-      yield* piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ id: created.id }) })).pipe(Effect.ignore)
-      return { ok: true as const, id: created.id }
-    })
 
   /** Accept of a `send_chat` card: counts as owner input (hop 0). pi gets `{ ok }` or `{ error }`. */
   const acceptSendChat = (loc: Loc, requestId: string, sc: NonNullable<ChatDialog['sendChat']>) =>
@@ -634,11 +632,9 @@ export const makeChats = (d: MakeChatsDeps) => {
       yield* notMoving(id)
       const loc = yield* locate(id)
       const dialog = pi.live(loc.file).dialogs.find((x) => x.requestId === requestId)
-      const nc = dialog?.newChat
       const accept = b.confirmed === true && b.cancelled !== true
-      if (nc && accept) return yield* acceptNewChat(loc, requestId, nc)
       if (dialog?.sendChat && accept) return yield* acceptSendChat(loc, requestId, dialog.sendChat)
-      if (nc || dialog?.sendChat) { // decline: pi gets `cancelled`, never a bare `confirmed:false`
+      if (dialog?.sendChat) { // decline: pi gets `cancelled`, never a bare `confirmed:false`
         yield* piEffect(() => pi.answerDialog(loc.file, { requestId, cancelled: true })).pipe(Effect.catchTag('PiError', noDialog))
         return { ok: true as const }
       }

@@ -11,7 +11,8 @@ const dir = process.env.FAKE_PI_DIR || process.cwd()
 mkdirSync(dir, { recursive: true })
 const si = argv.indexOf('--session')
 let sessionFile = si >= 0 ? argv[si + 1] : join(dir, `s-${process.pid}.jsonl`)
-let sessionId = 'sid-1'
+// FAKE_PI_UNIQUE_SID=1: a distinct session id per spawn (default: 'sid-1').
+let sessionId = process.env.FAKE_PI_UNIQUE_SID ? `sid-${process.pid}` : 'sid-1'
 // `--fork <src>`: copy src into $FAKE_PI_SESSIONS/<dir for cwd>/ with a new header (like pi's SessionManager.forkFrom).
 const fi = argv.indexOf('--fork')
 if (fi >= 0) {

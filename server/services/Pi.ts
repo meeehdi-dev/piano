@@ -11,7 +11,7 @@ import { normIcon } from '../utils/icons'
 import { subagentView } from '../utils/subagent'
 import { toolDiff } from '../utils/toolDiff'
 import { thinkingLevels } from '../utils/thinking'
-import { listTargets, resolveTarget } from '../utils/targets'
+import { listTargets } from '../utils/targets'
 import { AppConfig } from './Config'
 import { Agents } from './Agents'
 import { Projects } from './Projects'
@@ -200,10 +200,10 @@ export const makePi = (o: MakePiOptions) => {
 
   let pianoHandler: PianoHandler | undefined
 
-  /** `piano:targets` is answered at once; `piano:new_chat` with a bad request too, else it becomes a confirm card; `piano:chats` / `piano:send_chat` go to the handler. Never reaches the generic dialog path. */
+  /** `piano:targets` is answered at once; `piano:chats`, `piano:send_chat` and `piano:new_chat` go to the handler. Never reaches the generic dialog path. */
   const pianoRequest = async (p: Proc, r: RpcRecord) => {
     const reply = (v: unknown) => p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify(v) }).catch(() => {})
-    if (r.title === 'piano:chats' || r.title === 'piano:send_chat') {
+    if (r.title !== 'piano:targets') {
       const res = pianoHandler
         ? await pianoHandler({ file: p.key ?? '', cwd: p.cwd }, r.title, String(r.placeholder ?? '')).catch((e) => ({ reply: { error: e instanceof Error ? e.message : 'failed' } }))
         : { reply: { error: 'unavailable' } }
@@ -213,15 +213,7 @@ export const makePi = (o: MakePiOptions) => {
     }
     const targets = await o.ext!.targets().catch(() => [] as ChatTarget[])
     if (p.closing || !p.client.alive || p.live.status !== 'running') return // the run ended while the list loaded
-    if (r.title === 'piano:targets') return reply(targets)
-    let a: any
-    try { a = JSON.parse(String(r.placeholder ?? '')) } catch { return reply({ error: 'The request is not valid JSON', targets }) }
-    const prompt = typeof a?.prompt === 'string' ? a.prompt : ''
-    if (!prompt.trim()) return reply({ error: 'The prompt is empty', targets })
-    const t = typeof a?.target === 'string' ? resolveTarget(targets, a.target) : undefined
-    if (!t) return reply({ error: `Unknown target: ${String(a?.target ?? '')}`, targets })
-    addDialog(p, r, { requestId: r.id, method: 'confirm', title: `Start a chat in ${t.label}`, newChat: { target: t.id, label: t.label, cwd: t.cwd, prompt } })
-    pushLive(p)
+    return reply(targets)
   }
 
   const onEvent = (p: Proc, r: RpcRecord) => {

@@ -205,13 +205,8 @@ const answer = async (requestId: string, body: { value?: string; confirmed?: boo
   if (body.confirmed && live.value.dialogs.find(d => d.requestId === requestId)?.sendChat) track('dialog.send-chat-accept')
   answering.add(requestId)
   try {
-    const r = await guard(() => $fetch<{ ok: true; id?: string }>(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }))
+    await guard(() => $fetch<{ ok: true }>(`/api/chats/${id.value}/ui`, { method: 'POST', body: { requestId, ...body } }))
     dropDraft(`questionnaire:${requestId}`)
-    if (r?.id) {
-      const started = r.id
-      void refresh() // show the new (active) chat in the sidebar right away
-      toast.add({ title: 'Chat started', actions: [{ label: 'Open', onClick: () => { void navigateTo(`/chat/${started}`) } }] })
-    }
   }
   catch (e) { if (!(e as { cancelled?: boolean })?.cancelled) toast.add({ title: apiError(e, 'Could not send the answer.').message, color: 'error' }) }
   finally { answering.delete(requestId) }

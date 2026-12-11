@@ -46,8 +46,6 @@ export interface ChatDialog {
   prefill?: string
   /** `questionnaire` tool: one form card (see PLAN.md Decisions). */
   questionnaire?: { id: string; prompt: string; options?: string[]; allowOther: boolean; recommended?: string; placeholder?: string }[]
-  /** `new_chat` tool: confirm card for starting a chat (target = target id). */
-  newChat?: { target: string; label: string; cwd: string; prompt: string }
   /** `send_chat` tool: confirm card when a thread went over the hop cap (chat = target id). */
   sendChat?: { chat: string; title: string; place: string; text: string }
 }

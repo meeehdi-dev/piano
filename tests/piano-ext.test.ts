@@ -65,7 +65,7 @@ describe('new_chat extension', () => {
   it('declined vs aborted', async () => {
     const t = await load('[]')
     const input = vi.fn().mockResolvedValue(undefined)
-    expect(out(await run(t, { target: 'g', prompt: 'p' }, input))).toBe('declined by the owner')
+    expect(out(await run(t, { target: 'g', prompt: 'p' }, input))).toBe('no answer from piano')
     const ac = new AbortController()
     ac.abort()
     expect(out(await run(t, { target: 'g', prompt: 'p' }, input, ac.signal))).toBe('aborted')

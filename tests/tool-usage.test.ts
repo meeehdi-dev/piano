@@ -23,6 +23,13 @@ describe('scanText', () => {
   })
 })
 
+describe('scanText: new_chat no-answer', () => {
+  it("classifies 'no answer from piano' as aborted", () => {
+    const l = JSON.stringify({ type: 'message', id: 'a', parentId: null, timestamp: '2026-01-01T00:00:00Z', message: { role: 'toolResult', toolCallId: 'x', toolName: 'new_chat', content: [{ type: 'text', text: 'no answer from piano' }], isError: true, timestamp: NOW } })
+    expect(scanText(l + '\n').map(h => h.outcome)).toEqual(['aborted'])
+  })
+})
+
 describe('aggregate', () => {
   const rows = aggregate(scanText(src), NOW)
   it('pins piano tools first, error rate and windows', () => {

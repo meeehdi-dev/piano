@@ -90,24 +90,16 @@ describe('new_chat wiring', () => {
     await r.pi.closeAll()
   })
 
-  it('piano:targets is answered with the list, no dialog; a known target becomes a card', async () => {
+  it('piano:targets is answered with the list; piano:new_chat goes to the handler, no dialog', async () => {
     const r = rig(nc)
     const file = '/tmp/nc/s.jsonl'
-    await send(r, file)
-    await until(() => r.pi.live(file).dialogs.length === 1)
-    expect(replies(r).find((l) => l.id === 'nt1')).toMatchObject({ value: JSON.stringify(T) })
-    expect(r.pi.live(file).dialogs.map((d) => d.requestId)).toEqual(['nc1']) // targets never shown
-    expect(r.pi.live(file).dialogs[0]!.newChat).toMatchObject({ target: 'general', label: 'General', cwd: '/c' })
-    await r.pi.answerDialog(file, { requestId: 'nc1', cancelled: true })
-    await r.pi.closeAll()
-  })
-
-  it.each([['not json'], [JSON.stringify({ target: 'nope', prompt: 'x' })], [JSON.stringify({ target: 'general', prompt: '  ' })]])('bad request %s → error reply, no card', async (json) => {
-    const r = rig(nc)
-    const file = '/tmp/nc/s2.jsonl'
-    await send(r, file, json)
+    const calls: any[] = []
+    r.pi.setPianoHandler(async (caller, title, ph) => { calls.push([caller, title, ph]); return { reply: { id: 'new1' } } })
+    await send(r, file, '{"target":"general","prompt":"p"}')
     await until(() => replies(r).length === 2)
-    expect(JSON.parse(replies(r).find((l) => l.id === 'nc1').value)).toMatchObject({ error: expect.any(String), targets: T })
+    expect(replies(r).find((l) => l.id === 'nt1')).toMatchObject({ value: JSON.stringify(T) })
+    expect(calls).toEqual([[{ file, cwd: r.cwd }, 'piano:new_chat', '{"target":"general","prompt":"p"}']])
+    expect(JSON.parse(replies(r).find((l) => l.id === 'nc1').value)).toEqual({ id: 'new1' })
     expect(r.pi.live(file).dialogs).toEqual([])
     await until(() => r.pi.live(file).status === 'idle')
     await r.pi.closeAll()

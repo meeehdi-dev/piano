@@ -22,7 +22,7 @@ export default function (pi: any) {
     label: 'New chat',
     description:
       'Start a new piano chat in another target (an agent, project folder, repo, or General) with a prompt. ' +
-      'The owner must confirm; it does not wait for the new chat\'s result. Its replies arrive later as messages from send_chat. ' +
+      'It starts the chat at once and does not wait for the new chat\'s result. Its replies arrive later as messages from send_chat. ' +
       (labels ? `Starter targets: ${labels}. ` : '') +
       'Call with list:true to see the available targets.',
     parameters: {
@@ -45,7 +45,7 @@ export default function (pi: any) {
       }
       if (!prompt?.trim()) return text('prompt is required', true)
       const raw = await ctx.ui.input('piano:new_chat', JSON.stringify({ target, prompt }), { signal })
-      if (raw === undefined) return text(signal?.aborted ? 'aborted' : 'declined by the owner', true)
+      if (raw === undefined) return text(signal?.aborted ? 'aborted' : 'no answer from piano', true)
       let res: any
       try {
         res = JSON.parse(String(raw))

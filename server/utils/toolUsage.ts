@@ -15,7 +15,7 @@ const text = (m: any): string => (Array.isArray(m.content) ? m.content : []).map
 export function classify(tool: string, isError: boolean, details: any, t: string): string | undefined {
   if (tool === 'questionnaire') return details?.cancelled === true ? 'cancelled' : isError ? 'error' : 'answered'
   if (tool === 'new_chat') {
-    if (isError) return t === 'aborted' ? 'aborted' : t === 'declined by the owner' ? 'declined' : 'error'
+    if (isError) return t === 'aborted' || t === 'no answer from piano' ? 'aborted' : t === 'declined by the owner' ? 'declined' : 'error'
     return t.startsWith('Started chat') ? 'accepted' : t.startsWith('Targets:') || t === 'No targets available' ? 'list' : 'other'
   }
   if (tool === 'send_chat') {
