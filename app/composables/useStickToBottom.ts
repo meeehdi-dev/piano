@@ -110,6 +110,7 @@ export const useStickToBottom = (content: Ref<HTMLElement | null>, resetKey: Ref
     const scTop = sc.getBoundingClientRect().top
     const prev = Array.from(content.value?.querySelectorAll<HTMLElement>('[data-role=user]') ?? []).findLast(el => el.getBoundingClientRect().top < scTop - 1)
     held = null; anchorEl = null; stuck.value = false
+    intent() // the smooth scroll starts near the bottom; without intent, onScroll would re-stick and hide "Jump to latest"
     sc.scrollTo({ top: prev ? Math.max(prev.getBoundingClientRect().top - scTop + sc.scrollTop - 16, 0) : 0, behavior: smoothly() })
   }
   return { stuck, below, above, stick, anchor, hold, toPrevious }
