@@ -1,52 +1,80 @@
 <script setup lang="ts">
 import type { ChatDialog } from '#shared/types/chat'
-import { buildAnswers, decodeDraft, encodeDraft, OTHER, type Pick, type Sel } from '#shared/utils/questionnaire'
+import {
+  buildAnswers,
+  decodeDraft,
+  dismissBody,
+  draftPicks,
+  encodeDraft,
+  MAX_SINGLE_PAGE,
+  OTHER,
+  type Draft,
+  type Sel,
+} from '#shared/utils/questionnaire'
 
 const props = defineProps<{
   requestId: string
-  questions: NonNullable<ChatDialog['questionnaire']>
+  questionnaire: NonNullable<ChatDialog['questionnaire']>
   busy?: boolean
   first?: boolean
 }>()
 const emit = defineEmits<{ answer: [body: { value?: string; cancelled?: true }] }>()
 
-const n = computed(() => props.questions.length)
-const multi = computed(() => n.value > 1)
-const steps = computed(() => (multi.value ? n.value + 1 : 1)) // last one = Review
+const questions = computed(() => props.questionnaire.questions)
+const n = computed(() => questions.value.length)
+const stepper = computed(() => n.value > MAX_SINGLE_PAGE)
+const steps = computed(() => (stepper.value ? n.value + 1 : 1)) // last one = Review
 const draftKey = `questionnaire:${props.requestId}`
-const saved = decodeDraft(readDraft(draftKey), props.questions) // survives unmount and reload until answered
+const saved = decodeDraft(readDraft(draftKey), questions.value) // survives unmount and reload until answered
 const step = ref(saved?.step ?? 0)
-const sel = ref<Sel[]>(saved?.sel ?? props.questions.map(() => undefined))
-const texts = ref<string[]>(saved?.texts ?? props.questions.map(() => '')) // Other text / free text; kept when switching options
-watch(
-  [step, sel, texts],
-  () => writeDraft(draftKey, encodeDraft({ step: step.value, sel: sel.value, texts: texts.value })),
-  { deep: true },
-)
+const sel = ref<Sel[]>(saved?.sel ?? questions.value.map(() => undefined)) // chosen option label, OTHER, or nothing
+const texts = ref<string[]>(saved?.texts ?? questions.value.map(() => '')) // Other text / free text; kept when switching options
+const note = ref(saved?.note ?? '')
+const draft = (): Draft => ({ step: step.value, sel: sel.value, texts: texts.value, note: note.value })
+watch([step, sel, texts, note], () => writeDraft(draftKey, encodeDraft(draft())), { deep: true })
 const body = useTemplateRef<HTMLElement>('body')
 
-const isChoice = (i: number) => !!props.questions[i]!.options
-const pickOf = (i: number): Pick => {
-  const s = sel.value[i]
-  if (isChoice(i)) {
-    if (s === OTHER) return texts.value[i]!.trim() ? { answer: texts.value[i]!.trim(), custom: true } : undefined
-    return typeof s === 'string' ? { answer: s, custom: false } : undefined
-  }
-  return texts.value[i]!.trim() ? { answer: texts.value[i]!.trim(), custom: true } : undefined
-}
-const picks = computed(() => props.questions.map((_, i) => pickOf(i)))
+const picks = computed(() => draftPicks(questions.value, draft()))
+const onReview = computed(() => !stepper.value || step.value >= n.value)
+const shown = computed(() =>
+  stepper.value ? (step.value < n.value ? [step.value] : []) : questions.value.map((_, i) => i),
+)
+const showNote = computed(() => onReview.value)
 
 const go = (i: number) => {
   step.value = Math.max(0, Math.min(steps.value - 1, i))
 }
-const next = () => (step.value >= steps.value - 1 ? submit() : go(step.value + 1))
 const submit = () => {
-  if (!props.busy) emit('answer', { value: buildAnswers(props.questions, picks.value) })
+  if (!props.busy) emit('answer', { value: buildAnswers(questions.value, picks.value, { note: note.value }) })
 }
-function choose(i: number, o: string) {
-  sel.value[i] = o
-  if (multi.value) go(i + 1)
+// Replying in chat instead: partial answers (if any) go back, the model is told to wait for the owner.
+const dismiss = () => {
+  if (!props.busy) emit('answer', dismissBody(questions.value, draft()))
 }
+// Enter in a text field: next field on the page, next step, or submit.
+function enter(e: KeyboardEvent) {
+  const fields = Array.from(body.value?.querySelectorAll<HTMLElement>('textarea') ?? [])
+  const nextField = fields[fields.indexOf(e.target as HTMLElement) + 1]
+  if (!stepper.value && nextField) return nextField.focus()
+  if (stepper.value && step.value < n.value) return go(step.value + 1)
+  submit()
+}
+function choose(i: number, label: string | typeof OTHER) {
+  sel.value[i] = label
+  if (stepper.value && label !== OTHER) go(i + 1)
+}
+// Radio keys: arrows move the selection within a question.
+function arrow(i: number, e: KeyboardEvent) {
+  const d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0
+  if (!d) return
+  e.preventDefault()
+  const rows = Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=radio]'))
+  const to = rows[(rows.indexOf(document.activeElement as HTMLElement) + d + rows.length) % rows.length]
+  to?.focus()
+  to?.click()
+}
+const tab = (i: number, key: string | typeof OTHER, first: boolean) =>
+  sel.value[i] === key || (sel.value[i] === undefined && first) ? 0 : -1
 
 function focusFirst() {
   if (props.first) body.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
@@ -57,8 +85,23 @@ watch(step, () => nextTick(focusFirst))
 </script>
 
 <template>
-  <div class="space-y-3" @keydown.enter.meta.prevent="submit" @keydown.enter.ctrl.prevent="submit">
-    <div v-if="multi" class="flex flex-wrap items-center gap-1" role="group" aria-label="Questions">
+  <div
+    class="space-y-3"
+    @keydown.enter.meta.prevent="submit"
+    @keydown.enter.ctrl.prevent="submit"
+    @keydown.esc.prevent.stop="dismiss"
+  >
+    <div
+      v-if="questionnaire.message"
+      class="max-h-64 overflow-y-auto text-sm"
+      tabindex="0"
+      role="region"
+      aria-label="Message"
+    >
+      <ChatText :text="questionnaire.message" :streaming="false" />
+    </div>
+
+    <div v-if="stepper" class="flex flex-wrap items-center gap-1" role="group" aria-label="Questions">
       <UButton
         icon="i-lucide-arrow-left"
         color="neutral"
@@ -90,57 +133,59 @@ watch(step, () => nextTick(focusFirst))
       />
     </div>
 
-    <div ref="body">
-      <div v-if="step < n" :key="step" class="space-y-2">
-        <h2 class="whitespace-pre-wrap break-words text-sm font-medium text-highlighted">
-          {{ questions[step]!.prompt }}
+    <div ref="body" class="space-y-4">
+      <div v-for="i in shown" :key="i" class="space-y-2">
+        <h2 :id="`${requestId}-q${i}`" class="whitespace-pre-wrap break-words text-sm font-medium text-highlighted">
+          {{ questions[i]!.prompt }}
         </h2>
-        <template v-if="isChoice(step)">
-          <div class="flex flex-wrap gap-2">
-            <template v-for="o in questions[step]!.options" :key="o">
-              <UButton
-                class="max-w-full text-left"
-                :aria-pressed="sel[step] === o"
-                v-bind="
-                  sel[step] === o
-                    ? { color: 'primary', variant: 'solid' }
-                    : o === questions[step]!.recommended
-                      ? { color: 'primary', variant: 'soft' }
-                      : { color: 'neutral', variant: 'soft' }
-                "
-                :disabled="busy"
-                @click="choose(step, o)"
-              >
-                <span class="wrap-anywhere">{{ o }}</span>
-                <template v-if="o === questions[step]!.recommended" #trailing
-                  ><span class="shrink-0 text-xs opacity-75">Recommended</span></template
-                >
-              </UButton>
-            </template>
-            <UButton
-              v-if="questions[step]!.allowOther"
-              label="Other…"
-              class="whitespace-normal text-left"
-              :aria-pressed="sel[step] === OTHER"
-              v-bind="
-                sel[step] === OTHER ? { color: 'primary', variant: 'solid' } : { color: 'neutral', variant: 'soft' }
-              "
+        <template v-if="questions[i]!.options">
+          <div class="space-y-1" role="radiogroup" :aria-labelledby="`${requestId}-q${i}`" @keydown="arrow(i, $event)">
+            <button
+              v-for="(o, j) in questions[i]!.options"
+              :key="o.label"
+              type="button"
+              role="radio"
+              :aria-checked="sel[i] === o.label"
+              :tabindex="tab(i, o.label, j === 0)"
               :disabled="busy"
-              @click="sel[step] = OTHER"
-            />
+              class="block w-full rounded-md p-2 text-left text-sm"
+              :class="sel[i] === o.label ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
+              @click="choose(i, o.label)"
+            >
+              <span class="flex items-baseline gap-2">
+                <span class="wrap-anywhere font-semibold">{{ o.label }}</span>
+                <UBadge v-if="o.recommended" label="Recommended" color="primary" variant="soft" size="sm" />
+              </span>
+              <span v-if="o.description" class="mt-0.5 block whitespace-pre-wrap break-words text-xs text-muted">{{
+                o.description
+              }}</span>
+            </button>
+            <button
+              v-if="questions[i]!.allowOther"
+              type="button"
+              role="radio"
+              :aria-checked="sel[i] === OTHER"
+              :tabindex="tab(i, OTHER, false)"
+              :disabled="busy"
+              class="block w-full rounded-md p-2 text-left text-sm"
+              :class="sel[i] === OTHER ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
+              @click="choose(i, OTHER)"
+            >
+              <span class="font-semibold">Other…</span>
+            </button>
           </div>
           <UTextarea
-            v-if="sel[step] === OTHER"
+            v-if="sel[i] === OTHER"
             autoresize
             :rows="1"
             :maxrows="6"
-            v-model="texts[step]"
-            :placeholder="questions[step]!.placeholder"
+            v-model="texts[i]"
+            :placeholder="questions[i]!.placeholder"
             aria-label="Other answer"
             maxlength="4000"
             class="w-full"
             autofocus
-            @keydown.enter.exact.prevent="next"
+            @keydown.enter.exact.prevent="enter"
           />
         </template>
         <UTextarea
@@ -148,16 +193,16 @@ watch(step, () => nextTick(focusFirst))
           autoresize
           :rows="1"
           :maxrows="6"
-          v-model="texts[step]"
-          :placeholder="questions[step]!.placeholder"
-          :aria-label="questions[step]!.prompt"
+          v-model="texts[i]"
+          :placeholder="questions[i]!.placeholder"
+          :aria-labelledby="`${requestId}-q${i}`"
           maxlength="4000"
           class="w-full"
-          @keydown.enter.exact.prevent="next"
+          @keydown.enter.exact.prevent="enter"
         />
       </div>
 
-      <div v-else class="space-y-1" role="list" aria-label="Review answers">
+      <div v-if="stepper && step >= n" class="space-y-1" role="list" aria-label="Review answers">
         <div v-for="(q, i) in questions" :key="q.id" role="listitem">
           <button
             type="button"
@@ -170,17 +215,30 @@ watch(step, () => nextTick(focusFirst))
           </button>
         </div>
       </div>
+
+      <UTextarea
+        v-if="showNote"
+        autoresize
+        :rows="1"
+        :maxrows="6"
+        v-model="note"
+        placeholder="Anything else? (optional)"
+        aria-label="Anything else? (optional)"
+        maxlength="4000"
+        class="w-full"
+        @keydown.enter.exact.prevent="enter"
+      />
     </div>
 
     <div class="flex items-center gap-2">
-      <UButton v-if="!multi || step === steps - 1" label="Submit" :loading="busy" :disabled="busy" @click="submit" />
+      <UButton v-if="onReview" label="Submit" :loading="busy" :disabled="busy" @click="submit" />
       <UButton
-        label="Cancel"
+        label="Reply in chat instead"
         color="neutral"
         variant="ghost"
         size="sm"
         :disabled="busy"
-        @click="emit('answer', { cancelled: true })"
+        @click="dismiss"
       />
     </div>
   </div>

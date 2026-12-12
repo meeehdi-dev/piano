@@ -81,6 +81,22 @@ const MD_KEYS = ['input', 'notes', 'kickoff']
 const FIELD_TOOLS = (n: string) =>
   n === 'workflow_handoff' || n === 'workflow_phase' || n === 'spawn_worktree' || n.startsWith('plannotator')
 
+/** Options are `{label, description?, recommended?}` (or plain strings in older sessions). */
+const qaItem = (q: Obj) => {
+  const opts = Array.isArray(q.options)
+    ? q.options.map((o) =>
+        str(o) ? { label: o } : isObj(o) && str(o.label) ? { label: o.label, rec: o.recommended === true } : undefined,
+      )
+    : []
+  const labels = opts.length && opts.every(Boolean) ? opts.map((o) => o!.label) : undefined
+  const rec = opts.find((o) => o && 'rec' in o && o.rec)?.label ?? (str(q.recommended) ? q.recommended : undefined)
+  return {
+    q: q.prompt as string,
+    options: labels ?? (str(q.placeholder) ? [q.placeholder] : undefined),
+    ...(labels && rec && labels.includes(rec) ? { recommended: rec } : {}),
+  }
+}
+
 /** Args as blocks, or undefined (caller shows JSON) when the tool is unknown or the shape is off. `diff` = pi's diff for `edit`. */
 export const argBlocks = (name: string, args: unknown, diff?: string): Block[] | undefined => {
   if (!isObj(args)) return
@@ -176,16 +192,8 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
       const qs = a.questions
       if (!Array.isArray(qs) || !qs.length || !qs.every((q) => isObj(q) && str(q.id) && str(q.prompt))) return
       return [
-        {
-          kind: 'qa',
-          items: (qs as Obj[]).map((q) => ({
-            q: q.prompt as string,
-            options: strs(q.options) ? q.options : str(q.placeholder) ? [q.placeholder] : undefined,
-            ...(strs(q.options) && str(q.recommended) && q.options.includes(q.recommended)
-              ? { recommended: q.recommended }
-              : {}),
-          })),
-        },
+        ...(str(a.message) && a.message.trim() ? [{ kind: 'md', text: a.message } as Block] : []),
+        { kind: 'qa', items: (qs as Obj[]).map(qaItem) },
       ]
     }
     default:
@@ -193,6 +201,8 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
   }
 }
 
+const NOTE = '\n\nNote from the owner:\n'
+const BEFORE = 'Answered before closing:\n'
 const NOTICE = /\n\n(\[(?:Showing|Truncated)[^\n]*\])\s*$/
 
 /** Result text as blocks (+ pi's trailing `[Showing …]` / `[Truncated …]` line as a notice). Not for errors. `args` is needed by read and questionnaire. */
@@ -234,27 +244,40 @@ export const resultView = (
       return { blocks: [code(body, undefined, head, `exit ${code0[1]}`)], notice }
     }
     case 'questionnaire': {
-      const qs = argBlocks('questionnaire', args)?.[0]
-      if (qs?.kind !== 'qa') return one(text(t))
-      const raw = Array.isArray(a.questions) ? (a.questions as Obj[]) : []
-      const ids = raw.map((q) => String(q.id))
+      const blocks = argBlocks('questionnaire', args)
+      const qa = blocks?.find((b) => b.kind === 'qa')
+      if (qa?.kind !== 'qa') return one(text(t))
+      const ids = (a.questions as Obj[]).map((q) => String(q.id))
+      const DISMISSED = 'The owner closed the questionnaire'
+      const dismissed = t.startsWith(DISMISSED)
+      let body = t.startsWith(NOTE.slice(2)) ? `\n\n${t}` : t
+      let note: string | undefined
+      const n = body.indexOf(NOTE)
+      if (n >= 0) {
+        note = body.slice(n + NOTE.length)
+        body = body.slice(0, n)
+      }
+      if (dismissed) {
+        const k = body.indexOf(BEFORE)
+        body = k >= 0 ? body.slice(k + BEFORE.length) : ''
+      }
+      // Ids come in question order; a line that doesn't start the next id continues the previous (multi-line) answer.
       const answers = new Map<string, string>()
-      for (const line of t.split('\n')) {
-        const i = line.indexOf(': ')
-        if (i < 0 || !ids.includes(line.slice(0, i))) return one(text(t))
-        answers.set(line.slice(0, i), line.slice(i + 2))
+      let cur = -1
+      for (const line of body ? body.split('\n') : []) {
+        const j = ids.findIndex((id, x) => x > cur && line.startsWith(`${id}: `))
+        if (j >= 0) {
+          cur = j
+          answers.set(ids[j]!, line.slice(ids[j]!.length + 2))
+        } else if (cur >= 0) answers.set(ids[cur]!, `${answers.get(ids[cur]!)}\n${line}`)
+        else return one(text(t))
       }
       return {
         blocks: [
-          {
-            kind: 'qa',
-            items: qs.items.map((q, i) => ({
-              q: q.q,
-              a: answers.get(ids[i]!),
-              ...(strs(raw[i]!.options) ? { options: raw[i]!.options } : {}),
-              ...(q.recommended ? { recommended: q.recommended } : {}),
-            })),
-          },
+          ...blocks!.filter((b) => b.kind === 'md'),
+          { kind: 'qa', items: qa.items.map((q, i) => ({ ...q, a: answers.get(ids[i]!) })) },
+          ...(dismissed ? [text('Replied in chat')] : []),
+          ...(note ? [text(note, 'Note from the owner')] : []),
         ],
         notice,
       }

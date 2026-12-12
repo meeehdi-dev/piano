@@ -31,7 +31,7 @@ const args = computed(() => {
 
 const argView = computed(() => tool.value && argBlocks(tool.value.name, tool.value.args, tool.value.diff))
 // An answered questionnaire's result already repeats the questions (with options); show them once.
-const hideArgs = computed(() => out.value?.blocks[0]?.kind === 'qa')
+const hideArgs = computed(() => out.value?.blocks.some((b) => b.kind === 'qa'))
 // Finished, non-error result; live agents show as cards instead.
 const out = computed(() => {
   const t = tool.value

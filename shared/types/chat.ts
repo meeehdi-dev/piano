@@ -64,15 +64,17 @@ export interface ChatDialog {
   options?: string[]
   placeholder?: string
   prefill?: string
-  /** `questionnaire` tool: one form card (see PLAN.md Decisions). */
+  /** `questionnaire` tool: one form card (see PLAN.md Decisions). `message` is markdown shown above the questions. */
   questionnaire?: {
-    id: string
-    prompt: string
-    options?: string[]
-    allowOther: boolean
-    recommended?: string
-    placeholder?: string
-  }[]
+    message?: string
+    questions: {
+      id: string
+      prompt: string
+      options?: { label: string; description?: string; recommended?: true }[]
+      allowOther: boolean
+      placeholder?: string
+    }[]
+  }
   /** `send_chat` tool: confirm card when a thread went over the hop cap (chat = target id). */
   sendChat?: { chat: string; title: string; place: string; text: string }
 }

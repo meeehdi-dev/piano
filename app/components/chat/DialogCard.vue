@@ -22,7 +22,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
     class="space-y-3 rounded-lg bg-(--ui-bg-base) p-3 [--ui-bg-field:var(--ui-bg-panel)]"
     role="group"
     :aria-label="dialog.title"
-    @keydown.esc.prevent.stop="emit('answer', { cancelled: true })"
+    @keydown.esc.prevent.stop="!dialog.questionnaire && emit('answer', { cancelled: true })"
   >
     <div v-if="!dialog.sendChat && !dialog.questionnaire">
       <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
@@ -31,7 +31,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
     <ChatQuestionnaireCard
       v-if="dialog.questionnaire"
       :request-id="dialog.requestId"
-      :questions="dialog.questionnaire"
+      :questionnaire="dialog.questionnaire"
       :busy="busy"
       :first="first"
       @answer="emit('answer', $event)"

@@ -153,8 +153,16 @@ describe('new_chat wiring', () => {
 
 describe('questionnaire wiring', () => {
   const qs = {
+    message: '## Context',
     questions: [
-      { id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' },
+      {
+        id: 'a',
+        prompt: 'A?',
+        options: [
+          { label: 'x', description: 'why' },
+          { label: 'y', recommended: true },
+        ],
+      },
       { id: 'b', prompt: 'B?' },
     ],
   }
@@ -174,16 +182,23 @@ describe('questionnaire wiring', () => {
     await until(() => r.pi.live(file).dialogs.length === 1)
     const d = r.pi.live(file).dialogs[0]!
     expect(d).toMatchObject({ requestId: 'qn1', method: 'input', title: 'Questionnaire' })
-    expect(d.questionnaire).toEqual([
-      { id: 'a', prompt: 'A?', options: ['x', 'y'], allowOther: true, recommended: 'y' },
-      { id: 'b', prompt: 'B?', allowOther: false },
-    ])
-    const value = JSON.stringify({
-      answers: [
-        { id: 'a', answer: 'x', custom: false },
-        { id: 'b', answer: '', custom: false },
+    expect(d.questionnaire).toEqual({
+      message: '## Context',
+      questions: [
+        {
+          id: 'a',
+          prompt: 'A?',
+          options: [
+            { label: 'x', description: 'why' },
+            { label: 'y', recommended: true },
+          ],
+          allowOther: true,
+        },
+        { id: 'b', prompt: 'B?', allowOther: false },
       ],
     })
+    // dismiss value with partial answers goes back unchanged
+    const value = JSON.stringify({ answers: [{ id: 'a', answer: 'x', custom: false }], note: 'n', dismissed: true })
     await r.pi.answerDialog(file, { requestId: 'qn1', value })
     await until(() => got(r))
     expect(got(r).value).toBe(value)

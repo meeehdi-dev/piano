@@ -124,6 +124,47 @@ describe('resultView', () => {
       ],
     })
   })
+  it('questionnaire: message md, object options, multi-line answer, note', () => {
+    const a = {
+      message: '# Hi',
+      questions: [
+        {
+          id: 'a',
+          prompt: 'A?',
+          options: [
+            { label: 'x', description: 'd' },
+            { label: 'y', recommended: true },
+          ],
+        },
+        { id: 'b', prompt: 'B?' },
+      ],
+    }
+    expect(argBlocks('questionnaire', a)).toEqual([
+      { kind: 'md', text: '# Hi' },
+      {
+        kind: 'qa',
+        items: [
+          { q: 'A?', options: ['x', 'y'], recommended: 'y' },
+          { q: 'B?', options: undefined },
+        ],
+      },
+    ])
+    const r = resultView('questionnaire', 'a: y\nb: one\na: two\n\nNote from the owner:\nhey\nthere', undefined, a)
+    expect(r.blocks.map((b) => b.kind)).toEqual(['md', 'qa', 'text'])
+    expect((r.blocks[1] as any).items.map((i: any) => i.a)).toEqual(['y', 'one\na: two'])
+    expect(r.blocks[2]).toMatchObject({ label: 'Note from the owner', text: 'hey\nthere' })
+    expect(resultView('questionnaire', 'Note from the owner:\nonly', undefined, a).blocks[2]).toMatchObject({
+      text: 'only',
+    })
+  })
+  it('questionnaire dismissed', () => {
+    const d = 'The owner closed the questionnaire to answer in their own words; their next message is the reply.'
+    const r = resultView('questionnaire', `${d}\n\nAnswered before closing:\na: x`, undefined, args)
+    expect(r.blocks.map((b) => b.kind)).toEqual(['qa', 'text'])
+    expect((r.blocks[0] as any).items.map((i: any) => i.a)).toEqual(['x', undefined])
+    expect(r.blocks[1]).toMatchObject({ text: 'Replied in chat' })
+    expect((resultView('questionnaire', d, undefined, args).blocks[0] as any).items[0].a).toBeUndefined()
+  })
   it('questionnaire cancelled falls back to text', () => {
     expect(
       resultView('questionnaire', 'User cancelled at question "b" (2/2). Answers so far:\na: x', undefined, args)

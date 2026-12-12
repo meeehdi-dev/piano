@@ -10,12 +10,12 @@ const emit = defineEmits<{ open: [] }>()
 const cwd = inject<Ref<string | undefined>>('fileCwd', ref(undefined))
 // A successful read of an image/pdf opens the file lightbox instead of the tool modal.
 const onOpen = () => (readMedia(props.tool) ? openFile(path.value, undefined, cwd.value) : emit('open'))
-// Answered questionnaire: Q → A inline under the header.
+// Answered questionnaire: message, then Q → A inline under the header (pending: the card shows the message).
 const qa = computed(() => {
   const t = props.tool
   if (t.name !== 'questionnaire' || t.isError || t.result === undefined) return
-  const b = resultView(t.name, t.result, undefined, t.args).blocks[0]
-  return b?.kind === 'qa' ? b.items : undefined
+  const blocks = resultView(t.name, t.result, undefined, t.args).blocks
+  return blocks.some((b) => b.kind === 'qa') ? blocks : undefined
 })
 // Same colour as ChatToolStatus's icon; layered over the background colour the parent sets.
 const status = computed(() =>
@@ -70,13 +70,21 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         <UIcon v-else name="i-lucide-check" class="size-4 text-success" aria-label="Done" />
       </span>
     </button>
-    <dl v-if="qa" class="mt-1.5 space-y-1 ps-6 text-xs">
-      <div v-for="(it, i) in qa" :key="i" class="wrap-anywhere">
-        <dt class="inline text-muted">{{ it.q }}</dt>
-        <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
-        <dd class="inline text-highlighted">{{ it.a ?? '(no answer)' }}</dd>
-      </div>
-    </dl>
+    <div v-if="qa" class="mt-1.5 space-y-1.5 ps-6 text-xs">
+      <template v-for="(b, i) in qa" :key="i">
+        <ChatText v-if="b.kind === 'md'" :text="b.text" :streaming="false" />
+        <dl v-else-if="b.kind === 'qa'" class="space-y-1">
+          <div v-for="(it, j) in b.items" :key="j" class="wrap-anywhere whitespace-pre-wrap">
+            <dt class="inline text-muted">{{ it.q }}</dt>
+            <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
+            <dd class="inline text-highlighted">{{ it.a ?? '(no answer)' }}</dd>
+          </div>
+        </dl>
+        <p v-else-if="b.kind === 'text'" class="wrap-anywhere whitespace-pre-wrap text-muted">
+          <span v-if="b.label">{{ b.label }}: </span>{{ b.text }}
+        </p>
+      </template>
+    </div>
     <ChatSubagentCards v-if="tool.agents?.length" class="mt-2" :agents="tool.agents" />
   </div>
 </template>

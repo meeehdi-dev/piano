@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { decodeDraft, dismissBody } from '#shared/utils/questionnaire'
 import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/types/chat'
 
 const route = useRoute()
@@ -224,6 +225,15 @@ const send = async () => {
     )
     if (r?.disposition === 'queued') p.queued = true
     if (r?.disposition === 'handled') pending.value = pending.value.filter((x) => x !== p)
+    // The message is the reply: close open questionnaire cards (answers picked so far go back as partial).
+    for (const d of live.value.dialogs.filter((x) => x.questionnaire))
+      void answer(
+        d.requestId,
+        dismissBody(
+          d.questionnaire!.questions,
+          decodeDraft(readDraft(`questionnaire:${d.requestId}`), d.questionnaire!.questions),
+        ),
+      )
   } catch (e) {
     pending.value = pending.value.filter((x) => x !== p)
     input.value = text
