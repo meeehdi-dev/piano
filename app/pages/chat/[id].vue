@@ -478,7 +478,7 @@ watch(
                 <template v-for="(part, i) in rowById.get(message.id)?.parts ?? []" :key="i">
                   <div
                     v-if="part.type === 'reasoning'"
-                    class="text-xs/5 italic text-dimmed [&_*]:text-xs/5! [&_*]:text-dimmed! [&_code]:text-[0.875em]! [&_p:not(:first-child)]:mt-2!"
+                    class="text-xs/5 italic text-dimmed [&_*]:text-[1em]/5! [&_*]:text-dimmed! [&_code]:text-[0.875em]! [&_p:not(:first-child)]:mt-2!"
                   >
                     <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
                   </div>
