@@ -7,4 +7,4 @@ Private single-owner UI over the owner's own **pi** (RPC subprocess), reachable 
 - Commands: `pnpm dev`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm lint` (oxlint, oxfmt --check, knip, jscpd; also the pre-commit hook in `.githooks`), `pnpm fix`. Tests live in `tests/**/*.test.ts`; no E2E.
 - Runs natively on the Mac (no Docker); see `README.md`. Env vars: `.env.example`.
 - Dependencies are pinned in `package.json`; don't add any without approval.
-- Style: no borders, rings or dividers. Surfaces alternate `--ui-bg-base` / `--ui-bg-panel`; fields use `--ui-bg-field`, focus = `bg-elevated`. Keep the keyboard `:focus-visible` outline. Config in `app/app.config.ts`, `app/assets/css/main.css`.
+- Style: no borders, rings or dividers. Surfaces alternate `--ui-bg-base` / `--ui-bg-panel`; fields use `--ui-bg-field`, focus = `bg-elevated`. No focus outlines or rings anywhere (native feel). Config in `app/app.config.ts`, `app/assets/css/main.css`.

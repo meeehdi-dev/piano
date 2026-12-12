@@ -58,13 +58,17 @@
     cursor: pointer;
   }
 
-  /* Keyboard focus only (not touch/mouse): primary outline on buttons and links. */
-  button:focus-visible,
-  a:focus-visible,
-  [role='button']:focus-visible,
-  [role='tab']:focus-visible {
-    outline: 2px solid var(--ui-primary);
-    outline-offset: 2px;
+  /* Native feel: no focus outline or ring anywhere (Nuxt UI's focus-visible:outline/ring utilities included). */
+  *:focus,
+  *:focus-visible,
+  *:has(:focus-visible) {
+    outline: none !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+    --tw-inset-ring-shadow: 0 0 #0000 !important;
+    --tw-ring-offset-shadow: 0 0 #0000 !important;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
