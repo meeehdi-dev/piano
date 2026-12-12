@@ -45,7 +45,7 @@ const items = computed<NavigationMenuItem[]>(() =>
     },
   })),
 )
-const title = computed(() => sections.find((s) => s.value === state.value.section)?.label)
+const current = computed(() => sections.find((s) => s.value === state.value.section))
 </script>
 
 <template>
@@ -81,7 +81,9 @@ const title = computed(() => sections.find((s) => s.value === state.value.sectio
               <div class="relative flex min-h-8 items-center justify-center">
                 <!-- Sub-pages (Agents, Skills, Prompts) teleport their back and delete buttons here. -->
                 <div id="settings-back" class="absolute inset-y-0 left-0 flex items-center" />
-                <h2 class="font-bold">{{ title }}</h2>
+                <h2 class="flex items-center gap-2 font-bold">
+                  <UIcon v-if="current" :name="current.icon" class="size-4 text-primary" />{{ current?.label }}
+                </h2>
                 <div id="settings-actions" class="absolute inset-y-0 right-0 flex items-center" />
               </div>
             </template>
