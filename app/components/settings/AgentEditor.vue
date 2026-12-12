@@ -8,14 +8,13 @@ const { create, update, remove } = useAgents()
 const { models, load } = useModels()
 void load()
 
-const modes: { label: string; value: AgentMode; description: string }[] = [
-  { label: 'Primary', value: 'primary', description: 'Sidebar agent; also callable through the subagent tool.' },
-  {
-    label: 'Subagent',
-    value: 'subagent',
-    description: 'Hidden from the sidebar; reachable through the subagent tool.',
-  },
+const modes: { label: string; value: AgentMode }[] = [
+  { label: 'Primary', value: 'primary' },
+  { label: 'Subagent', value: 'subagent' },
 ]
+// pi's built-in tools; others (extensions, MCP) can be typed in.
+const builtinTools = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls', 'codemode', 'tool_search']
+const toolItems = computed(() => [...new Set([...builtinTools, ...f.value.tools])])
 // pi's agent `model` is `provider/modelId[:thinking]`; the form edits the two parts separately.
 const ref0 = agent?.model ? parseModelRef(agent.model) : undefined
 // The folder's AGENTS.md as loaded: the shown value and the baseline for "changed".
@@ -150,8 +149,7 @@ const del = async () => {
     />
     <UFormField label="Description"><SettingsLineArea v-model="f.description" /></UFormField>
     <UFormField label="Mode"><USelect v-model="f.mode" :items="modes" class="w-full" /></UFormField>
-    <p class="-mt-2 text-xs text-muted">{{ modes.find((m) => m.value === f.mode)?.description }}</p>
-    <UFormField label="Model" description="Default for new chats.">
+    <UFormField label="Model">
       <USelectMenu
         :model-value="f.model ?? undefined"
         :items="modelItems"
@@ -180,13 +178,18 @@ const del = async () => {
         />
       </div>
     </UFormField>
-    <UFormField
-      label="Tools"
-      description="Empty = pi's defaults. piano always adds new_chat, send_chat and questionnaire."
-    >
-      <UInputTags v-model="f.tools" placeholder="read, bash, edit…" class="w-full" />
+    <UFormField label="Tools">
+      <USelectMenu
+        v-model="f.tools"
+        :items="toolItems"
+        multiple
+        create-item
+        placeholder="pi default"
+        class="w-full"
+        @create="(t: string) => f.tools.push(t.trim())"
+      />
     </UFormField>
-    <UFormField label="Working folder" description="Empty = a folder piano creates for this agent.">
+    <UFormField label="Working folder">
       <div class="flex items-center gap-2">
         <UButton
           label="Choose folder…"
@@ -221,11 +224,9 @@ const del = async () => {
     />
     <template v-if="f.mode === 'primary'">
       <SettingsMarkdownField v-model="f.instructions" label="Instructions" :rows="8" />
-      <p class="-mt-2 text-xs text-muted">The folder's AGENTS.md, the same file terminal pi loads.</p>
     </template>
     <template v-else>
       <SettingsMarkdownField v-model="f.prompt" label="Prompt" :rows="8" />
-      <p class="-mt-2 text-xs text-muted">Used when a chat calls this agent through the subagent tool.</p>
     </template>
     <SettingsSaveBar :dirty="dirty" :saving="saving" :error="error" @save="submit" @reset="reset" />
   </form>

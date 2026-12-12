@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PiSettings, SettingsPatch } from '#shared/types/settings'
 
-// One form for the settings.json sections. An unset key (null) shows pi's default; "Reset" unsets it (the patch sends null).
+// One form for the settings.json sections. An unset key (null) shows pi's default.
 const { section } = defineProps<{ section: 'general' | 'queue' | 'retry' | 'compaction' }>()
 const { res, save } = useSettings()
 const { models, load } = useModels()
@@ -10,7 +10,6 @@ void load()
 type Field = {
   key: string
   label: string
-  hint?: string
   type: 'number' | 'bool' | 'select' | 'model'
   items?: { label: string; value: string }[]
 }
@@ -33,14 +32,12 @@ const sections: Record<typeof section, Field[]> = {
     {
       key: 'steeringMode',
       label: 'Steering messages',
-      hint: 'Messages sent while a run is working.',
       type: 'select',
       items: modes,
     },
     {
       key: 'followUpMode',
       label: 'Follow-up messages',
-      hint: 'Messages queued for after the run.',
       type: 'select',
       items: modes,
     },
@@ -56,13 +53,11 @@ const sections: Record<typeof section, Field[]> = {
     {
       key: 'compaction.reserveTokens',
       label: 'Reserve tokens',
-      hint: 'Room kept free for the answer.',
       type: 'number',
     },
     {
       key: 'compaction.keepRecentTokens',
       label: 'Keep recent tokens',
-      hint: 'Recent context a summary keeps verbatim.',
       type: 'number',
     },
   ],
@@ -134,55 +129,43 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
     <p v-if="res?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-error">
       settings.json is not valid JSON ({{ res.error }}). Fix it by hand; editing is disabled.
     </p>
-    <div v-for="f in fields" :key="f.key" class="flex items-end gap-2">
-      <UFormField :label="f.label" :description="f.hint" class="min-w-0 flex-1">
-        <USwitch
-          v-if="f.type === 'bool'"
-          :model-value="(val(f) ?? dflt(f)) as boolean"
-          :disabled="readOnly"
-          @update:model-value="setVal(f, $event)"
-        />
-        <UInput
-          v-else-if="f.type === 'number'"
-          type="number"
-          min="0"
-          class="w-full"
-          :disabled="readOnly"
-          :placeholder="placeholder(f)"
-          :model-value="String(val(f) ?? '')"
-          @update:model-value="setVal(f, $event === '' ? null : Number($event))"
-        />
-        <USelectMenu
-          v-else-if="f.type === 'model'"
-          :model-value="(val(f) ?? undefined) as string | undefined"
-          :items="modelItems"
-          value-key="value"
-          class="w-full"
-          :disabled="readOnly"
-          :placeholder="placeholder(f)"
-          @update:model-value="setVal(f, $event)"
-        />
-        <USelect
-          v-else
-          :model-value="(val(f) ?? undefined) as string | undefined"
-          :items="f.items"
-          class="w-full"
-          :disabled="readOnly"
-          :placeholder="placeholder(f)"
-          @update:model-value="setVal(f, $event)"
-        />
-      </UFormField>
-      <UButton
-        v-if="val(f) !== null"
-        label="Reset"
-        color="neutral"
-        variant="soft"
-        size="sm"
+    <UFormField v-for="f in fields" :key="f.key" :label="f.label">
+      <USwitch
+        v-if="f.type === 'bool'"
+        :model-value="(val(f) ?? dflt(f)) as boolean"
         :disabled="readOnly"
-        :aria-label="`Reset ${f.label} to pi's default`"
-        @click="setVal(f, null)"
+        @update:model-value="setVal(f, $event)"
       />
-    </div>
+      <UInput
+        v-else-if="f.type === 'number'"
+        type="number"
+        min="0"
+        class="w-full"
+        :disabled="readOnly"
+        :placeholder="placeholder(f)"
+        :model-value="String(val(f) ?? '')"
+        @update:model-value="setVal(f, $event === '' ? null : Number($event))"
+      />
+      <USelectMenu
+        v-else-if="f.type === 'model'"
+        :model-value="(val(f) ?? undefined) as string | undefined"
+        :items="modelItems"
+        value-key="value"
+        class="w-full"
+        :disabled="readOnly"
+        :placeholder="placeholder(f)"
+        @update:model-value="setVal(f, $event)"
+      />
+      <USelect
+        v-else
+        :model-value="(val(f) ?? undefined) as string | undefined"
+        :items="f.items"
+        class="w-full"
+        :disabled="readOnly"
+        :placeholder="placeholder(f)"
+        @update:model-value="setVal(f, $event)"
+      />
+    </UFormField>
     <SettingsSaveBar
       :dirty="!!changed.length && !readOnly"
       :saving="saving"

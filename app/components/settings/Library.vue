@@ -112,20 +112,17 @@ const del = async () => {
           :busy="saving"
           @confirm="del"
         />
-        <UFormField
-          label="Name"
-          :description="`Lowercase letters, digits and dashes. Renaming renames the ${skills ? 'folder' : 'file'}.`"
-          ><UInput v-model="form.name" class="w-full"
-        /></UFormField>
+        <UFormField label="Name"><UInput v-model="form.name" class="w-full" /></UFormField>
         <UFormField v-if="raw" label="SKILL.md"
-          ><UTextarea v-model="form.text" :rows="14" autoresize :maxrows="40" class="w-full font-mono"
+          ><UTextarea
+            v-model="form.text"
+            :rows="14"
+            autoresize
+            class="w-full font-mono"
+            :ui="{ base: 'max-h-[calc(85dvh-18rem)]' }"
         /></UFormField>
         <template v-else>
-          <UFormField
-            label="Description"
-            :description="skills ? 'What the skill does and when to use it; pi shows this to the model.' : undefined"
-            ><SettingsLineArea v-model="form.description"
-          /></UFormField>
+          <UFormField label="Description"><SettingsLineArea v-model="form.description" /></UFormField>
           <SettingsMarkdownField
             :key="editing ?? ''"
             v-model="form.body"
