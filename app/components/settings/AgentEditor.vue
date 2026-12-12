@@ -17,13 +17,16 @@ const modes: { label: string; value: AgentMode; description: string }[] = [
     description: 'Hidden from the sidebar; reachable through the subagent tool.',
   },
 ]
+// pi's agent `model` is `provider/modelId[:thinking]`; the form edits the two parts separately.
+const ref0 = agent?.model ? parseModelRef(agent.model) : undefined
 const blank = () => ({
   name: agent?.name ?? '',
   description: agent?.description ?? '',
   mode: agent?.mode ?? ('all' as AgentMode),
   icon: agent?.icon ?? (null as string | null),
   cwd: agent?.cwd ?? (null as string | null),
-  model: agent?.model ?? (null as string | null),
+  model: ref0 ? `${ref0.provider}/${ref0.modelId}` : (agent?.model ?? (null as string | null)),
+  thinking: ref0?.thinkingLevel ?? (null as string | null),
   tools: [...(agent?.tools ?? [])],
   instructions: agent?.instructions ?? '',
 })
@@ -33,13 +36,25 @@ const reset = () => {
 }
 const dirty = computed(() => !agent || JSON.stringify(f.value) !== JSON.stringify(blank()))
 const pickerOpen = ref(false)
-// A model value may carry `:thinking`; the list only knows plain ids, so keep an unknown value selectable.
+// Keep an unknown model value selectable.
 const modelItems = computed(() => {
   const items = models.value.map((m) => ({ label: m.name, value: `${m.provider}/${m.modelId}` }))
   return f.value.model && !items.some((i) => i.value === f.value.model)
     ? [{ label: f.value.model, value: f.value.model }, ...items]
     : items
 })
+const levelsOf = (id: string | null) => selectableLevels(models.value.find((x) => `${x.provider}/${x.modelId}` === id))
+const levelItems = computed(() => {
+  const ls = levelsOf(f.value.model)
+  return f.value.thinking && !ls.includes(f.value.thinking) ? [f.value.thinking, ...ls] : ls
+})
+// Switching models drops a level the new model doesn't offer.
+watch(
+  () => f.value.model,
+  (id) => {
+    if (f.value.thinking && !levelsOf(id).includes(f.value.thinking)) f.value.thinking = null
+  },
+)
 
 const body = (): AgentInput => ({
   name: f.value.name.trim(),
@@ -47,7 +62,7 @@ const body = (): AgentInput => ({
   mode: f.value.mode,
   icon: f.value.icon,
   cwd: f.value.cwd,
-  model: f.value.model,
+  model: f.value.model && f.value.thinking ? `${f.value.model}:${f.value.thinking}` : f.value.model,
   tools: f.value.tools.length ? f.value.tools : null,
   instructions: f.value.instructions,
 })
@@ -109,6 +124,25 @@ const del = async () => {
         class="w-full"
         @update:model-value="f.model = $event ?? null"
       />
+    </UFormField>
+    <UFormField v-if="levelItems.length" label="Thinking">
+      <div class="flex items-center gap-2">
+        <USelect
+          :model-value="f.thinking ?? undefined"
+          :items="levelItems.map((l) => ({ label: capitalise(l), value: l }))"
+          placeholder="pi default"
+          class="flex-1"
+          @update:model-value="f.thinking = $event ?? null"
+        />
+        <UButton
+          v-if="f.thinking"
+          icon="i-lucide-x"
+          color="neutral"
+          variant="ghost"
+          aria-label="Use pi's default thinking level"
+          @click="f.thinking = null"
+        />
+      </div>
     </UFormField>
     <UFormField
       label="Tools"

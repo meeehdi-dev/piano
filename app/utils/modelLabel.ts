@@ -20,6 +20,21 @@ export const levelFor = (next: ModelOption, current?: string, accessDefault?: st
   return ok.find((l) => l !== 'off') ?? (ok.includes('off') ? 'off' : undefined)
 }
 
+const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
+/** Parses an agent file's `provider/modelId[:thinking]` (pi's --model syntax). */
+export const parseModelRef = (s: string | null | undefined): ChatModel | undefined => {
+  const i = s?.indexOf('/') ?? -1
+  if (!s || i < 1) return undefined
+  const c = s.lastIndexOf(':'),
+    lvl = c > i ? s.slice(c + 1) : ''
+  const hasLvl = LEVELS.has(lvl)
+  return {
+    provider: s.slice(0, i),
+    modelId: s.slice(i + 1, hasLvl ? c : undefined),
+    ...(hasLvl ? { thinkingLevel: lvl } : {}),
+  }
+}
+
 export const sameModel = (a: ChatModel, m: ModelOption) => a.provider === m.provider && a.modelId === m.modelId
 
 /** pi's 'default' alias, named like 'Default (Claude Opus 5.5)'. */

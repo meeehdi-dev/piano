@@ -35,24 +35,11 @@ watch(
   },
   { immediate: true },
 )
-const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
-/** An agent's `provider/modelId[:thinking]` presets the picker; other targets use pi's default. */
-const presetOf = (s: string | null | undefined) => {
-  const i = s?.indexOf('/') ?? -1
-  if (!s || i < 1) return undefined
-  const c = s.lastIndexOf(':'),
-    lvl = c > i ? s.slice(c + 1) : ''
-  const hasLvl = LEVELS.has(lvl)
-  return {
-    provider: s.slice(0, i),
-    modelId: s.slice(i + 1, hasLvl ? c : undefined),
-    ...(hasLvl ? { thinkingLevel: lvl } : {}),
-  }
-}
+// An agent's `provider/modelId[:thinking]` presets the picker; other targets use pi's default.
 watch(
   () => target.value?.model,
   (m) => {
-    model.value = presetOf(m) ?? defaultModel.value
+    model.value = parseModelRef(m) ?? defaultModel.value
   },
   { immediate: true },
 )
