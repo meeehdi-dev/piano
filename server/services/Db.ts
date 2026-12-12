@@ -45,6 +45,7 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   // V2: a project = one canonical folder under $HOME; git = git top-level at add time. Legacy project/project_repo/agent tables stay unread.
   `CREATE TABLE IF NOT EXISTS project_folder (path TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, position INTEGER, git INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS agent_order (name TEXT PRIMARY KEY, position INTEGER NOT NULL)`,
+  `DROP TABLE IF EXISTS usage`,
 ]
 
 const openDb = (dataDir: string): DatabaseSync => {

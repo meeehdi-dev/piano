@@ -58,9 +58,7 @@ export const useChatMenu = () => {
   const { projects } = useProjects()
   const { chats, reorder: reorderChats } = useChats()
   const toast = useToast()
-  const track = useTrack()
   const copyId = (c: ChatSummary) => {
-    track('chat.copy-id')
     return navigator.clipboard.writeText(c.id).then(
       () => toast.add({ title: 'Chat id copied' }),
       () => toast.add({ title: 'Could not copy the id', color: 'error' }),

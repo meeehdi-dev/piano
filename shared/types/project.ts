@@ -24,7 +24,6 @@ export interface ProjectReorder {
 
 /** GET /api/status */
 export interface PianoStatus {
-  pi: { version: string; found?: boolean }
   chatsCwd?: string
   /** Newest Claude rate-limit reading across piano's chats. `pct` 0-100, times in epoch ms. */
   limits?: { at: number; fiveHour?: { pct: number; resetsAt: number }; sevenDay?: { pct: number; resetsAt: number } }

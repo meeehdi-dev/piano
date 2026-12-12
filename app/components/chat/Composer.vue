@@ -24,7 +24,6 @@ const wrap = useTemplateRef<HTMLDivElement>('wrap')
 const editor = () => ed.value?.editor
 const md = () => (editor() as unknown as { markdown: MarkdownLike }).markdown
 let lastEmitted = text.value
-const track = useTrack()
 let nav = -1 // ArrowUp/Down prompt history index, -1 = not browsing
 watch(
   () => props.history,
@@ -67,7 +66,6 @@ function onHistory(dir: 'up' | 'down') {
   const d = dir === 'up' ? -1 : 1
   const r = navigateHistory(nav, props.history, d, text.value)
   if (!r) return
-  track('composer.history')
   nav = r.index
   text.value = lastEmitted = r.text
   load(r.text)

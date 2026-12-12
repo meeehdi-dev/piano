@@ -9,7 +9,6 @@ const open = computed({
 const name = computed(() => view.value?.path.split('/').pop() ?? '')
 const isMd = computed(() => /\.(md|markdown)$/i.test(name.value))
 const raw = ref(false)
-const track = useTrack()
 const media = computed(() => (view.value ? mediaOf(view.value.path) : null))
 const rawUrl = computed(() => view.value && rawFileUrl(view.value.path, view.value.cwd))
 
@@ -59,7 +58,6 @@ watch(
     error.value = ''
     html.value = ''
     raw.value = false
-    if (v && media.value) track('file-viewer.media')
     if (!v || media.value) return
     const id = ++seq
     loading.value = true
@@ -136,10 +134,7 @@ watch(raw, async (r) => {
             color="neutral"
             variant="soft"
             :label="raw ? 'Rendered' : 'Raw'"
-            @click="
-              raw = !raw;
-              track('file-viewer.raw')
-            "
+            @click="raw = !raw"
           />
           <span v-if="file.truncated">Truncated: showing the start of the file</span>
         </div>

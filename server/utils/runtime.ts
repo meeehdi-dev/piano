@@ -8,15 +8,14 @@ import { Pi } from '../services/Pi'
 import { PiConfig } from '../services/PiConfig'
 import { Projects } from '../services/Projects'
 import { Sessions } from '../services/Sessions'
-import { Usage } from '../services/Usage'
 import { Trust } from '../services/Trust'
 
 /**
  * THE one place to add layers. Build bottom-up; each tier is provided by the one below.
- * Core = Config → Db; Base = Sessions, Trust, Usage (need Config at most); Projects (Db); Agents (Db, PiConfig, Projects); Pi (Trust, Projects, Agents); Top = Chats.
+ * Core = Config → Db; Base = Sessions, Trust (need Config at most); Projects (Db); Agents (Db, PiConfig, Projects); Pi (Trust, Projects, Agents); Top = Chats.
  */
 const Core = Db.layer.pipe(Layer.provideMerge(AppConfig.layer))
-const Base = Layer.mergeAll(Sessions.layer, Trust.layer, Usage.layer, PiConfig.layer).pipe(Layer.provideMerge(Core))
+const Base = Layer.mergeAll(Sessions.layer, Trust.layer, PiConfig.layer).pipe(Layer.provideMerge(Core))
 const Proj = Projects.layer.pipe(Layer.provideMerge(Base))
 const Agent = Agents.layer.pipe(Layer.provideMerge(Proj))
 const Mid = Pi.layer.pipe(Layer.provideMerge(Agent))

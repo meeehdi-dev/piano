@@ -35,18 +35,11 @@ const loadStatus = async () => {
 }
 usePoll(loadStatus, 15000)
 const { muted, play } = useChime()
-const track = useTrack()
 let prev = new Map<string, ChatStatus>()
 watch(chats, (list) => {
   if (finished(prev, list).length) play()
   prev = new Map(list.map((c) => [c.id, c.status]))
 })
-const conn = useChatConn()
-const connInfo = {
-  ready: ['i-lucide-circle-check', 'pi ready'],
-  idle: ['i-lucide-moon', 'pi idle – next message starts it'],
-  connecting: ['i-lucide-loader-circle', 'Connecting…'],
-} as const
 const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
 const windows = computed(() => {
   const l = status.value?.limits
@@ -68,7 +61,6 @@ const limitsTip = computed(
       .map((w) => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`)
       .join(''),
 )
-const statusLabel = computed(() => (status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable'))
 const route = useRoute()
 const newIn = (k: 'project' | 'agent' | 'worktree', v: string) => route.path === '/' && route.query[k] === v
 const projectTo = (p: { path: string }) => `/?project=${encodeURIComponent(p.path)}`
@@ -227,12 +219,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
           >
             <UIcon name="i-lucide-piano" class="size-6 shrink-0" aria-hidden="true" /><span>piano</span>
           </NuxtLink>
-          <UDashboardSidebarCollapse
-            color="neutral"
-            variant="ghost"
-            class="absolute end-0"
-            @click="track('sidebar.collapse')"
-          />
+          <UDashboardSidebarCollapse color="neutral" variant="ghost" class="absolute end-0" />
         </div>
       </template>
       <template #default="{ collapsed }">
@@ -570,10 +557,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               variant="ghost"
               :aria-label="muted ? 'Unmute sound' : 'Mute sound'"
               :aria-pressed="muted"
-              @click="
-                muted = !muted;
-                track('sound.mute')
-              "
+              @click="muted = !muted"
             />
           </UTooltip>
           <div v-if="windows.length || !collapsed" class="flex justify-center">
@@ -608,29 +592,6 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             </template>
           </div>
           <div class="flex items-center gap-1">
-            <UTooltip
-              v-if="conn"
-              :text="collapsed ? `${connInfo[conn][1]} · ${statusLabel}` : connInfo[conn][1]"
-              :content="{ side: collapsed ? 'right' : 'top' }"
-            >
-              <UIcon
-                :name="connInfo[conn][0]"
-                class="size-4 text-muted"
-                :class="conn === 'connecting' && 'animate-spin motion-reduce:animate-none'"
-                role="status"
-                :aria-label="connInfo[conn][1]"
-              />
-            </UTooltip>
-            <span v-if="!collapsed" class="truncate text-xs text-muted">{{ statusLabel }}</span>
-            <UTooltip text="Usage" :content="{ side: collapsed ? 'right' : 'top' }">
-              <UButton
-                to="/usage"
-                icon="i-lucide-chart-no-axes-column"
-                color="neutral"
-                variant="ghost"
-                aria-label="Usage"
-              />
-            </UTooltip>
             <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
               <UButton
                 icon="i-lucide-settings"

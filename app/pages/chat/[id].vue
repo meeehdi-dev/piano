@@ -6,7 +6,6 @@ const route = useRoute()
 const id = computed(() => String(route.params.id))
 const { chats, refresh, markSeen, closeChat } = useChats()
 const toast = useToast()
-const track = useTrack()
 
 const {
   data: chat,
@@ -26,7 +25,7 @@ const title = computed(
 const chatIcon = computed(() => `i-lucide-${chats.value.find((c) => c.id === id.value)?.icon ?? 'message-square'}`)
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
-const { messages, live, queued, alive, loaded, connection, reconnect, loadingOlder, loadOlder } = useChatStream(
+const { messages, live, queued, loaded, connection, reconnect, loadingOlder, loadOlder } = useChatStream(
   id,
   found,
   (n) => toast.add({ title: n.message, color: n.color }),
@@ -138,19 +137,6 @@ watch(
   },
 )
 
-const conn = useChatConn()
-watch(
-  [connection, chatStatus, alive],
-  () => {
-    conn.value =
-      connection.value !== 'open' || chatStatus.value === 'submitted' ? 'connecting' : alive.value ? 'ready' : 'idle'
-  },
-  { immediate: true },
-)
-onBeforeUnmount(() => {
-  conn.value = null
-})
-
 // --- tool calls: subagent details are cached so they survive the live state ending
 const agentCache = new Map<string, SubagentView[]>()
 watch(
@@ -183,7 +169,6 @@ const lastTextIndex = (id: string) =>
 const copiedId = ref<string>()
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 const copyMessage = (id: string) => {
-  track('message.copy')
   navigator.clipboard.writeText(messageText(rowById.value.get(id) ?? { role: '', parts: [] })).then(
     () => {
       clearTimeout(copiedTimer)
@@ -298,7 +283,6 @@ const newChat = () => {
 // Esc stops the run like pi, unless it's closing an open modal/popover or cancelling IME composition.
 const onEsc = (e: KeyboardEvent) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) {
-    track('key.stop')
     void stop()
   }
 }
@@ -321,7 +305,6 @@ const onCtrlD = (e: KeyboardEvent) => {
   if (!c?.active) return
   e.preventDefault()
   e.stopPropagation()
-  track('key.close-chat')
   closeChat(c.id).catch((err) =>
     toast.add({ title: apiError(err, 'Could not close the chat.').message, color: 'error' }),
   )
@@ -340,8 +323,6 @@ onBeforeUnmount(() => {
 const answering = reactive(new Set<string>())
 const answer = async (requestId: string, body: { value?: string; confirmed?: boolean; cancelled?: true }) => {
   if (answering.has(requestId)) return
-  if (body.confirmed && live.value.dialogs.find((d) => d.requestId === requestId)?.sendChat)
-    track('dialog.send-chat-accept')
   answering.add(requestId)
   try {
     await guard(() =>
@@ -420,7 +401,6 @@ const model = computed({
     if (!next) return
     const prev = modelState.value
     modelState.value = next
-    track('chat.model-change')
     try {
       const saved = await $fetch<ChatModel>(`/api/chats/${id.value}`, { method: 'PATCH', body: next })
       if (modelState.value === next && saved) modelState.value = saved // a newer pick wins
@@ -514,10 +494,7 @@ watch(
               color="neutral"
               variant="soft"
               aria-label="Jump to previous prompt"
-              @click="
-                toPrevious();
-                track('chat.jump-previous')
-              "
+              @click="toPrevious()"
             />
           </div>
           <div ref="content">
@@ -548,10 +525,7 @@ watch(
                     class="bg-(--ui-bg-base)"
                     :tool="withAgents(part)"
                     :running="runningIds.has(part.id)"
-                    @open="
-                      toolId = part.id;
-                      track('tool-modal.open-chat')
-                    "
+                    @open="toolId = part.id"
                   />
                   <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">
                     {{ part.text }}
@@ -608,7 +582,6 @@ watch(
                       :loading="restoringId === message.id"
                       :disabled="restoring || rowById.get(message.id)?.qIndex === undefined"
                       @click="
-                        track('message.undo');
                         restore(
                           {
                             index: rowById.get(message.id)!.qIndex!,
@@ -662,10 +635,7 @@ watch(
             color="neutral"
             variant="soft"
             aria-label="Jump to latest"
-            @click="
-              stick(true);
-              track('chat.jump-latest')
-            "
+            @click="stick(true)"
           />
           <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
             <pre
@@ -690,10 +660,7 @@ watch(
               @submit="send"
               @command="newChat"
               @stop="stop"
-              @dequeue="
-                track('key.restore-all');
-                restore()
-              "
+              @dequeue="restore()"
             />
             <pre
               v-for="[key, w] in widgetsAt('belowEditor')"

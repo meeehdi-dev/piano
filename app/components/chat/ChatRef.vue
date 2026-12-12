@@ -1,6 +1,5 @@
 <script setup lang="ts">
 const props = defineProps<{ id: string }>()
-const track = useTrack()
 const { chats } = useChats()
 const loaded = useState('chats-loaded', () => false)
 const chat = computed(() => chats.value.find((c) => c.id === props.id))
@@ -11,7 +10,6 @@ const short = computed(() => props.id.slice(0, 8))
   <NuxtLink
     v-if="chat || !loaded"
     :to="`/chat/${id}`"
-    @click="track('chat.mention-click')"
     :aria-label="`Open chat ${chat?.title ?? short}`"
     class="inline-flex max-w-60 align-middle"
   >

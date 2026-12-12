@@ -4,7 +4,6 @@ import type { ChatPart } from '#shared/types/chat'
 type Tool = Extract<ChatPart, { type: 'tool' }>
 const props = defineProps<{ tools: Tool[]; navIds: string[]; runningIds: Set<string>; z?: string }>()
 const model = defineModel<string>()
-const track = useTrack()
 const cwd = inject<Ref<string | undefined>>('fileCwd', ref(undefined))
 // Image/pdf reads preview the file itself (the text result is just a placeholder); click opens the lightbox.
 const media = computed(() => (tool.value ? readMedia(tool.value) : ''))
@@ -18,11 +17,8 @@ const open = computed({
   },
 })
 const nav = computed(() => toolNeighbors(props.navIds, model.value))
-const go = (id?: string, via: 'button' | 'key' = 'button') => {
-  if (id) {
-    model.value = id
-    track(`tool-modal.nav-${via}`)
-  }
+const go = (id?: string) => {
+  if (id) model.value = id
 }
 const args = computed(() => {
   const a = tool.value?.args
@@ -48,8 +44,8 @@ provide('piano:holdScroll', useStickToBottom(content, model).hold)
 // The file lightbox stacks on top; ←/→ shouldn't move this modal underneath it.
 const fileView = useFileView()
 defineShortcuts({
-  arrowleft: () => open.value && !childOpen.value && !fileView.value && go(nav.value.prev, 'key'),
-  arrowright: () => open.value && !childOpen.value && !fileView.value && go(nav.value.next, 'key'),
+  arrowleft: () => open.value && !childOpen.value && !fileView.value && go(nav.value.prev),
+  arrowright: () => open.value && !childOpen.value && !fileView.value && go(nav.value.next),
 })
 </script>
 
