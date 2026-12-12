@@ -5,18 +5,6 @@ const props = defineProps<{ path: string }>()
 const file = computed(() => parseAttachmentPath(props.path) ?? { path: props.path, name: props.path, image: false })
 const missing = computed(() => useFileState(() => props.path).value === 'missing')
 const open = ref(false)
-const copied = ref(false)
-const toast = useToast()
-const copyPath = () =>
-  navigator.clipboard.writeText(props.path).then(
-    () => {
-      copied.value = true
-      setTimeout(() => {
-        copied.value = false
-      }, 2000)
-    },
-    () => toast.add({ title: 'Could not copy the path', color: 'error' }),
-  )
 </script>
 
 <template>
@@ -36,17 +24,30 @@ const copyPath = () =>
       @click="file.image && !missing && (open = true)"
     />
   </UTooltip>
-  <UModal v-if="file.image" v-model:open="open" :title="file.name" :ui="{ content: 'sm:max-w-5xl' }">
-    <template #description>
-      <button
-        type="button"
-        class="flex max-w-full cursor-pointer items-center gap-1 text-start hover:text-default"
-        :aria-label="copied ? 'Path copied' : 'Copy path'"
-        @click="copyPath"
-      >
-        <span class="truncate">{{ path }}</span>
-        <UIcon :name="copied ? 'i-lucide-copy-check' : 'i-lucide-copy'" class="size-3.5 shrink-0" />
-      </button>
+  <UModal
+    v-if="file.image"
+    v-model:open="open"
+    :title="file.name"
+    :ui="{
+      content: 'sm:max-w-5xl',
+      header: 'gap-3 pt-5 pb-4',
+      wrapper: 'min-w-0 flex-1 pe-4',
+      description: 'mt-1.5',
+      close: 'static',
+    }"
+  >
+    <template #description><CopyPath :path="path" dir /></template>
+    <template #actions>
+      <UButton
+        :to="uploadUrl(path)"
+        target="_blank"
+        icon="i-lucide-external-link"
+        label="Open"
+        aria-label="Open in new tab"
+        color="neutral"
+        variant="soft"
+        size="sm"
+      />
     </template>
     <template #body>
       <div class="flex h-[70vh] items-center justify-center overflow-hidden rounded-md bg-black">

@@ -99,18 +99,28 @@ watch(raw, async (r) => {
   <UModal
     v-model:open="open"
     :title="name"
-    :description="file?.path ?? view?.path"
-    :ui="{ overlay: 'z-60', content: 'z-60 sm:max-w-5xl' }"
+    :ui="{
+      overlay: 'z-60',
+      content: 'z-60 sm:max-w-5xl',
+      header: 'gap-3 pt-5 pb-4',
+      wrapper: 'min-w-0 flex-1 pe-4',
+      description: 'mt-1.5',
+      close: 'static',
+    }"
   >
+    <template #description>
+      <CopyPath :path="file?.path ?? view?.path ?? ''" dir />
+    </template>
     <template #actions>
       <UButton
         v-if="media && rawUrl"
         :to="rawUrl"
         target="_blank"
         icon="i-lucide-external-link"
-        label="Open in new tab"
+        label="Open"
+        aria-label="Open in new tab"
         color="neutral"
-        variant="ghost"
+        variant="soft"
         size="sm"
       />
     </template>
