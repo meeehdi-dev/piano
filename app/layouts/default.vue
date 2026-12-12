@@ -35,6 +35,7 @@ watch(chats, (list) => {
   prev = new Map(list.map((c) => [c.id, c.status]))
 })
 // Tab badge while any chat waits for input or has an unread reply: red dot on the favicon plus a "(n)" title prefix.
+// The one keyed favicon link has its href swapped in place: browsers don't reliably revert to the static link once a link is removed.
 const waiting = computed(() => chats.value.filter((c) => c.status === 'blocked' || c.status === 'done').length)
 const faviconSvg = ref('')
 onMounted(async () => {
@@ -42,16 +43,17 @@ onMounted(async () => {
 })
 useHead(() => ({
   titleTemplate: (t) => (waiting.value ? `(${waiting.value}) ${t ?? 'piano'}` : (t ?? 'piano')),
-  link:
-    waiting.value && faviconSvg.value
-      ? [
-          {
-            rel: 'icon',
-            type: 'image/svg+xml',
-            href: `data:image/svg+xml,${encodeURIComponent(faviconSvg.value.replace('</svg>', '<circle cx="82%" cy="18%" r="18%" fill="#ef4444"/></svg>'))}`,
-          },
-        ]
-      : [],
+  link: [
+    {
+      key: 'favicon',
+      rel: 'icon',
+      type: 'image/svg+xml',
+      href:
+        waiting.value && faviconSvg.value
+          ? `data:image/svg+xml,${encodeURIComponent(faviconSvg.value.replace('</svg>', '<circle cx="82%" cy="18%" r="18%" fill="#ef4444"/></svg>'))}`
+          : '/favicon.svg',
+    },
+  ],
 }))
 const route = useRoute()
 const newIn = (k: 'project' | 'agent' | 'worktree', v: string) => route.path === '/' && route.query[k] === v

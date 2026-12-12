@@ -129,6 +129,7 @@ watch(
   () => live.value.status,
   async (s, prev) => {
     if (prev === 'running' && s !== 'running') {
+      seen()
       void refresh()
       forgetMissing()
       const d = await $fetch<ChatDetail>(`/api/chats/${id.value}`).catch(() => undefined)
