@@ -34,8 +34,8 @@ watch(chats, (list) => {
   if (finished(prev, list).length) play()
   prev = new Map(list.map((c) => [c.id, c.status]))
 })
-// Tab badge while any agent waits for input: red dot on the favicon plus a "(n)" title prefix.
-const waiting = computed(() => chats.value.filter((c) => c.status === 'blocked').length)
+// Tab badge while any chat waits for input or has an unread reply: red dot on the favicon plus a "(n)" title prefix.
+const waiting = computed(() => chats.value.filter((c) => c.status === 'blocked' || c.status === 'done').length)
 const faviconSvg = ref('')
 onMounted(async () => {
   faviconSvg.value = await $fetch<string>('/favicon.svg', { responseType: 'text' })
