@@ -63,6 +63,19 @@ const worktreesOf = (path: string) => {
 const wtName = (w: { cwd: string }) => w.cwd.split('/').filter(Boolean).pop() || w.cwd
 const wtTo = (cwd: string) => `/?worktree=${encodeURIComponent(cwd)}`
 const { askCloseWorktree } = useChatMenu()
+const worktreeItems = (w: { cwd: string; missing: boolean }) => {
+  const list = worktreeChats(w.cwd)
+  const st = gitStats.value[w.cwd]
+  return [
+    w.missing
+      ? [{ label: 'Move back to project…', icon: 'i-lucide-undo-2', disabled: !list.length, onSelect: () => askCloseWorktree(list[0]!, undefined, list) }]
+      : [
+          { label: 'New chat', icon: 'i-lucide-plus', to: wtTo(w.cwd) },
+          // The server closes a live worktree through its only chat (409 with several).
+          { label: 'Close worktree…', icon: 'i-lucide-git-branch-minus', disabled: !(list.length === 1 && st?.merged && st.files === 0), onSelect: () => askCloseWorktree(list[0]!) },
+        ],
+  ]
+}
 const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 // Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
 const treeBase = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 before:border-(--tree) after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 after:border-(--tree)'
@@ -239,10 +252,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   >
                     <ChatGroup :chats="folderChats(p.path)" :label="p.name" :level-class="tree1" />
                     <li v-for="w in worktreesOf(p.path)" :key="w.cwd" :class="tree1">
+                      <UContextMenu :items="worktreeItems(w)">
                       <div class="group relative">
                         <NuxtLink
                           v-if="!w.missing" :to="wtTo(w.cwd)"
-                          class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="['pe-9', newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                          class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="['pe-16', newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                           :aria-current="newIn('worktree', w.cwd) ? 'page' : undefined"
                         ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ wtName(w) }}</span>
                           <GitStat :branch="w.branch" :stat="gitStats[w.cwd]" :cwd="w.cwd" />
@@ -253,7 +267,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           />
                           <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
                         </NuxtLink>
-                        <div v-else class="flex items-center gap-2 rounded-md py-1.5 ps-2 pe-2 text-sm text-dimmed">
+                        <div v-else class="flex items-center gap-2 rounded-md py-1.5 ps-2 pe-9 text-sm text-dimmed">
                           <UIcon name="i-lucide-git-branch-minus" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ wtName(w) }}</span>
                           <UPopover v-if="worktreeChats(w.cwd).length" :content="{ side: 'right', align: 'start' }">
                             <button type="button" :aria-label="`branch ${wtName(w)}, worktree removed`" class="inline-flex min-h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs text-dimmed">removed</button>
@@ -271,10 +285,14 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           />
                           <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
                         </div>
-                        <div v-if="!w.missing" class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
-                          <UButton :to="wtTo(w.cwd)" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${wtName(w)}`" />
+                        <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
+                          <UButton v-if="!w.missing" :to="wtTo(w.cwd)" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${wtName(w)}`" />
+                          <UDropdownMenu :items="worktreeItems(w)" :content="{ align: 'end' }">
+                            <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${wtName(w)}`" />
+                          </UDropdownMenu>
                         </div>
                       </div>
+                      </UContextMenu>
                       <TreeBranch
                         v-if="worktreeChats(w.cwd).length && !isCollapsed(`worktree:${w.cwd}`)" :dom-id="`wt-${w.cwd}`" what="chats" :name="wtName(w)" :level="2"
                         collapsible @toggle="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-badge`)"
