@@ -33,6 +33,7 @@ const note = ref(saved?.note ?? '')
 const draft = (): Draft => ({ step: step.value, sel: sel.value, texts: texts.value, note: note.value })
 watch([step, sel, texts, note], () => writeDraft(draftKey, encodeDraft(draft())), { deep: true })
 const body = useTemplateRef<HTMLElement>('body')
+const collapsed = ref(false)
 
 const picks = computed(() => draftPicks(questions.value, draft()))
 const onReview = computed(() => !stepper.value || step.value >= n.value)
@@ -91,155 +92,176 @@ watch(step, () => nextTick(focusFirst))
     @keydown.enter.ctrl.prevent="submit"
     @keydown.esc.prevent.stop="dismiss"
   >
-    <div
-      v-if="questionnaire.message"
-      class="max-h-64 overflow-y-auto text-sm"
-      tabindex="0"
-      role="region"
-      aria-label="Message"
-    >
-      <ChatText :text="questionnaire.message" :streaming="false" />
-    </div>
-
-    <div v-if="stepper" class="flex flex-wrap items-center gap-1" role="group" aria-label="Questions">
+    <div class="-my-1 flex items-center justify-between gap-2">
+      <span class="text-xs text-dimmed">Questionnaire · {{ n }} {{ n === 1 ? 'question' : 'questions' }}</span>
       <UButton
-        icon="i-lucide-arrow-left"
+        :icon="collapsed ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
         color="neutral"
         variant="ghost"
-        size="sm"
-        aria-label="Previous question"
-        :disabled="step === 0"
-        @click="go(step - 1)"
-      />
-      <UButton
-        v-for="i in steps"
-        :key="i"
-        :label="i === steps ? 'Review' : String(i)"
         size="xs"
-        :color="i <= n && picks[i - 1] ? 'primary' : 'neutral'"
-        :aria-label="i === steps ? 'Review' : i <= n && picks[i - 1] ? `Question ${i}, answered` : `Question ${i}`"
-        :variant="step === i - 1 ? 'solid' : 'soft'"
-        :aria-current="step === i - 1 ? 'step' : undefined"
-        @click="go(i - 1)"
-      />
-      <UButton
-        icon="i-lucide-arrow-right"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        aria-label="Next question"
-        :disabled="step === steps - 1"
-        @click="go(step + 1)"
+        :aria-label="collapsed ? 'Expand questionnaire' : 'Collapse questionnaire'"
+        :aria-expanded="!collapsed"
+        @click="collapsed = !collapsed"
       />
     </div>
+    <div v-show="!collapsed" class="space-y-3">
+      <div
+        v-if="questionnaire.message"
+        class="max-h-64 overflow-y-auto text-sm"
+        tabindex="0"
+        role="region"
+        aria-label="Message"
+      >
+        <ChatText :text="questionnaire.message" :streaming="false" />
+      </div>
 
-    <div ref="body" class="space-y-4">
-      <div v-for="i in shown" :key="i" class="space-y-2">
-        <h2 :id="`${requestId}-q${i}`" class="whitespace-pre-wrap break-words text-sm font-medium text-highlighted">
-          {{ questions[i]!.prompt }}
-        </h2>
-        <template v-if="questions[i]!.options">
-          <div class="space-y-1" role="radiogroup" :aria-labelledby="`${requestId}-q${i}`" @keydown="arrow(i, $event)">
-            <button
-              v-for="(o, j) in questions[i]!.options"
-              :key="o.label"
-              type="button"
-              role="radio"
-              :aria-checked="sel[i] === o.label"
-              :tabindex="tab(i, o.label, j === 0)"
-              :disabled="busy"
-              class="block w-full rounded-md p-2 text-left text-sm"
-              :class="sel[i] === o.label ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
-              @click="choose(i, o.label)"
+      <div v-if="stepper" class="flex flex-wrap items-center gap-1" role="group" aria-label="Questions">
+        <UButton
+          icon="i-lucide-arrow-left"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          aria-label="Previous question"
+          :disabled="step === 0"
+          @click="go(step - 1)"
+        />
+        <UButton
+          v-for="i in steps"
+          :key="i"
+          :label="i === steps ? 'Review' : String(i)"
+          size="xs"
+          :color="i <= n && picks[i - 1] ? 'primary' : 'neutral'"
+          :aria-label="i === steps ? 'Review' : i <= n && picks[i - 1] ? `Question ${i}, answered` : `Question ${i}`"
+          :variant="step === i - 1 ? 'solid' : 'soft'"
+          :aria-current="step === i - 1 ? 'step' : undefined"
+          @click="go(i - 1)"
+        />
+        <UButton
+          icon="i-lucide-arrow-right"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          aria-label="Next question"
+          :disabled="step === steps - 1"
+          @click="go(step + 1)"
+        />
+      </div>
+
+      <div ref="body" class="space-y-4">
+        <div v-for="i in shown" :key="i" class="space-y-2">
+          <h2 :id="`${requestId}-q${i}`" class="whitespace-pre-wrap break-words text-sm font-medium text-highlighted">
+            {{ questions[i]!.prompt }}
+          </h2>
+          <template v-if="questions[i]!.options">
+            <div
+              class="space-y-1"
+              role="radiogroup"
+              :aria-labelledby="`${requestId}-q${i}`"
+              @keydown="arrow(i, $event)"
             >
-              <span class="flex items-baseline gap-2">
-                <span class="wrap-anywhere font-semibold">{{ o.label }}</span>
-                <UBadge v-if="o.recommended" label="Recommended" color="primary" variant="soft" size="sm" />
-              </span>
-              <span v-if="o.description" class="mt-0.5 block whitespace-pre-wrap break-words text-xs text-muted">{{
-                o.description
-              }}</span>
-            </button>
-            <button
-              v-if="questions[i]!.allowOther"
-              type="button"
-              role="radio"
-              :aria-checked="sel[i] === OTHER"
-              :tabindex="tab(i, OTHER, false)"
-              :disabled="busy"
-              class="block w-full rounded-md p-2 text-left text-sm"
-              :class="sel[i] === OTHER ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
-              @click="choose(i, OTHER)"
-            >
-              <span class="font-semibold">Other…</span>
-            </button>
-          </div>
+              <button
+                v-for="(o, j) in questions[i]!.options"
+                :key="o.label"
+                type="button"
+                role="radio"
+                :aria-checked="sel[i] === o.label"
+                :tabindex="tab(i, o.label, j === 0)"
+                :disabled="busy"
+                class="block w-full rounded-md p-2 text-left text-sm"
+                :class="sel[i] === o.label ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
+                @click="choose(i, o.label)"
+              >
+                <span class="flex items-baseline gap-2">
+                  <span class="wrap-anywhere font-semibold">{{ o.label }}</span>
+                  <UBadge v-if="o.recommended" label="Recommended" color="primary" variant="soft" size="sm" />
+                </span>
+                <span v-if="o.description" class="mt-0.5 block whitespace-pre-wrap break-words text-xs text-muted">{{
+                  o.description
+                }}</span>
+              </button>
+              <button
+                v-if="questions[i]!.allowOther"
+                type="button"
+                role="radio"
+                :aria-checked="sel[i] === OTHER"
+                :tabindex="tab(i, OTHER, false)"
+                :disabled="busy"
+                class="block w-full rounded-md p-2 text-left text-sm"
+                :class="sel[i] === OTHER ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
+                @click="choose(i, OTHER)"
+              >
+                <span class="font-semibold">Other…</span>
+              </button>
+            </div>
+            <UTextarea
+              v-if="sel[i] === OTHER"
+              autoresize
+              :rows="1"
+              :maxrows="6"
+              v-model="texts[i]"
+              :placeholder="questions[i]!.placeholder"
+              aria-label="Other answer"
+              maxlength="4000"
+              class="w-full"
+              autofocus
+              @keydown.enter.exact.prevent="enter"
+            />
+          </template>
           <UTextarea
-            v-if="sel[i] === OTHER"
+            v-else
             autoresize
             :rows="1"
             :maxrows="6"
             v-model="texts[i]"
             :placeholder="questions[i]!.placeholder"
-            aria-label="Other answer"
+            :aria-labelledby="`${requestId}-q${i}`"
             maxlength="4000"
             class="w-full"
-            autofocus
             @keydown.enter.exact.prevent="enter"
           />
-        </template>
+        </div>
+
+        <div v-if="stepper && step >= n" class="space-y-1" role="list" aria-label="Review answers">
+          <div v-for="(q, i) in questions" :key="q.id" role="listitem">
+            <button
+              type="button"
+              class="block w-full wrap-anywhere rounded-md bg-(--ui-bg-panel) p-2 text-left text-sm hover:bg-elevated"
+              @click="go(i)"
+            >
+              <span class="text-muted">{{ q.prompt }}</span>
+              <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
+              <span :class="picks[i] ? 'text-highlighted' : 'text-dimmed'">{{
+                picks[i]?.answer ?? '(no answer)'
+              }}</span>
+            </button>
+          </div>
+        </div>
+
         <UTextarea
-          v-else
+          v-if="showNote"
           autoresize
           :rows="1"
           :maxrows="6"
-          v-model="texts[i]"
-          :placeholder="questions[i]!.placeholder"
-          :aria-labelledby="`${requestId}-q${i}`"
+          v-model="note"
+          placeholder="Anything else? (optional)"
+          aria-label="Anything else? (optional)"
           maxlength="4000"
           class="w-full"
           @keydown.enter.exact.prevent="enter"
         />
       </div>
 
-      <div v-if="stepper && step >= n" class="space-y-1" role="list" aria-label="Review answers">
-        <div v-for="(q, i) in questions" :key="q.id" role="listitem">
-          <button
-            type="button"
-            class="block w-full wrap-anywhere rounded-md bg-(--ui-bg-panel) p-2 text-left text-sm hover:bg-elevated"
-            @click="go(i)"
-          >
-            <span class="text-muted">{{ q.prompt }}</span>
-            <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
-            <span :class="picks[i] ? 'text-highlighted' : 'text-dimmed'">{{ picks[i]?.answer ?? '(no answer)' }}</span>
-          </button>
-        </div>
+      <div class="flex items-center gap-2">
+        <UButton v-if="onReview" label="Submit" :loading="busy" :disabled="busy" @click="submit" />
+        <UButton
+          label="Reply in chat instead"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          :disabled="busy"
+          @click="dismiss"
+        />
       </div>
-
-      <UTextarea
-        v-if="showNote"
-        autoresize
-        :rows="1"
-        :maxrows="6"
-        v-model="note"
-        placeholder="Anything else? (optional)"
-        aria-label="Anything else? (optional)"
-        maxlength="4000"
-        class="w-full"
-        @keydown.enter.exact.prevent="enter"
-      />
-    </div>
-
-    <div class="flex items-center gap-2">
-      <UButton v-if="onReview" label="Submit" :loading="busy" :disabled="busy" @click="submit" />
-      <UButton
-        label="Reply in chat instead"
-        color="neutral"
-        variant="ghost"
-        size="sm"
-        :disabled="busy"
-        @click="dismiss"
-      />
     </div>
   </div>
 </template>
