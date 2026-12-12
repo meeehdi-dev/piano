@@ -16,7 +16,14 @@ export const useRowActions = () => {
     refresh: refreshChats,
   } = useChats()
   const { guard } = useTrust()
-  const { projects, refresh: refreshProjects, refreshGit, refreshWorktrees, reorder: reorderProjects } = useProjects()
+  const {
+    projects,
+    gitStats,
+    refresh: refreshProjects,
+    refreshGit,
+    refreshWorktrees,
+    reorder: reorderProjects,
+  } = useProjects()
   const { agents, remove: removeAgent, reorder: reorderAgents } = useAgents()
   /** Move up / down items for `key` within `keys`. */
   const moveItems = (keys: string[], key: string, reorder: (k: string[]) => unknown) => [
@@ -79,6 +86,12 @@ export const useRowActions = () => {
   const editSuggesting = useState('ra-edit-suggesting', () => false)
   const moveToBusy = useState('ra-moveto-busy', () => false)
   const closeWtBusy = useState('ra-closewt-busy', () => false)
+  /** Unmerged and/or dirty worktree → closing discards work (`merged`/`files` from the git poll). */
+  const closeWtDiscard = computed(() => {
+    const s = gitStats.value[closeWtChat.value?.chat.cwd ?? '']
+    return { notMerged: !s?.merged, files: s?.files ?? 0 }
+  })
+  const closeWtIsDiscard = () => closeWtDiscard.value.notMerged || closeWtDiscard.value.files > 0
 
   const fail = (e: unknown, fallback: string) => {
     const m = apiError(e, fallback)
@@ -213,7 +226,7 @@ export const useRowActions = () => {
     try {
       // A removed worktree moves all its chats back, one by one; stop at the first failure.
       for (const c of pending.all ?? [pending.chat]) {
-        const r = await guard(() => closeWorktree(c.id))
+        const r = await guard(() => closeWorktree(c.id, !c.missing && closeWtIsDiscard()))
         if (!r) break
         moveDraft(`chat:${c.id}`, `chat:${r.id}`)
         if (route.path === `/chat/${c.id}`) await navigateTo(`/chat/${r.id}`)
@@ -314,6 +327,7 @@ export const useRowActions = () => {
     closeWtChat,
     closeWtError,
     closeWtBusy,
+    closeWtDiscard,
     askCloseWorktree,
     confirmCloseWorktree,
     chatItems,

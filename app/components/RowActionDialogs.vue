@@ -27,6 +27,8 @@ const closeWtOpen = computed({
 const closeWtRepo = computed(() => projectName(ra.closeWtChat.value?.chat.project))
 const closeWtCount = computed(() => ra.closeWtChat.value?.all?.length ?? 1)
 const closeWtMissing = computed(() => !!ra.closeWtChat.value?.chat.missing)
+const closeWtD = computed(() => ra.closeWtDiscard.value)
+const closeWtDiscard = computed(() => !closeWtMissing.value && (closeWtD.value.notMerged || closeWtD.value.files > 0))
 const editOpen = computed({
   get: () => !!ra.editChat.value,
   set: (v) => {
@@ -128,6 +130,16 @@ const projectOpen = computed({
             <b>{{ closeWtRepo }}</b>. The old {{ closeWtCount > 1 ? 'sessions go' : 'session goes' }} to the Trash.
           </template>
         </p>
+        <p v-if="closeWtDiscard" role="alert" class="text-sm text-error">
+          <template v-if="closeWtD.notMerged"
+            >Branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b> is not merged</template
+          >
+          <template v-if="closeWtD.notMerged && closeWtD.files > 0"> and </template>
+          <template v-if="closeWtD.files > 0"
+            ><template v-if="!closeWtD.notMerged">The worktree </template>has {{ closeWtD.files }} uncommitted
+            {{ closeWtD.files === 1 ? 'file' : 'files' }}</template
+          >. They will be lost: the worktree is force-removed and the branch is deleted with -D.
+        </p>
         <p v-if="ra.closeWtError.value" role="alert" class="text-sm text-error">{{ ra.closeWtError.value }}</p>
       </div>
     </template>
@@ -141,7 +153,7 @@ const projectOpen = computed({
           @click="closeWtOpen = false"
         />
         <UButton
-          :label="closeWtMissing ? 'Move back' : 'Close worktree'"
+          :label="closeWtMissing ? 'Move back' : closeWtDiscard ? 'Discard and close' : 'Close worktree'"
           :color="closeWtMissing ? 'primary' : 'error'"
           :loading="ra.closeWtBusy.value"
           @click="ra.confirmCloseWorktree"

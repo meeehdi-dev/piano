@@ -106,16 +106,16 @@ export const addWorktree = (repo: string, path: string, b: string): Effect.Effec
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree add failed' })
   })
 
-/** `git worktree remove <path>` (never --force: dirty/locked worktrees fail); git's stderr becomes the error message. */
-export const removeWorktree = (repo: string, path: string): Effect.Effect<void, BadRequest> =>
+/** `git worktree remove <path>` (`--force` only when `force`: dirty worktrees go; a locked one still fails); git's stderr becomes the error message. */
+export const removeWorktree = (repo: string, path: string, force = false): Effect.Effect<void, BadRequest> =>
   Effect.gen(function* () {
-    const r = yield* git(['-C', repo, 'worktree', 'remove', path], undefined, 300_000)
+    const r = yield* git(['-C', repo, 'worktree', 'remove', ...(force ? ['--force'] : []), path], undefined, 300_000)
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree remove failed' })
   })
 
-/** `git branch -d` (never -D: git refuses unmerged branches). Returns the result; callers decide. */
-export const deleteBranch = (repo: string, b: string): Effect.Effect<ExecResult> =>
-  git(['-C', repo, 'branch', '-d', '--', b])
+/** `git branch -d` (`-D` only when `force`: git refuses unmerged branches with -d). Returns the result; callers decide. */
+export const deleteBranch = (repo: string, b: string, force = false): Effect.Effect<ExecResult> =>
+  git(['-C', repo, 'branch', force ? '-D' : '-d', '--', b])
 
 /** For idempotent retries: is `path` already a worktree of `repo` on branch `b`? */
 export const isWorktreeOf = (repo: string, path: string, b: string): Effect.Effect<boolean> =>

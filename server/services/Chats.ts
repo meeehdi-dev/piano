@@ -1033,8 +1033,8 @@ export const makeChats = (d: MakeChatsDeps) => {
       return yield* forkMove(id, loc, () => Effect.succeed(cwd))
     })
 
-  /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. */
-  const closeWorktree = (id: string) =>
+  /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. `discard` skips the merged check and forces both removals. */
+  const closeWorktree = (id: string, discard = false) =>
     Effect.gen(function* () {
       const loc = yield* locate(id)
       const h = yield* projects.byCwd(loc.cwd).pipe(Effect.orElseSucceed(() => undefined))
@@ -1054,11 +1054,11 @@ export const makeChats = (d: MakeChatsDeps) => {
                 return yield* new Conflict({ message: 'Move or delete the other chats in this worktree first' })
             }
             const main = (yield* withGit(listWorktrees(repo))).main
-            if (!(yield* withGit(isMerged(path, branch, main))))
+            if (!discard && !(yield* withGit(isMerged(path, branch, main))))
               return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
-            yield* withGit(removeWorktree(repo, path))
-            const del = yield* withGit(deleteBranch(repo, branch))
-            if (!del.ok) branchKept = del.err || `git branch -d ${branch} failed`
+            yield* withGit(removeWorktree(repo, path, discard))
+            const del = yield* withGit(deleteBranch(repo, branch, discard))
+            if (!del.ok) branchKept = del.err || `git branch ${discard ? '-D' : '-d'} ${branch} failed`
             return repo
           }),
         () => '(the worktree is gone; use Move back to repo to retry)',

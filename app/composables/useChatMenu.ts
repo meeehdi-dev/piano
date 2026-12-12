@@ -51,7 +51,7 @@ export const useChatMenu = () => {
     closeWtError.value = ''
     closeWtToken.value++
   }
-  const { projects, gitStats } = useProjects()
+  const { projects } = useProjects()
   const { reorder: reorderChats } = useChats()
   const toast = useToast()
   const track = useTrack()
@@ -98,7 +98,6 @@ export const useChatMenu = () => {
               : {
                   label: 'Close worktree…',
                   icon: 'i-lucide-git-branch-minus',
-                  disabled: !(gitStats.value[c.cwd]?.merged && gitStats.value[c.cwd]?.files === 0),
                   onSelect: () => askCloseWorktree(c, onDone),
                 },
           ]

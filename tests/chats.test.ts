@@ -869,6 +869,23 @@ describe('Chats: close worktree', () => {
     expect((await go(r.chats.get(r.wtChat.id))).cwd).toBe(r.wt)
   })
 
+  it('discard: skips the merged check, force-removes and branch -D, forks into the repo', async () => {
+    const r = await setup()
+    r.fake.on('merge-base', { ok: false })
+    const out = await go(r.chats.closeWorktree(r.wtChat.id, true))
+    expect(out.branchKept).toBeUndefined()
+    expect(r.mutating()).toEqual([`worktree remove --force ${r.wt}`, 'branch -D -- feat/x'])
+    expect((await go(r.chats.get(out.id))).cwd).toBe(r.repo)
+  })
+
+  it('discard still refuses while another chat is in the worktree', async () => {
+    const r = await setup()
+    r.chatFile('w2', BASIC, r.wt)
+    expect(await fail(r.chats.closeWorktree(r.wtChat.id, true))).toMatchObject({ _tag: 'Conflict' })
+    expect(r.mutating()).toEqual([])
+    r.close()
+  })
+
   it('happy path: remove then branch -d, forks into the repo, trashes the old chat, copies the icon', async () => {
     const r = await setup()
     r.raw.prepare('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?)').run(r.wtChat.id, 'rocket')

@@ -32,12 +32,12 @@ export const fakeGit = () => {
       return res()
     }
     // make it fail with on('branch -d', { ok: false, err })
-    if (a[0] === 'branch' && a[1] === '-d') {
+    if (a[0] === 'branch' && (a[1] === '-d' || a[1] === '-D')) {
       branches.delete(a[3]!)
       return res()
     }
     if (a[0] === 'worktree' && a[1] === 'remove') {
-      const n = worktrees.findIndex((w) => w.path === a[2])
+      const n = worktrees.findIndex((w) => w.path === a[a.length - 1])
       if (n >= 0) worktrees.splice(n, 1)
       return res()
     }
