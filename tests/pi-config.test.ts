@@ -194,13 +194,13 @@ describe('files', () => {
     expect(list.find((a) => a.id === 'sub')).toMatchObject({
       mode: 'subagent',
       tools: ['read', 'bash'],
-      instructions: 'Hello',
+      body: 'Hello',
       cwd: null,
     })
     const u = await s.ok(
-      s.c.agents.update('sub', { name: 'sub2', description: 'D2', mode: 'primary', cwd: '/x', instructions: 'Bye' }),
+      s.c.agents.update('sub', { name: 'sub2', description: 'D2', mode: 'primary', cwd: '/x', body: 'Bye' }),
     )
-    expect(u).toMatchObject({ id: 'sub2', mode: 'primary', cwd: '/x', folder: '/x', tools: null, instructions: 'Bye' })
+    expect(u).toMatchObject({ id: 'sub2', mode: 'primary', cwd: '/x', folder: '/x', tools: null, body: 'Bye' })
     const t = readFileSync(join(s.agentDir, 'agents/sub2.md'), 'utf8')
     expect(t).toContain('extra: keep')
     expect(existsSync(join(s.agentDir, 'agents/sub.md'))).toBe(false)

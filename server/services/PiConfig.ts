@@ -32,7 +32,16 @@ import { defaultAgentDir } from './Trust'
 /** File / folder names under the agent dir: lowercase slug, so a URL id can never leave its directory. */
 const validId = (s: unknown): s is string => typeof s === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(s)
 const MAX_TEXT = 200_000
-const MODES: readonly AgentMode[] = ['primary', 'subagent', 'all']
+const MODES: readonly AgentMode[] = ['primary', 'subagent']
+
+/** <dir>/AGENTS.md (pi loads it natively), '' when missing/unreadable. */
+export const readAgentsFile = (dir: string) => {
+  try {
+    return readFileSync(join(dir, 'AGENTS.md'), 'utf8')
+  } catch {
+    return ''
+  }
+}
 
 /** Atomic write: temp file in the same folder as the real target (symlinks are followed), then rename. Creates parent folders; no temp file is left on failure. */
 export const writeFileAtomic = (file: string, text: string): void => {
@@ -431,13 +440,14 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
       id,
       name: id,
       description: '',
-      mode: 'all',
+      mode: 'primary',
       icon: null,
       cwd: null,
       folder,
       model: null,
       tools: null,
       instructions: '',
+      body: '',
       file: agentFile(id),
     }
     try {
@@ -446,7 +456,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
       })
       const name = str(attrs, 'name')
       const description = str(attrs, 'description')
-      const mode = (str(attrs, 'mode') ?? 'all') as AgentMode
+      const mode = (str(attrs, 'mode') === 'all' ? 'primary' : (str(attrs, 'mode') ?? 'primary')) as AgentMode
       if (!(MODES as readonly string[]).includes(mode)) throw new Error(`Unknown mode: ${mode}`)
       const cwd = str(attrs, 'cwd') ?? null
       const tl = attrs.tools
@@ -462,7 +472,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
         folder: cwd ?? folder,
         model: str(attrs, 'model') ?? null,
         tools: tools?.length ? tools : null,
-        instructions: body,
+        body,
       }
       if (!name) a.error = 'name is required'
       else if (!description) a.error = 'description is required'
@@ -478,7 +488,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
   const agentKeys = (a: AgentInput): Record<string, string | string[] | undefined> => ({
     name: a.name,
     description: a.description,
-    mode: a.mode && a.mode !== 'all' ? a.mode : undefined,
+    mode: a.mode || undefined,
     icon: a.icon || undefined,
     cwd: a.cwd || undefined,
     model: a.model || undefined,
@@ -496,7 +506,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
       )
         return yield* bad('description must be one line of text (required, max 1024)')
       if (b.mode !== undefined && !(MODES as readonly string[]).includes(b.mode))
-        return yield* bad('mode must be primary, subagent or all')
+        return yield* bad('mode must be primary or subagent')
       const one = (v: unknown) => v == null || (typeof v === 'string' && !/[\r\n]/.test(v) && v.length <= 500)
       if (!one(b.icon) || !one(b.cwd) || !one(b.model))
         return yield* bad('icon, cwd and model must be one line of text')
@@ -505,6 +515,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
         (!Array.isArray(b.tools) || b.tools.some((t) => typeof t !== 'string' || !/^[\w.:-]+$/.test(t)))
       )
         return yield* bad('tools must be a list of tool names')
+      if (b.body !== undefined && !textOk(b.body)) return yield* bad('body must be text (max 200000 characters)')
       if (b.instructions !== undefined && !textOk(b.instructions))
         return yield* bad('instructions must be text (max 200000 characters)')
       return b as AgentInput
@@ -522,9 +533,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
       Effect.gen(function* () {
         const a = yield* checkAgent(b)
         if (existsSync(agentFile(a.name))) return yield* new BadRequest({ message: 'Agent already exists' })
-        yield* tryWrite('agent file', () =>
-          write(agentFile(a.name), serializeFrontmatter(agentKeys(a), a.instructions ?? '')),
-        )
+        yield* tryWrite('agent file', () => write(agentFile(a.name), serializeFrontmatter(agentKeys(a), a.body ?? '')))
         return getAgent(a.name)!
       }),
     /** Replaces the managed keys and the body, keeps every other line; a new `name` renames the file. */
@@ -536,7 +545,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
           return yield* new BadRequest({ message: 'Agent already exists' })
         yield* tryWrite('agent file', () => {
           const old = readFileSync(agentFile(id), 'utf8')
-          write(agentFile(a.name), spliceFrontmatter(old, agentKeys(a), a.instructions ?? parseFrontmatter(old).body))
+          write(agentFile(a.name), spliceFrontmatter(old, agentKeys(a), a.body ?? parseFrontmatter(old).body))
           if (a.name !== id) unlinkSync(agentFile(id))
         })
         return getAgent(a.name)!

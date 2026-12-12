@@ -31,13 +31,7 @@ const close = () => {
             <span class="flex min-w-0 flex-1 flex-col gap-0.5">
               <span class="flex items-center gap-2">
                 <span class="truncate font-medium">{{ a.name }}</span>
-                <UBadge
-                  v-if="a.mode !== 'all'"
-                  :label="a.mode"
-                  :color="a.mode === 'primary' ? 'primary' : 'secondary'"
-                  variant="soft"
-                  size="sm"
-                />
+                <UBadge v-if="a.mode === 'subagent'" :label="a.mode" color="secondary" variant="soft" size="sm" />
                 <UBadge v-if="a.error" label="Broken" color="error" variant="soft" size="sm" />
               </span>
               <span class="line-clamp-2 text-xs" :class="a.error ? 'text-error' : 'text-muted'">{{

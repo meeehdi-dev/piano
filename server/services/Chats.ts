@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Queue, Stream } from 'effect'
 import { execFile } from 'node:child_process'
-import { existsSync, readFileSync, watch as fsWatch } from 'node:fs'
+import { existsSync, watch as fsWatch } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type {
@@ -19,6 +19,7 @@ import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
 import { Agents } from './Agents'
+import { readAgentsFile } from './PiConfig'
 import { isSidebarAgent, type Agent } from '../../shared/types/agent'
 import { Db } from './Db'
 import { BadRequest, Conflict, NotFound } from './Errors'
@@ -430,17 +431,10 @@ export const makeChats = (d: MakeChatsDeps) => {
           ? Effect.succeed(agents.stamp())
           : agents
               .byCwd(cwd)
-              .pipe(Effect.map((a) => (a ? `${agents.stamp(a)}\0${readAgentsFile(a.folder)}` : undefined))),
+              .pipe(Effect.map((a) => (a ? `${agents.stamp()}\0${readAgentsFile(a.folder)}` : undefined))),
       ),
       Effect.orElseSucceed(() => undefined),
     )
-  const readAgentsFile = (dir: string) => {
-    try {
-      return readFileSync(join(dir, 'AGENTS.md'), 'utf8')
-    } catch {
-      return ''
-    }
-  }
 
   const create = (body: unknown) =>
     Effect.gen(function* () {

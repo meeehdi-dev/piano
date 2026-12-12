@@ -1369,13 +1369,13 @@ describe('Chats: agent file config', () => {
     return { ...r, a, file: r.chatFile(ID, BASIC, a.folder) }
   }
 
-  it("spawn gets --append-system-prompt <body file> and --tools with piano's three; nothing without them", async () => {
+  it("spawn never gets --append-system-prompt; --tools with piano's three; nothing without them", async () => {
     const s = await mk({ tools: ['read', 'bash'] })
     await go(s.chats.send(ID, body('one')))
     await settle(s, s.file)
     const argv = starts(s)[0].argv as string[]
-    const file = argv[argv.indexOf('--append-system-prompt') + 1]!
-    expect(readFileSync(file, 'utf8')).toBe('Be ops\n')
+    expect(argv).not.toContain('--append-system-prompt')
+    expect(readFileSync(join(s.a.folder, 'AGENTS.md'), 'utf8')).toBe('Be ops')
     expect(argv[argv.indexOf('--tools') + 1]).toBe('read,bash,new_chat,send_chat,questionnaire')
     await s.close()
     const t = rig()
@@ -1391,7 +1391,7 @@ describe('Chats: agent file config', () => {
     await t.close()
   })
 
-  it('an idle process is released after a config generation bump or a body change; a project process is released on a generation bump only', async () => {
+  it('an idle process is released after a config generation bump or an AGENTS.md edit; a project process is released on a generation bump only', async () => {
     const s = await mk()
     await go(s.chats.send(ID, body('one')))
     await settle(s, s.file)
@@ -1402,7 +1402,7 @@ describe('Chats: agent file config', () => {
     await go(s.chats.send(ID, body('three')))
     await settle(s, s.file)
     expect(starts(s)).toHaveLength(2)
-    await go(s.agents.update('ops', { name: 'ops', description: 'Ops', cwd: s.a.folder, instructions: 'Changed' }))
+    writeFileSync(join(s.a.folder, 'AGENTS.md'), 'Changed')
     await go(s.chats.send(ID, body('four')))
     await settle(s, s.file)
     expect(starts(s)).toHaveLength(3)

@@ -10,9 +10,9 @@ HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs   # foreground; or: pnpm 
 ```
 
 - Needs pi (`~/.pi/agent/bin/pi`); paths and the rest of the config are in `.env.example`.
-- Data: `~/.piano/piano.sqlite` (project folders, agent order, seen state, icons); chats folder `~/.piano/chats` (cwd of the General agent). Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
+- Data: `~/.piano/piano.sqlite` (project folders, agent order, seen state, icons); the General agent's folder `~/.piano/agents/general` (its `cwd`; instructions = its `AGENTS.md`), other agent folders under `~/.piano/agents/`. Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
 - **Projects = folders:** a project is one local folder under `$HOME` (git or not, not inside `~/.piano`). Add one from the sidebar; removing it leaves the folder alone. Git projects also get worktrees.
-- **Agents = pi agent files:** `~/.pi/agent/agents/<name>.md` (the `subagent` extension's format: `name`, `description`, `tools`, `model`, body = instructions) plus piano keys `icon`, `cwd` and `mode` (`primary | subagent | all`, missing = `all`). The sidebar lists `primary` and `all`; `subagent`-only files stay hidden but callable by the model. Chats run in the agent's `cwd`; the body is appended by piano only (terminal `pi` there reads just the folder's `AGENTS.md`).
+- **Agents = pi agent files:** `~/.pi/agent/agents/<name>.md` (the `subagent` extension's format: `name`, `description`, `tools`, `model`, body = the prompt used when called through the subagent tool) plus piano keys `icon`, `cwd` and `mode` (`primary | subagent`, missing = `primary`). The sidebar lists `primary`; `subagent`-only files stay hidden but callable by the model. Chats run in the agent's `cwd`; a primary agent's instructions are that folder's `AGENTS.md`, which pi loads itself (terminal `pi` there reads the same file).
 - **Settings modal** (sidebar footer): edits pi's own files under `~/.pi/agent` (or `PI_CODING_AGENT_DIR`): an allow-list of `settings.json` keys (default model/thinking, queue, retry, compaction), `AGENTS.md`, `skills/`, `prompts/` and `agents/`. Other keys and lines are preserved, symlinks are followed, and idle pi processes are released so the next send uses the new config.
 
 ### Migrating from the pre-V2 data (one-off)

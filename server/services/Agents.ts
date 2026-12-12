@@ -1,5 +1,4 @@
 import { Context, Effect, Layer } from 'effect'
-import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
@@ -8,8 +7,9 @@ import { Db, type DbError } from './Db'
 import { BadRequest, NotFound } from './Errors'
 import { isLucide } from '../utils/icons'
 import { canon } from '../utils/git'
+import { resolveUnderRoot } from '../utils/dirs'
 import { AppConfig } from './Config'
-import { PiConfig } from './PiConfig'
+import { PiConfig, readAgentsFile } from './PiConfig'
 import { Projects } from './Projects'
 
 /** Always allowed when an agent sets `tools` (pi ignores names it has not registered, e.g. without piano's extension). */
@@ -28,6 +28,8 @@ export const makeAgents = (
 ) => {
   const base = join(canon(dataDir), 'agents')
   const withFolder = (a: Agent): Agent => ({ ...a, folder: a.cwd ? canon(a.cwd) : join(base, a.id) })
+  /** AGENTS.md is read only where its text is returned (get/create/update); `list()` leaves `instructions` empty (the editor loads it per folder via `instructionsAt`). */
+  const withText = (a: Agent): Agent => ({ ...a, instructions: readAgentsFile(a.folder) })
 
   const list = (): Effect.Effect<Agent[], DbError> =>
     Effect.gen(function* () {
@@ -68,26 +70,54 @@ export const makeAgents = (
       return { ...b, ...(b.cwd ? { cwd: yield* validateCwd(b.cwd, self) } : {}) }
     })
 
-  const hash = (a: Agent) =>
-    createHash('sha1')
-      .update(JSON.stringify([a.instructions, a.tools]))
-      .digest('hex')
-      .slice(0, 12)
+  /** Writes <folder>/AGENTS.md when `text` was sent, is non-empty or clears an existing file, and differs; never creates an empty file. */
+  const writeInstructions = (a: Agent, text: string | undefined) =>
+    text === undefined || text === a.instructions || (!text && !existsSync(join(a.folder, 'AGENTS.md')))
+      ? Effect.succeed(a)
+      : Effect.try({
+          try: () => {
+            cfg.writeFileAtomic(join(a.folder, 'AGENTS.md'), text)
+            return { ...a, instructions: text }
+          },
+          catch: () => new BadRequest({ message: 'Could not write AGENTS.md' }),
+        })
 
   return {
     /** Every agent file (broken ones carry `error`): manual order, then name. */
     list,
 
-    get: (id: string): Effect.Effect<Agent, NotFound | DbError> => cfg.agents.get(id).pipe(Effect.map(withFolder)),
+    get: (id: string): Effect.Effect<Agent, NotFound | DbError> =>
+      cfg.agents.get(id).pipe(Effect.map((a: Agent) => withText(withFolder(a)))),
+
+    /** The AGENTS.md text the editor shows for a folder ('' when missing): `cwd` (absolute, realpath under $HOME) or `agent` = the default folder of that agent name. */
+    instructionsAt: (cwd: unknown, agent?: unknown): Effect.Effect<string, BadRequest> =>
+      Effect.try({
+        try: () => {
+          if (typeof cwd !== 'string' || !cwd) {
+            if (typeof agent !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(agent)) return ''
+            return readAgentsFile(join(base, agent))
+          }
+          if (!cwd.startsWith('/')) throw new BadRequest({ message: 'Folder must be an absolute path' })
+          let real: string
+          try {
+            real = resolveUnderRoot(cwd, home)
+          } catch (e) {
+            if (e instanceof BadRequest) throw e
+            return '' // folder missing
+          }
+          return readAgentsFile(real)
+        },
+        catch: (e) => (e instanceof BadRequest ? e : new BadRequest({ message: 'Could not read AGENTS.md' })),
+      }),
 
     /** The sidebar agent whose folder is `cwd` (canonical compare), if any. */
     byCwd: (cwd: string): Effect.Effect<Agent | undefined, DbError> =>
       list().pipe(Effect.map((l) => l.find((a) => isSidebarAgent(a) && a.folder === canon(cwd)))),
 
-    /** What a process spawned for `a` (undefined = a project folder) was configured with: pi-config generation + the agent's body/tools. Differs → an idle process is released. */
-    stamp: (a?: Agent) => `${cfg.generation()}${a ? `:${hash(a)}` : ''}`,
+    /** What a process spawned for `a` (undefined = a project folder) was configured with: pi-config generation (the folder's AGENTS.md is tracked by Chats). Differs → an idle process is released. */
+    stamp: () => `${cfg.generation()}`,
 
-    /** Extra pi args for a pooled spawn in `cwd`: the agent's body as `--append-system-prompt <file>` and its `tools` allow-list plus piano's own tools. */
+    /** Extra pi args for a pooled spawn in `cwd`: its `tools` allow-list plus piano's own tools. */
     spawnArgs: (cwd: string): Effect.Effect<string[], DbError | BadRequest> =>
       Effect.gen(function* () {
         const a = (yield* list()).find((x) => isSidebarAgent(x) && x.folder === canon(cwd))
@@ -99,14 +129,6 @@ export const makeAgents = (
             catch: () => new BadRequest({ message: 'Could not create the agent folder' }),
           })
         const args: string[] = []
-        if (a.instructions.trim()) {
-          const file = join(dataDir, 'agent-prompts', `${a.id}.md`)
-          yield* Effect.try({
-            try: () => cfg.writeFileAtomic(file, a.instructions + '\n'),
-            catch: () => new BadRequest({ message: 'Could not write the agent prompt' }),
-          })
-          args.push('--append-system-prompt', file)
-        }
         if (a.tools) {
           args.push('--tools', [...new Set([...a.tools, ...PIANO_TOOLS])].join(','))
         }
@@ -132,19 +154,28 @@ export const makeAgents = (
     create: (b: Partial<AgentInput>) =>
       prepare(b).pipe(
         Effect.flatMap((x) => cfg.agents.create(x)),
-        Effect.map(withFolder),
+        Effect.map((a) => withText(withFolder(a))),
+        // an existing AGENTS.md with no instructions sent is adopted as is; a differing one is overwritten (the editor showed it)
+        Effect.flatMap((a) =>
+          writeInstructions(a, b.instructions || undefined).pipe(
+            // no stuck half-created agent: drop the new file so the same save can be retried
+            Effect.tapError(() => cfg.agents.remove(a.id).pipe(Effect.ignore)),
+          ),
+        ),
       ),
 
-    /** Replaces the managed keys and the body; a new name renames the file and its order row. */
+    /** Replaces the managed keys (and the body / AGENTS.md when sent); a new name renames the file and its order row. */
     update: (id: string, b: Partial<AgentInput>) =>
       Effect.gen(function* () {
         let x = yield* prepare(b, id)
         // a new name moves the default folder (DATA_DIR/agents/<id>): pin the old one so its chats stay
         const old = join(base, id)
         if (!x.cwd && b.name !== id && existsSync(old)) x = { ...x, cwd: old }
-        const a = withFolder(yield* cfg.agents.update(id, x))
+        const a = withText(withFolder(yield* cfg.agents.update(id, x)))
+        // before the AGENTS.md write: a failed write must not lose the order
         if (a.id !== id) yield* db.run('UPDATE agent_order SET name = ? WHERE name = ?', a.id, id)
-        return a
+        // the folder written is the saved one (a changed `cwd` included), i.e. the one the editor showed
+        return yield* writeInstructions(a, b.instructions)
       }),
 
     /** The file only; the folder and its sessions stay (hidden). */

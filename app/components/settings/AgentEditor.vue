@@ -9,8 +9,7 @@ const { models, load } = useModels()
 void load()
 
 const modes: { label: string; value: AgentMode; description: string }[] = [
-  { label: 'All', value: 'all', description: 'Sidebar agent and subagent.' },
-  { label: 'Primary', value: 'primary', description: 'Sidebar agent only.' },
+  { label: 'Primary', value: 'primary', description: 'Sidebar agent; also callable through the subagent tool.' },
   {
     label: 'Subagent',
     value: 'subagent',
@@ -19,22 +18,55 @@ const modes: { label: string; value: AgentMode; description: string }[] = [
 ]
 // pi's agent `model` is `provider/modelId[:thinking]`; the form edits the two parts separately.
 const ref0 = agent?.model ? parseModelRef(agent.model) : undefined
+// The folder's AGENTS.md as loaded: the shown value and the baseline for "changed".
+const saved = ref('')
 const blank = () => ({
   name: agent?.name ?? '',
   description: agent?.description ?? '',
-  mode: agent?.mode ?? ('all' as AgentMode),
+  mode: agent?.mode ?? ('primary' as AgentMode),
   icon: agent?.icon ?? (null as string | null),
   cwd: agent?.cwd ?? (null as string | null),
   model: ref0 ? `${ref0.provider}/${ref0.modelId}` : (agent?.model ?? (null as string | null)),
   thinking: ref0?.thinkingLevel ?? (null as string | null),
   tools: [...(agent?.tools ?? [])],
-  instructions: agent?.instructions ?? '',
+  instructions: saved.value,
+  prompt: agent?.body ?? '',
 })
 const f = ref(blank())
 const reset = () => {
   f.value = blank()
 }
 const dirty = computed(() => !agent || JSON.stringify(f.value) !== JSON.stringify(blank()))
+// Effective folder: the chosen one, else the agent's own (a rename keeps an existing default folder, server side), else the new agent's default.
+const instrKey = computed(() =>
+  f.value.cwd
+    ? `cwd=${encodeURIComponent(f.value.cwd)}`
+    : agent
+      ? `cwd=${encodeURIComponent(agent.folder)}`
+      : `agent=${encodeURIComponent(f.value.name.trim())}`,
+)
+let loadSeq = 0
+let lastCwd = f.value.cwd
+watch(
+  instrKey,
+  async (q) => {
+    // typing a new agent's name changes only the default folder: keep what was typed
+    const cwdChanged = f.value.cwd !== lastCwd
+    lastCwd = f.value.cwd
+    const untouched = f.value.instructions === saved.value
+    const n = ++loadSeq
+    let text = ''
+    try {
+      text = (await $fetch<{ text: string }>(`/api/agents/instructions?${q}`)).text
+    } catch {
+      /* unreadable or not allowed: treat as empty */
+    }
+    if (n !== loadSeq) return
+    saved.value = text
+    if (cwdChanged || untouched) f.value.instructions = text
+  },
+  { immediate: true },
+)
 const pickerOpen = ref(false)
 // Keep an unknown model value selectable.
 const modelItems = computed(() => {
@@ -64,7 +96,9 @@ const body = (): AgentInput => ({
   cwd: f.value.cwd,
   model: f.value.model && f.value.thinking ? `${f.value.model}:${f.value.thinking}` : f.value.model,
   tools: f.value.tools.length ? f.value.tools : null,
-  instructions: f.value.instructions,
+  // Only the visible field, and only when changed (undefined leaves the file untouched).
+  instructions: f.value.mode === 'primary' && f.value.instructions !== saved.value ? f.value.instructions : undefined,
+  body: f.value.mode === 'subagent' && f.value.prompt !== (agent?.body ?? '') ? f.value.prompt : undefined,
 })
 const saving = ref(false),
   error = ref('')
@@ -117,7 +151,6 @@ const del = async () => {
     <UFormField label="Description"><SettingsLineArea v-model="f.description" /></UFormField>
     <UFormField label="Mode"><USelect v-model="f.mode" :items="modes" class="w-full" /></UFormField>
     <p class="-mt-2 text-xs text-muted">{{ modes.find((m) => m.value === f.mode)?.description }}</p>
-    <SettingsMarkdownField v-model="f.instructions" label="Instructions" :rows="8" />
     <UFormField label="Model" description="Default for new chats.">
       <USelectMenu
         :model-value="f.model ?? undefined"
@@ -186,6 +219,14 @@ const del = async () => {
         }
       "
     />
+    <template v-if="f.mode === 'primary'">
+      <SettingsMarkdownField v-model="f.instructions" label="Instructions" :rows="8" />
+      <p class="-mt-2 text-xs text-muted">The folder's AGENTS.md, the same file terminal pi loads.</p>
+    </template>
+    <template v-else>
+      <SettingsMarkdownField v-model="f.prompt" label="Prompt" :rows="8" />
+      <p class="-mt-2 text-xs text-muted">Used when a chat calls this agent through the subagent tool.</p>
+    </template>
     <SettingsSaveBar :dirty="dirty" :saving="saving" :error="error" @save="submit" @reset="reset" />
   </form>
 </template>
