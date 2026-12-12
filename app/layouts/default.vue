@@ -34,6 +34,25 @@ watch(chats, (list) => {
   if (finished(prev, list).length) play()
   prev = new Map(list.map((c) => [c.id, c.status]))
 })
+// Tab badge while any agent waits for input: red dot on the favicon plus a "(n)" title prefix.
+const waiting = computed(() => chats.value.filter((c) => c.status === 'blocked').length)
+const faviconSvg = ref('')
+onMounted(async () => {
+  faviconSvg.value = await $fetch<string>('/favicon.svg', { responseType: 'text' })
+})
+useHead(() => ({
+  titleTemplate: (t) => (waiting.value ? `(${waiting.value}) ${t ?? 'piano'}` : (t ?? 'piano')),
+  link:
+    waiting.value && faviconSvg.value
+      ? [
+          {
+            rel: 'icon',
+            type: 'image/svg+xml',
+            href: `data:image/svg+xml,${encodeURIComponent(faviconSvg.value.replace('</svg>', '<circle cx="82%" cy="18%" r="18%" fill="#ef4444"/></svg>'))}`,
+          },
+        ]
+      : [],
+}))
 const route = useRoute()
 const newIn = (k: 'project' | 'agent' | 'worktree', v: string) => route.path === '/' && route.query[k] === v
 const projectTo = (p: { path: string }) => `/?project=${encodeURIComponent(p.path)}`
