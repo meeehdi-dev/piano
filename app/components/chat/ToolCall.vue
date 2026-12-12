@@ -23,15 +23,18 @@ const status = computed(() =>
 )
 // On a status change the glow and icon slide off to the right, swap, then slide back (each half = the CSS transition).
 const lit = ref(status.value)
-// Starts off-card so a new card slides its glow and icon in like a status change.
-const off = ref(true)
-onMounted(() =>
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      off.value = false
-    }),
-  ),
-)
+// A running card appearing after the page settled starts off-card and slides in like a status change;
+// cards already there on arrival (or loaded from history) show their glow at once.
+const settled = inject<Ref<boolean>>('piano:toolSettled', ref(true))
+const off = ref(settled.value && !!props.running)
+if (off.value)
+  onMounted(() =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        off.value = false
+      }),
+    ),
+  )
 let timer: ReturnType<typeof setTimeout> | undefined
 watch(status, (s) => {
   off.value = true

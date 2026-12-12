@@ -31,6 +31,13 @@ const { messages, live, queued, loaded, connection, reconnect, loadingOlder, loa
   (n) => toast.add({ title: n.message, color: n.color }),
 )
 const { guard } = useTrust()
+// Tool cards rendered with the first frame show their glow at once; only ones appearing later slide in.
+const settled = ref(false)
+watch(loaded, (l) => {
+  settled.value = false
+  if (l) requestAnimationFrame(() => (settled.value = l))
+})
+provide('piano:toolSettled', settled)
 provide(
   'fileCwd',
   computed(() => chat.value?.cwd),
