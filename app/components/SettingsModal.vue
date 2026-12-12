@@ -71,7 +71,10 @@ const title = computed(() => sections.find((s) => s.value === state.value.sectio
       <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <UCard
           variant="soft"
-          :ui="{ header: 'title-divider [--divider-inset:--spacing(4)] sm:[--divider-inset:--spacing(6)]' }"
+          :ui="{
+            header: 'title-divider [--divider-inset:--spacing(4)] sm:[--divider-inset:--spacing(6)]',
+            body: 'sm:pt-4',
+          }"
         >
           <template #header>
             <h2 class="font-bold">{{ title }}</h2>

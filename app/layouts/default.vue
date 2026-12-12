@@ -239,7 +239,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                 />
               </UTooltip>
             </div>
-            <nav aria-label="Agents" class="py-1">
+            <nav aria-label="Agents" class="pb-1">
               <ul>
                 <li
                   v-for="a in agents"
@@ -314,7 +314,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                 />
               </UTooltip>
             </div>
-            <nav aria-label="Projects" class="py-1">
+            <nav aria-label="Projects" class="pb-1">
               <p v-if="!projects.length" class="px-2 text-sm text-muted">No projects yet</p>
               <ul>
                 <li
