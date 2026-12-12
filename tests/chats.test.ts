@@ -444,6 +444,17 @@ describe('Chats: repo groups and move to worktree', () => {
     expect((await fail(r.chats.get('w1')))._tag).toBe('NotFound')
   })
 
+  it('new chat in a live worktree is allowed; removed or unknown worktrees are not', async () => {
+    const r = await setup()
+    const live = join(r.dir, 'live-wt'); mkdirSync(live)
+    r.fake.worktrees.push({ repo: r.repo, path: live, branch: 'feat' })
+    await go(r.chats.create({ text: 'x', cwd: live }))
+    await go(r.projects.rememberWorktree(r.repo, join(r.dir, 'gone-wt'), 'old'))
+    expect((await fail(r.chats.create({ text: 'x', cwd: join(r.dir, 'gone-wt') })))._tag).toBe('BadRequest')
+    expect((await fail(r.chats.create({ text: 'x', cwd: join(r.dir, 'other') })))._tag).toBe('BadRequest')
+    r.close()
+  })
+
   it('rejects bucket chats, worktree chats, bad branches, worktree create cwd, running chats', async () => {
     const r = await setup()
     await go(r.projects.rememberWorktree(r.repo, '/gone/wt', 'old'))
@@ -612,6 +623,14 @@ describe('Chats: close worktree', () => {
     const r = await setup()
     await go(r.chats.send(r.wtChat.id, body('hold')))
     expect(await fail(r.chats.closeWorktree(r.wtChat.id))).toMatchObject({ _tag: 'Conflict' })
+    expect(r.mutating()).toEqual([])
+    r.close()
+  })
+
+  it('another (idle) chat in the same worktree → 409, nothing removed', async () => {
+    const r = await setup()
+    r.chatFile('w2', BASIC, r.wt)
+    expect(await fail(r.chats.closeWorktree(r.wtChat.id))).toMatchObject({ _tag: 'Conflict', message: 'Move or delete the other chats in this worktree first' })
     expect(r.mutating()).toEqual([])
     r.close()
   })

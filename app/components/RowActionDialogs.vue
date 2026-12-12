@@ -10,6 +10,7 @@ const projectName = (path?: string) => projects.value.find(p => p.path === path)
 const repoName = computed(() => projectName(ra.moveChat.value?.chat.project))
 const closeWtOpen = computed({ get: () => !!ra.closeWtChat.value, set: (v) => { if (!v) ra.closeWtChat.value = undefined } })
 const closeWtRepo = computed(() => projectName(ra.closeWtChat.value?.chat.project))
+const closeWtCount = computed(() => ra.closeWtChat.value?.all?.length ?? 1)
 const closeWtMissing = computed(() => !!ra.closeWtChat.value?.chat.missing)
 const editOpen = computed({ get: () => !!ra.editChat.value, set: (v) => { if (!v) ra.editChat.value = undefined } })
 const moveToOpen = computed({ get: () => !!ra.moveToChat.value, set: (v) => { if (!v) ra.moveToChat.value = undefined } })
@@ -60,7 +61,7 @@ const projectOpen = computed({ get: () => !!projectPending.value, set: (v) => { 
             Removes worktree <b>{{ ra.closeWtChat.value?.chat.cwd }}</b> (ignored files in it, like node_modules and .env, are deleted), deletes branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b>, and moves this chat back to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.
           </template>
           <template v-else>
-            The worktree folder is gone. Moves this chat back to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.
+            The worktree folder is gone. {{ closeWtCount > 1 ? `Moves ${closeWtCount} chats back to` : 'Moves this chat back to' }} <b>{{ closeWtRepo }}</b>. The old {{ closeWtCount > 1 ? 'sessions go' : 'session goes' }} to the Trash.
           </template>
         </p>
         <p v-if="ra.closeWtError.value" role="alert" class="text-sm text-error">{{ ra.closeWtError.value }}</p>

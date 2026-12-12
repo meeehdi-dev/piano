@@ -8,7 +8,7 @@ export const useChatMenu = () => {
   const moveError = useState('ra-move-error', () => '')
   const moveToken = useState('ra-move-token', () => 0) // bumps on each open
 
-  const closeWtChat = useState<{ chat: ChatSummary, onDone?: () => unknown } | undefined>('ra-closewt-chat')
+  const closeWtChat = useState<{ chat: ChatSummary, onDone?: () => unknown, all?: ChatSummary[] } | undefined>('ra-closewt-chat')
   const closeWtError = useState('ra-closewt-error', () => '')
   const closeWtToken = useState('ra-closewt-token', () => 0)
 
@@ -42,8 +42,8 @@ export const useChatMenu = () => {
     moveError.value = ''
     moveToken.value++
   }
-  const askCloseWorktree = (chat: ChatSummary, onDone?: () => unknown) => {
-    closeWtChat.value = { chat, onDone }
+  const askCloseWorktree = (chat: ChatSummary, onDone?: () => unknown, all?: ChatSummary[]) => {
+    closeWtChat.value = { chat, onDone, all }
     closeWtError.value = ''
     closeWtToken.value++
   }

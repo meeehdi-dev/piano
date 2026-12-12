@@ -2,7 +2,7 @@
 import type { GitFileStat, GitStat } from '#shared/types/project'
 import { unifiedRows, type DiffRow } from '~/utils/diffRows'
 
-const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; iconOnly?: boolean }>()
+const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string }>()
 const s = computed(() => props.stat)
 const sync = computed(() => !!(s.value?.ahead || s.value?.behind))
 const show = computed(() => !!(props.branch || s.value?.files || sync.value))
@@ -49,9 +49,9 @@ const split = (p: string) => { const i = p.lastIndexOf('/'); return { dir: p.sli
 
 <template>
   <UPopover v-if="show" :content="{ side: 'right', align: 'start' }" @update:open="load">
-    <button type="button" :title="tip" :aria-label="tip" class="inline-flex min-h-5 min-w-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs tabular-nums text-muted" :class="iconOnly ? 'shrink-0' : 'shrink-999'" @click.stop.prevent>
+    <button type="button" :title="tip" :aria-label="tip" class="inline-flex min-h-5 min-w-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs tabular-nums text-muted shrink-999" @click.stop.prevent>
       <span aria-hidden="true" class="inline-flex min-w-0 max-w-full items-center gap-1">
-        <template v-if="branch"><UIcon name="i-lucide-git-branch" class="size-3 shrink-0" :class="s?.merged && 'text-primary'" /><span v-if="!iconOnly" class="max-w-24 truncate">{{ branch }}</span></template>
+        <template v-if="branch"><UIcon name="i-lucide-git-branch" class="size-3 shrink-0" :class="s?.merged && 'text-primary'" /><span class="max-w-24 truncate">{{ branch }}</span></template>
         <USeparator v-if="branch && sync" orientation="vertical" class="mx-0.5 h-3" />
         <template v-if="sync">
           <span v-if="s?.behind" class="inline-flex shrink-0 items-center gap-0.5 text-warning"><UIcon name="i-lucide-arrow-down" class="size-3" />{{ s.behind }}</span>

@@ -1,10 +1,14 @@
-import type { GitStat, Project, ProjectCreate, ProjectPatch, ProjectReorder } from '#shared/types/project'
+import type { GitStat, Project, Worktree, ProjectCreate, ProjectPatch, ProjectReorder } from '#shared/types/project'
 
 /** Shared project list (sidebar). Call refresh() after create/delete. */
 export const useProjects = () => {
   const projects = useState<Project[]>('projects', () => [])
   const refresh = async () => {
     try { projects.value = await $fetch<Project[]>('/api/projects') } catch { /* keep the stale list */ }
+  }
+  const worktrees = useState<Worktree[]>('worktrees', () => [])
+  const refreshWorktrees = async () => {
+    try { worktrees.value = await $fetch<Worktree[]>('/api/worktrees') } catch { /* keep the stale list */ }
   }
   const gitStats = useState<Record<string, GitStat>>('gitStats', () => ({}))
   const refreshGit = async () => {
@@ -31,5 +35,5 @@ export const useProjects = () => {
     try { await $fetch('/api/projects/order', { method: 'PUT', body: { paths } satisfies ProjectReorder }) } catch { useToast().add({ title: 'Could not reorder projects', color: 'error' }) }
     await refresh()
   }
-  return { projects, refresh, gitStats, refreshGit, fetchGit, create, update, reorder }
+  return { projects, refresh, worktrees, refreshWorktrees, gitStats, refreshGit, fetchGit, create, update, reorder }
 }

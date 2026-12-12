@@ -8,7 +8,7 @@ export const useRowActions = () => {
   const route = useRoute()
   const { remove: removeChat, moveToWorktree, closeWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
   const { guard } = useTrust()
-  const { projects, refresh: refreshProjects, refreshGit, reorder: reorderProjects } = useProjects()
+  const { projects, refresh: refreshProjects, refreshGit, refreshWorktrees, reorder: reorderProjects } = useProjects()
   const { agents, remove: removeAgent, reorder: reorderAgents } = useAgents()
   /** Move up / down items for `key` within `keys`. */
   const moveItems = (keys: string[], key: string, reorder: (k: string[]) => unknown) => [
@@ -68,7 +68,7 @@ export const useRowActions = () => {
       if (moveToken.value === token) moveChat.value = undefined
       if (newId) moveDraft(`chat:${pending.chat.id}`, `chat:${newId}`)
       if (newId && route.path === `/chat/${pending.chat.id}`) await navigateTo(`/chat/${newId}`)
-      await refreshChats()
+      await Promise.all([refreshChats(), refreshWorktrees()])
       await pending.onDone?.()
     } catch (e) {
       const m = apiError(e, 'Could not move the chat.')
@@ -144,16 +144,19 @@ export const useRowActions = () => {
     closeWtError.value = ''
     const token = closeWtToken.value
     try {
-      const r = await guard(() => closeWorktree(pending.chat.id))
-      if (closeWtToken.value === token) closeWtChat.value = undefined
-      if (r) {
-        moveDraft(`chat:${pending.chat.id}`, `chat:${r.id}`)
-        if (route.path === `/chat/${pending.chat.id}`) await navigateTo(`/chat/${r.id}`)
-        if (r.branchKept) toast.add({ title: `Branch ${pending.chat.branch} was kept: ${r.branchKept}`, color: 'warning' })
+      // A removed worktree moves all its chats back, one by one; stop at the first failure.
+      for (const c of pending.all ?? [pending.chat]) {
+        const r = await guard(() => closeWorktree(c.id))
+        if (!r) break
+        moveDraft(`chat:${c.id}`, `chat:${r.id}`)
+        if (route.path === `/chat/${c.id}`) await navigateTo(`/chat/${r.id}`)
+        if (r.branchKept) toast.add({ title: `Branch ${c.branch} was kept: ${r.branchKept}`, color: 'warning' })
       }
-      await Promise.all([refreshChats(), refreshGit()])
+      if (closeWtToken.value === token) closeWtChat.value = undefined
+      await Promise.all([refreshChats(), refreshGit(), refreshWorktrees()])
       await pending.onDone?.()
     } catch (e) {
+      void Promise.all([refreshChats(), refreshWorktrees()])
       const m = apiError(e, 'Could not close the worktree.')
       if (m.code !== 'cancelled' && closeWtToken.value === token) closeWtError.value = m.message
     } finally { closeWtBusy.value = false }

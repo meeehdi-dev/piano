@@ -2,9 +2,8 @@
 import type { ChatSummary } from '#shared/types/chat'
 
 const props = defineProps<{ chat: ChatSummary, onDone?: () => unknown, indent?: string, siblings?: string[] }>()
-const { chatItems, askCloseWorktree } = useChatMenu()
+const { chatItems } = useChatMenu()
 const { closeChat } = useChats()
-const { gitStats } = useProjects()
 const route = useRoute()
 const items = computed(() => chatItems(props.chat, props.onDone, props.siblings))
 const title = computed(() => props.chat.title || 'New chat')
@@ -28,18 +27,6 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
         <span class="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-0.5">
           <ChatStatusDot :status="chat.status" :icon="chat.icon" />
           <span class="min-w-0 truncate">{{ title }}</span>
-          <GitStat icon-only v-if="chat.branch && !chat.missing" :branch="chat.branch" :stat="gitStats[chat.cwd]" :cwd="chat.cwd" />
-          <UPopover v-if="chat.missing" :content="{ side: 'right', align: 'start' }">
-            <button type="button" :title="`branch ${chat.branch}, worktree removed`" :aria-label="`branch ${chat.branch}, worktree removed`" class="inline-flex min-h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs text-dimmed" @click.stop.prevent>
-              <UIcon name="i-lucide-git-branch-minus" class="size-3" aria-hidden="true" />
-            </button>
-            <template #content>
-              <div class="flex max-w-xs flex-col gap-2 p-3 text-sm" @click.stop>
-                <p class="text-muted">The worktree folder is gone.</p>
-                <UButton color="neutral" variant="soft" size="sm" icon="i-lucide-undo-2" @click="askCloseWorktree(chat, onDone)">Move back to project…</UButton>
-              </div>
-            </template>
-          </UPopover>
         </span>
       </NuxtLink>
       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">

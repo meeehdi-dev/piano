@@ -54,6 +54,7 @@ export const NOISE_ROUTES = [
   { method: 'GET', route: '/api/files/raw' }, // Range requests: one view = many hits; see file-viewer.media
   { method: 'POST', route: '/api/git-status/fetch' },
   { method: 'GET', route: '/api/git-status' },
+  { method: 'GET', route: '/api/worktrees' },
   { method: 'GET', route: '/api/health' },
   { method: 'GET', route: '/api/icons' },
   { method: 'GET', route: '/api/models' },

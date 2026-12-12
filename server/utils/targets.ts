@@ -6,7 +6,7 @@ import type { Project } from '../../shared/types/project'
 
 /**
  * Where the `new_chat` tool may start a chat: agents, then projects.
- * No worktrees (each holds exactly one chat) and no git calls.
+ * No worktrees (they are not listed here, and need git calls) and no git calls.
  */
 export const listTargets = <E1, E2>(
   projects: { list(): Effect.Effect<Project[], E1> },

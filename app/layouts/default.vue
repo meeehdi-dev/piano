@@ -5,7 +5,7 @@ import type { PianoStatus } from '#shared/types/project'
 const { chats } = useChats()
 const nuxtApp = useNuxtApp()
 useChatsPolling()
-const { projects, refresh: refreshProjects, gitStats, refreshGit, fetchGit, reorder: reorderProjects } = useProjects()
+const { projects, refresh: refreshProjects, worktrees: allWorktrees, refreshWorktrees, gitStats, refreshGit, fetchGit, reorder: reorderProjects } = useProjects()
 const { attrs: dragAttrs, bar } = useDragSort()
 const { agents: allAgents, refresh: refreshAgents, reorder: reorderAgents } = useAgents()
 const agents = computed(() => allAgents.value.filter(isSidebarAgent))
@@ -14,6 +14,7 @@ const projectKeys = computed(() => projects.value.map(p => p.path))
 const { projectItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
 usePoll(refreshAgents, 15000)
 usePoll(refreshProjects, 15000)
+usePoll(refreshWorktrees, 15000)
 usePoll(refreshGit, 15000)
 onMounted(() => { void fetchGit() })
 
@@ -40,7 +41,7 @@ const windows = computed(() => {
 const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`).join(''))
 const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
 const route = useRoute()
-const newIn = (k: 'project' | 'agent', v: string) => route.path === '/' && route.query[k] === v
+const newIn = (k: 'project' | 'agent' | 'worktree', v: string) => route.path === '/' && route.query[k] === v
 const projectTo = (p: { path: string }) => `/?project=${encodeURIComponent(p.path)}`
 const agentTo = (a: { id: string }) => `/?agent=${a.id}`
 // `/` with no target opens a new chat in the first agent.
@@ -49,6 +50,20 @@ const agentActive = (a: { id: string }) => newIn('agent', a.id) || (route.path =
 const agentChats = (a: { id: string }) => chats.value.filter(c => c.agent === a.id)
 // A project's chats include those in its worktrees.
 const projectChats = (path: string) => chats.value.filter(c => c.project === path)
+// Project-folder chats; worktree chats are listed under their worktree row.
+const folderChats = (path: string) => chats.value.filter(c => c.project === path && c.cwd === path)
+const worktreeChats = (cwd: string) => chats.value.filter(c => c.branch && c.cwd === cwd)
+// Live worktrees from the server, plus any worktree a chat still points at.
+const worktreesOf = (path: string) => {
+  const by = new Map<string, { cwd: string, branch: string, missing: boolean }>()
+  for (const w of allWorktrees.value) if (w.project === path && !w.missing) by.set(w.cwd, { cwd: w.cwd, branch: w.branch, missing: !!w.missing })
+  for (const c of chats.value) if (c.project === path && c.branch && c.cwd !== path && !by.has(c.cwd)) by.set(c.cwd, { cwd: c.cwd, branch: c.branch, missing: !!c.missing })
+  return [...by.values()]
+}
+const wtName = (w: { cwd: string }) => w.cwd.split('/').filter(Boolean).pop() || w.cwd
+const wtTo = (cwd: string) => `/?worktree=${encodeURIComponent(cwd)}`
+const { askCloseWorktree } = useChatMenu()
+const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 // Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
 const treeBase = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 before:border-(--tree) after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 after:border-(--tree)'
 const tree1 = `${treeBase} last:after:hidden`
@@ -58,6 +73,7 @@ const shownOf = (list: ChatSummary[]) => visibleChats(list, openId.value).shown.
 const live = (list: ChatSummary[]) => list.filter(c => c.status !== 'idle')
 // Running, waiting or unread chats hidden by a collapse, shown on the nearest visible row.
 const projectLive = (path: string) => isCollapsed(`project:${path}`) ? live(projectChats(path)) : []
+const worktreeLive = (cwd: string) => isCollapsed(`worktree:${cwd}`) ? live(worktreeChats(cwd)) : []
 const agentLive = (a: { id: string }) => isCollapsed(`agent:${a.id}`) ? live(agentChats(a)) : []
 const chatsBadge = (list: ChatSummary[], name: string) => {
   const shown = shownOf(list)
@@ -72,6 +88,13 @@ const chatsBadge = (list: ChatSummary[], name: string) => {
     tip: `${n} ${what}${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
     label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}${note && `, ${note}`}`,
   }
+}
+const projectBadge = (p: { path: string, name: string }) => {
+  const b = chatsBadge(projectChats(p.path), p.name)
+  const w = worktreesOf(p.path).length
+  if (b.n || !w) return b
+  const what = `${w} ${w === 1 ? 'worktree' : 'worktrees'}`
+  return { ...b, tip: what, label: `Show ${what} of ${p.name}` }
 }
 // A collapsed branch holding the open chat opens again (only when the open chat or its place changes, so collapsing it by hand sticks).
 const openChat = computed(() => chats.value.find(x => x.id === openId.value))
@@ -203,8 +226,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       ><UIcon :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <GitStat v-if="p.git && gitStats[p.path]" :branch="gitStats[p.path]?.branch" :stat="gitStats[p.path]" :cwd="p.path" />
                         <TreeBadge
-                          v-if="isCollapsed(`project:${p.path}`) && projectChats(p.path).length" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
-                          :count="chatsBadge(projectChats(p.path), p.name).n" :tip="chatsBadge(projectChats(p.path), p.name).tip" :label="chatsBadge(projectChats(p.path), p.name).label"
+                          v-if="isCollapsed(`project:${p.path}`) && (projectChats(p.path).length || worktreesOf(p.path).length)" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
+                          :count="projectBadge(p).n" :tip="projectBadge(p).tip" :label="projectBadge(p).label"
                           @click.stop.prevent="toggle(`project:${p.path}`, `pr-${p.path}-strip`)"
                         />
                         <ChatBadge v-for="c in projectLive(p.path)" :key="c.id" :chat="c" />
@@ -220,10 +243,54 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     </div>
                   </UContextMenu>
                   <TreeBranch
-                    v-if="projectChats(p.path).length && !isCollapsed(`project:${p.path}`)" :dom-id="`pr-${p.path}`" what="chats" :name="p.name" :level="1"
+                    v-if="(projectChats(p.path).length || worktreesOf(p.path).length) && !isCollapsed(`project:${p.path}`)" :dom-id="`pr-${p.path}`" what="chats" :name="p.name" :level="1"
                     collapsible @toggle="toggle(`project:${p.path}`, `pr-${p.path}-badge`)"
                   >
-                    <ChatGroup :chats="projectChats(p.path)" :label="p.name" :level-class="tree1" />
+                    <ChatGroup :chats="folderChats(p.path)" :label="p.name" :level-class="tree1" />
+                    <li v-for="w in worktreesOf(p.path)" :key="w.cwd" :class="tree1">
+                      <div class="group relative">
+                        <NuxtLink
+                          v-if="!w.missing" :to="wtTo(w.cwd)"
+                          class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated" :class="['pe-9', newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                          :aria-current="newIn('worktree', w.cwd) ? 'page' : undefined"
+                        ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ wtName(w) }}</span>
+                          <GitStat :branch="w.branch" :stat="gitStats[w.cwd]" :cwd="w.cwd" />
+                          <TreeBadge
+                            v-if="isCollapsed(`worktree:${w.cwd}`) && worktreeChats(w.cwd).length" :id="`wt-${w.cwd}-badge`" icon="i-lucide-message-square"
+                            :count="chatsBadge(worktreeChats(w.cwd), wtName(w)).n" :tip="chatsBadge(worktreeChats(w.cwd), wtName(w)).tip" :label="chatsBadge(worktreeChats(w.cwd), wtName(w)).label"
+                            @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
+                          />
+                          <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
+                        </NuxtLink>
+                        <div v-else class="flex items-center gap-2 rounded-md py-1.5 ps-2 pe-2 text-sm text-dimmed">
+                          <UIcon name="i-lucide-git-branch-minus" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ wtName(w) }}</span>
+                          <UPopover v-if="worktreeChats(w.cwd).length" :content="{ side: 'right', align: 'start' }">
+                            <button type="button" :aria-label="`branch ${wtName(w)}, worktree removed`" class="inline-flex min-h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs text-dimmed">removed</button>
+                            <template #content>
+                              <div class="flex max-w-xs flex-col gap-2 p-3 text-sm">
+                                <p class="text-muted">The worktree folder is gone.</p>
+                                <UButton color="neutral" variant="soft" size="sm" icon="i-lucide-undo-2" @click="askCloseWorktree(worktreeChats(w.cwd)[0]!, undefined, worktreeChats(w.cwd))">Move back to project…</UButton>
+                              </div>
+                            </template>
+                          </UPopover>
+                          <TreeBadge
+                            v-if="isCollapsed(`worktree:${w.cwd}`) && worktreeChats(w.cwd).length" :id="`wt-${w.cwd}-badge`" icon="i-lucide-message-square"
+                            :count="chatsBadge(worktreeChats(w.cwd), wtName(w)).n" :tip="chatsBadge(worktreeChats(w.cwd), wtName(w)).tip" :label="chatsBadge(worktreeChats(w.cwd), wtName(w)).label"
+                            @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
+                          />
+                          <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
+                        </div>
+                        <div v-if="!w.missing" class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
+                          <UButton :to="wtTo(w.cwd)" icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" :aria-label="`New chat in ${wtName(w)}`" />
+                        </div>
+                      </div>
+                      <TreeBranch
+                        v-if="worktreeChats(w.cwd).length && !isCollapsed(`worktree:${w.cwd}`)" :dom-id="`wt-${w.cwd}`" what="chats" :name="wtName(w)" :level="2"
+                        collapsible @toggle="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-badge`)"
+                      >
+                        <ChatGroup :chats="worktreeChats(w.cwd)" :label="`${p.name}: ${wtName(w)}`" :level-class="tree1" />
+                      </TreeBranch>
+                    </li>
                   </TreeBranch>
                 </li>
               </ul>

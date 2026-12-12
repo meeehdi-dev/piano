@@ -276,11 +276,11 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- mutations ----------------------------------------------------------------------------------------
 
-  /** Where a chat may live: an agent's folder (also the Chats folder when it is one) or a project folder (never a worktree). */
+  /** Where a chat may live: an agent's folder (also the Chats folder when it is one), a project folder or a live worktree of one. */
   type Kind = 'agent' | 'project' | undefined
   const cwdKind = (cwd: string): Effect.Effect<Kind> =>
     projects.byCwd(cwd).pipe(
-      Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch ? undefined : 'project')
+      Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch && !existsSync(cwd) ? undefined : 'project')
         : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? 'agent' : undefined)))),
       Effect.orElseSucceed(() => undefined))
   const cwdAllowed = (cwd: string) => cwdKind(cwd).pipe(Effect.map((k) => !!k))
@@ -311,7 +311,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const { text, cwd, model } = a
       const raw = a.title ?? text
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder or a project folder' })
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder, a project folder or a project worktree' })
       const agentsText = yield* syncFolder(cwd)
       // Only set the model when the picker differs from pi's defaults.
       const def = pi.defaults()
@@ -736,7 +736,8 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (typeof c !== 'string' || !c.startsWith('/')) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
       const cwd = resolve(c)
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder or a project folder' })
+      const wt = yield* projects.byCwd(cwd).pipe(Effect.map((h) => !!h?.branch), Effect.orElseSucceed(() => false))
+      if (!kind || wt) return yield* new BadRequest({ message: 'cwd must be an agent folder or a project folder' })
       const loc = yield* locate(id)
       if (resolve(loc.cwd) === cwd) return yield* new BadRequest({ message: 'The chat is already there' })
       return yield* forkMove(id, loc, () => Effect.succeed(cwd))
@@ -754,7 +755,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const r = yield* forkMove(id, loc, () => Effect.gen(function*() {
         if (!existsSync(path)) return repo
         for (const s of yield* sessions.list(path).pipe(Effect.orElseSucceed(() => []))) {
-          if (s.file !== loc.file && pi.has(s.file)) return yield* new Conflict({ message: 'Another chat in this worktree is in use' })
+          if (s.file !== loc.file) return yield* new Conflict({ message: 'Move or delete the other chats in this worktree first' })
         }
         const main = (yield* withGit(listWorktrees(repo))).main
         if (!(yield* withGit(isMerged(path, branch, main)))) return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
