@@ -154,7 +154,7 @@ watch(step, () => nextTick(focusFirst))
           </h2>
           <template v-if="questions[i]!.options">
             <div
-              class="space-y-1"
+              class="space-y-2"
               role="radiogroup"
               :aria-labelledby="`${requestId}-q${i}`"
               @keydown="arrow(i, $event)"
@@ -221,7 +221,7 @@ watch(step, () => nextTick(focusFirst))
           />
         </div>
 
-        <div v-if="stepper && step >= n" class="space-y-1" role="list" aria-label="Review answers">
+        <div v-if="stepper && step >= n" class="space-y-2" role="list" aria-label="Review answers">
           <div v-for="(q, i) in questions" :key="q.id" role="listitem">
             <button
               type="button"
