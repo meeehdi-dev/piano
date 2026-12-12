@@ -204,6 +204,28 @@ export interface HostClient {
   attach(id: string, termMs?: number): Promise<HostChild & RpcChild>
 }
 
+/** A client for the host on `socket`; connects per call and never starts a host. */
+export const hostClient = (socket: string): HostClient => ({
+  async hello() {
+    const { sock, reply } = await talk(socket, { op: 'hello', proto: 1 }, 'hello')
+    sock.destroy()
+    return { proto: reply.proto, version: reply.version, children: reply.children ?? [] }
+  },
+  async retire() {
+    const { sock } = await talk(socket, { op: 'hello', proto: 1 }, 'hello')
+    await new Promise<void>((r) => sock.write(`${JSON.stringify({ type: '__host', op: 'retire' })}\n`, () => r()))
+    sock.destroy()
+  },
+  async spawn(a, termMs = 5000) {
+    const { sock, reply, em, early } = await talk(socket, { op: 'spawn', ...a }, 'spawned')
+    return new HostChild(sock, reply.id, reply.pid, termMs, em, early) as HostChild & RpcChild
+  },
+  async attach(id, termMs = 5000) {
+    const { sock, reply, em, early } = await talk(socket, { op: 'attach', id }, 'attached')
+    return new HostChild(sock, reply.id ?? id, reply.pid, termMs, em, early) as HostChild & RpcChild
+  },
+})
+
 /** Connects to the host, starting it (detached) when nobody listens; throws if it doesn't come up in ~2 s. */
 export const ensureHost = async (o: HostOptions): Promise<HostClient> => {
   const probe = async () => {
@@ -237,24 +259,5 @@ export const ensureHost = async (o: HostOptions): Promise<HostClient> => {
       }
     }
   }
-  return {
-    async hello() {
-      const { sock, reply } = await talk(o.socket, { op: 'hello', proto: 1 }, 'hello')
-      sock.destroy()
-      return { proto: reply.proto, version: reply.version, children: reply.children ?? [] }
-    },
-    async retire() {
-      const { sock } = await talk(o.socket, { op: 'hello', proto: 1 }, 'hello')
-      await new Promise<void>((r) => sock.write(`${JSON.stringify({ type: '__host', op: 'retire' })}\n`, () => r()))
-      sock.destroy()
-    },
-    async spawn(a, termMs = 5000) {
-      const { sock, reply, em, early } = await talk(o.socket, { op: 'spawn', ...a }, 'spawned')
-      return new HostChild(sock, reply.id, reply.pid, termMs, em, early) as HostChild & RpcChild
-    },
-    async attach(id, termMs = 5000) {
-      const { sock, reply, em, early } = await talk(o.socket, { op: 'attach', id }, 'attached')
-      return new HostChild(sock, reply.id ?? id, reply.pid, termMs, em, early) as HostChild & RpcChild
-    },
-  }
+  return hostClient(o.socket)
 }

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { ensureHost } from '../server/utils/piHost'
+import { ensureHost, hostClient } from '../server/utils/piHost'
 import { makePi, stripAnsi } from '../server/services/Pi'
 import { LineSplitter, RpcClient } from '../server/utils/rpc'
 import { thinkingLevels } from '../server/utils/thinking'
@@ -822,24 +822,65 @@ describe('pi host', () => {
     const src = readFileSync(join(__dirname, '../pi-host/host.mjs'), 'utf8')
     writeFileSync(join(dir, 'old.mjs'), src)
     writeFileSync(join(dir, 'new.mjs'), `${src}\n// changed\n`)
-    const opts = { socket: join(dir, 'h.sock'), piBin: FAKE, log: join(dir, 'h.log') }
+    const oldH = {
+      socket: join(dir, 'pi-host-aaaa.sock'),
+      piBin: FAKE,
+      log: join(dir, 'old.log'),
+      script: join(dir, 'old.mjs'),
+    }
+    const newH = {
+      socket: join(dir, 'pi-host-bbbb.sock'),
+      piBin: FAKE,
+      log: join(dir, 'new.log'),
+      script: join(dir, 'new.mjs'),
+    }
     try {
-      const a = rig({ host: { ...opts, script: join(dir, 'old.mjs') } })
+      const a = rig({ host: oldH })
       expect(await a.pi.ready).toBe(true)
       const file = '/tmp/hh/stale.jsonl'
       await a.pi.send(file, a.cwd, 'hold')
       await until(() => a.pi.live(file).text !== '')
       a.pi.detachAll()
 
-      const b = rig({ host: { ...opts, script: join(dir, 'new.mjs') } })
-      expect(await b.pi.ready).toBe(false) // outdated: new chats spawn directly
+      const b = rig({ host: newH })
+      expect(await b.pi.ready).toBe(true)
+      expect(b.pi.hostActive()).toBe(true)
       expect(b.pi.has(file)).toBe(true)
       expect(b.pi.live(file).status).toBe('running')
-      await b.pi.abort(file)
-      await until(() => !b.pi.has(file)) // idle close; the retired host then exits
-      await until(() => readFileSync(opts.log, 'utf8').includes(' exit\n'), 5000)
+      const second = '/tmp/hh/second.jsonl'
+      await b.pi.send(second, b.cwd, 'hi')
+      expect((await hostClient(newH.socket).hello()).children.some((c: any) => c.meta?.key === second)).toBe(true)
+      b.pi.detachAll() // simulated rebuild: nothing is killed
+
+      const c = rig({ host: newH })
+      expect(await c.pi.ready).toBe(true)
+      expect(c.pi.has(file)).toBe(true)
+      expect(c.pi.live(file).status).toBe('running')
+      await c.pi.abort(file)
+      await until(() => !c.pi.has(file)) // idle close; the retired old host then exits
+      await until(() => readFileSync(oldH.log, 'utf8').includes(' exit\n'), 5000)
+      await until(() => !existsSync(oldH.socket), 5000)
     } finally {
-      spawnSync('pkill', ['-f', opts.socket])
+      spawnSync('pkill', ['-f', dir])
+    }
+  })
+
+  it('removes a stale pi-host socket file', async () => {
+    const dir = realpathSync(mkdtempSync(join('/tmp', 'ph-')))
+    const stale = join(dir, 'pi-host-cafe.sock')
+    writeFileSync(stale, '')
+    const opts = {
+      socket: join(dir, 'pi-host-bbbb.sock'),
+      piBin: FAKE,
+      log: join(dir, 'h.log'),
+      script: join(__dirname, '../pi-host/host.mjs'),
+    }
+    try {
+      const r = rig({ host: opts })
+      expect(await r.pi.ready).toBe(true)
+      expect(existsSync(stale)).toBe(false)
+    } finally {
+      spawnSync('pkill', ['-f', dir])
     }
   })
 })

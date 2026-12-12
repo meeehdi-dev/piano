@@ -1,13 +1,14 @@
 import { Context, Effect, Layer, Schema } from 'effect'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { parseQuestionnaire } from '../../shared/utils/questionnaire'
 import type { ChatDialog, ChatLive, ChatTarget, ChatModel, ModelOption } from '../../shared/types/chat'
 import {
   ensureHost,
   HostChild as HostChildClass,
+  hostClient,
   hostVersion,
   type HostChild,
   type HostClient,
@@ -568,27 +569,47 @@ export const makePi = (o: MakePiOptions) => {
   /** Resolves true when pooled processes go through the host (adopting its running children), false when falling back to direct spawns. Never rejects. */
   const ready: Promise<boolean> = o.host
     ? (async () => {
-        const h = await ensureHost(o.host!)
-        const hello = await h.hello()
-        // A stale host still owns running chats: adopt them, retire it (it exits once they end), spawn new ones directly.
-        const stale = hello.version !== hostVersion(o.host!.script)
-        if (!stale) host = h
-        for (const c of hello.children) {
-          const key = c.meta?.key
-          if (!key || procs.has(key)) continue
-          try {
-            const child = await h.attach(c.id)
-            const p = newProc(child, String(c.meta?.cwd ?? ''), key)
-            await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
-            if (c.running && p.live.status === 'idle' && !p.live.dialogs.length) p.live.status = 'running'
-            adopt(p)
-          } catch (e) {
-            console.error('[piano] pi host: could not attach', c.id, e)
+        const adoptFrom = async (h: HostClient, children: Awaited<ReturnType<HostClient['hello']>>['children']) => {
+          for (const c of children) {
+            const key = c.meta?.key
+            if (!key || procs.has(key)) continue
+            try {
+              const child = await h.attach(c.id)
+              const p = newProc(child, String(c.meta?.cwd ?? ''), key)
+              await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
+              if (c.running && p.live.status === 'idle' && !p.live.dialogs.length) p.live.status = 'running'
+              adopt(p)
+            } catch (e) {
+              console.error('[piano] pi host: could not attach', c.id, e)
+            }
           }
         }
+        const h = await ensureHost(o.host!)
+        const hello = await h.hello()
+        // A stale host on the current socket (safety net): keep its chats, retire it, spawn directly.
+        const stale = hello.version !== hostVersion(o.host!.script)
+        if (!stale) host = h
+        await adoptFrom(h, hello.children)
         if (stale) {
           await h.retire()
           console.error('[piano] pi host is outdated; retired it, spawning directly')
+        }
+        // Older hosts live on their own sockets: take over their running chats; they exit once those end.
+        const dir = dirname(o.host!.socket)
+        for (const f of readdirSync(dir)) {
+          const s = join(dir, f)
+          if (!/^pi-host(-[0-9a-f]+)?\.sock$/.test(f) || s === o.host!.socket) continue
+          try {
+            const old = hostClient(s)
+            const oh = await old.hello()
+            await adoptFrom(old, oh.children)
+            await old.retire()
+          } catch (e) {
+            const code = (e as NodeJS.ErrnoException).code
+            if (code === 'ENOENT') continue
+            if (code === 'ECONNREFUSED' || code === 'ENOTSOCK') rmSync(s, { force: true }) // stale socket file
+            else console.error('[piano] old pi host', f, 'could not be adopted:', e instanceof Error ? e.message : e)
+          }
         }
         return !stale
       })().catch((e) => {
@@ -995,7 +1016,14 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
       const pi = makePi({
         piBin,
         ...(existsSync(script)
-          ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } }
+          ? {
+              host: {
+                socket: join(dataDir, `pi-host-${hostVersion(script).slice(0, 12)}.sock`),
+                script,
+                piBin,
+                log: join(dataDir, 'pi-host.log'),
+              },
+            }
           : {}),
         ...(existsSync(extension)
           ? { ext: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } }
