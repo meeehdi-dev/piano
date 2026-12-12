@@ -40,14 +40,9 @@ const close = () => {
       <UButton label="New agent" icon="i-lucide-plus" class="self-start" @click="sel = 'new'" />
     </template>
     <template v-else>
-      <UButton
-        label="All agents"
-        icon="i-lucide-arrow-left"
-        color="neutral"
-        variant="ghost"
-        class="self-start"
-        @click="close"
-      />
+      <Teleport defer to="#settings-back">
+        <UButton label="All agents" icon="i-lucide-arrow-left" color="neutral" variant="ghost" @click="close" />
+      </Teleport>
       <SettingsAgentEditor v-if="sel === 'new'" @saved="close" @cancel="close" />
       <SettingsAgentEditor
         v-else-if="current"

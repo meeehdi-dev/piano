@@ -77,7 +77,11 @@ const title = computed(() => sections.find((s) => s.value === state.value.sectio
           }"
         >
           <template #header>
-            <h2 class="font-bold">{{ title }}</h2>
+            <div class="relative flex min-h-8 items-center justify-center">
+              <!-- Sub-pages (Agents, Skills, Prompts) teleport their back button here. -->
+              <div id="settings-back" class="absolute inset-y-0 left-0 flex items-center" />
+              <h2 class="font-bold">{{ title }}</h2>
+            </div>
           </template>
           <p v-if="loadError" role="alert" class="text-sm text-error">{{ loadError }}</p>
           <p v-else-if="!ready" class="text-sm text-muted">Loading…</p>

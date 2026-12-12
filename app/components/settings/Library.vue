@@ -89,14 +89,15 @@ const del = async () => {
       <UButton :label="`New ${label}`" icon="i-lucide-plus" class="self-start" @click="open()" />
     </template>
     <template v-else>
-      <UButton
-        :label="`All ${kind}`"
-        icon="i-lucide-arrow-left"
-        color="neutral"
-        variant="ghost"
-        class="self-start"
-        @click="editing = null"
-      />
+      <Teleport defer to="#settings-back">
+        <UButton
+          :label="`All ${kind}`"
+          icon="i-lucide-arrow-left"
+          color="neutral"
+          variant="ghost"
+          @click="editing = null"
+        />
+      </Teleport>
       <form class="flex flex-col gap-3" @submit.prevent="submit">
         <p v-if="current?.error" role="alert" class="text-sm text-error">
           This file is broken: {{ current.error }}. Saving rewrites it.
