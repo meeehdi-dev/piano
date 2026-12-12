@@ -27,6 +27,21 @@ const closeWtOpen = computed({
 const closeWtRepo = computed(() => projectName(ra.closeWtChat.value?.chat.project))
 const closeWtCount = computed(() => ra.closeWtChat.value?.all?.length ?? 1)
 const closeWtMissing = computed(() => !!ra.closeWtChat.value?.chat.missing)
+const { chats } = useChats()
+const closeWtN = computed(() => {
+  const c = ra.closeWtChat.value?.chat
+  return c ? chats.value.filter((x) => x.cwd === c.cwd).length : 1
+})
+const closeWtTrash = computed(() => !closeWtMissing.value && ra.closeWtMode.value === 'trash')
+const closeWtModes = computed(() => [
+  {
+    value: 'move',
+    label: `Move this chat back to ${closeWtRepo.value}`,
+    description: closeWtN.value > 1 ? `${closeWtN.value - 1} other chats in this worktree` : undefined,
+    disabled: closeWtN.value > 1,
+  },
+  { value: 'trash', label: `Trash all ${closeWtN.value} chats in this worktree` },
+])
 const closeWtD = computed(() => ra.closeWtDiscard.value)
 const closeWtDiscard = computed(() => !closeWtMissing.value && (closeWtD.value.notMerged || closeWtD.value.files > 0))
 const editOpen = computed({
@@ -118,8 +133,20 @@ const projectOpen = computed({
   >
     <template #body>
       <div class="flex flex-col gap-2">
+        <URadioGroup
+          v-if="!closeWtMissing"
+          v-model="ra.closeWtMode.value"
+          :items="closeWtModes"
+          :disabled="ra.closeWtBusy.value"
+          legend="What happens to the chats"
+        />
         <p class="text-sm text-muted">
-          <template v-if="!closeWtMissing">
+          <template v-if="closeWtTrash">
+            Removes worktree <b>{{ ra.closeWtChat.value?.chat.cwd }}</b> (ignored files in it, like node_modules and
+            .env, are deleted), deletes branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b>, and moves
+            {{ closeWtN === 1 ? 'its chat' : `all ${closeWtN} chats` }} to the Trash. Nothing is moved back.
+          </template>
+          <template v-else-if="!closeWtMissing">
             Removes worktree <b>{{ ra.closeWtChat.value?.chat.cwd }}</b> (ignored files in it, like node_modules and
             .env, are deleted), deletes branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b>, and moves this chat back
             to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.

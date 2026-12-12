@@ -98,7 +98,6 @@ const wtTo = (cwd: string) => `/?worktree=${encodeURIComponent(cwd)}`
 const { askCloseWorktree } = useChatMenu()
 const worktreeItems = (w: { cwd: string; missing: boolean }) => {
   const list = worktreeChats(w.cwd)
-  const st = gitStats.value[w.cwd]
   return [
     w.missing
       ? [
@@ -110,11 +109,12 @@ const worktreeItems = (w: { cwd: string; missing: boolean }) => {
           },
         ]
       : [
-          // The server closes a live worktree through its only chat (409 with several).
+          // Several chats are fine: the dialog offers "Trash all chats" (moving back needs a single chat).
+          // Unmerged or dirty is fine too: the dialog warns and discards.
           {
             label: 'Close worktree…',
             icon: 'i-lucide-git-branch-minus',
-            disabled: !(list.length === 1 && st?.merged && st.files === 0),
+            disabled: !list.length,
             onSelect: () => askCloseWorktree(list[0]!),
           },
         ],

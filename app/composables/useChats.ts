@@ -50,10 +50,11 @@ export const useChats = () => {
   }
   const moveToWorktree = async (id: string, branch: string) =>
     (await $fetch<{ id: string }>(`/api/chats/${id}/worktree`, { method: 'POST', body: { branch } })).id
-  const closeWorktree = (id: string, discard = false) =>
-    $fetch<{ id: string; branchKept?: string }>(`/api/chats/${id}/worktree`, {
+  /** `trash`: trash every chat in the worktree (→ `trashed`) instead of moving this one back (→ `id`). */
+  const closeWorktree = (id: string, discard = false, trash = false) =>
+    $fetch<{ id?: string; trashed?: string[]; branchKept?: string }>(`/api/chats/${id}/worktree`, {
       method: 'DELETE',
-      ...(discard ? { query: { discard: 1 } } : {}),
+      ...(discard || trash ? { query: { ...(trash && { trash: 1 }), ...(discard && { discard: 1 }) } } : {}),
     })
   const editChat = async (id: string, body: { name?: string; icon?: string | null }) => {
     await $fetch(`/api/chats/${id}`, { method: 'PATCH', body })

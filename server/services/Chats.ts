@@ -1034,7 +1034,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     })
 
   /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. `discard` skips the merged check and forces both removals. */
-  const closeWorktree = (id: string, discard = false) =>
+  const closeWorktree = (id: string, discard = false, trashAll = false) =>
     Effect.gen(function* () {
       const loc = yield* locate(id)
       const h = yield* projects.byCwd(loc.cwd).pipe(Effect.orElseSucceed(() => undefined))
@@ -1043,6 +1043,38 @@ export const makeChats = (d: MakeChatsDeps) => {
       const repo = h.project.path
       const path = loc.cwd
       let branchKept: string | undefined
+      /** Merged check, worktree removal, branch deletion (shared by both modes). */
+      const removeWt = Effect.gen(function* () {
+        const main = (yield* withGit(listWorktrees(repo))).main
+        if (!discard && !(yield* withGit(isMerged(path, branch, main))))
+          return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
+        yield* withGit(removeWorktree(repo, path, discard))
+        const del = yield* withGit(deleteBranch(repo, branch, discard))
+        if (!del.ok) branchKept = del.err || `git branch ${discard ? '-D' : '-d'} ${branch} failed`
+      })
+      if (trashAll) {
+        if (!existsSync(path)) return yield* new BadRequest({ message: 'The worktree folder is gone' })
+        const all = yield* sessions.list(path)
+        const ids = all.map((s) => s.id)
+        if (ids.some((i) => moving.has(i))) return yield* new Conflict({ message: 'This chat is moving' })
+        for (const i of ids) moving.add(i)
+        return yield* Effect.gen(function* () {
+          const busy = all.filter(
+            (s) => pi.has(s.file) && (pi.live(s.file).status === 'running' || pi.live(s.file).dialogs.length),
+          )
+          if (busy.length) return yield* new Conflict({ message: 'A chat in this worktree is in use' })
+          for (const s of all) if (pi.has(s.file)) yield* Effect.promise(() => pi.release(s.file))
+          yield* removeWt
+          for (const i of ids) yield* remove(i).pipe(Effect.ignore)
+          return branchKept ? { trashed: ids, branchKept } : { trashed: ids }
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              for (const i of ids) moving.delete(i)
+            }),
+          ),
+        )
+      }
       const r = yield* forkMove(
         id,
         loc,
@@ -1053,12 +1085,7 @@ export const makeChats = (d: MakeChatsDeps) => {
               if (s.file !== loc.file)
                 return yield* new Conflict({ message: 'Move or delete the other chats in this worktree first' })
             }
-            const main = (yield* withGit(listWorktrees(repo))).main
-            if (!discard && !(yield* withGit(isMerged(path, branch, main))))
-              return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
-            yield* withGit(removeWorktree(repo, path, discard))
-            const del = yield* withGit(deleteBranch(repo, branch, discard))
-            if (!del.ok) branchKept = del.err || `git branch ${discard ? '-D' : '-d'} ${branch} failed`
+            yield* removeWt
             return repo
           }),
         () => '(the worktree is gone; use Move back to repo to retry)',

@@ -13,6 +13,7 @@ export const useChatMenu = () => {
   )
   const closeWtError = useState('ra-closewt-error', () => '')
   const closeWtToken = useState('ra-closewt-token', () => 0)
+  const closeWtMode = useState<'move' | 'trash'>('ra-closewt-mode', () => 'move')
 
   const editChat = useState<{ chat: ChatSummary; onDone?: () => unknown } | undefined>('ra-edit-chat')
   const editName = useState('ra-edit-name', () => '')
@@ -49,10 +50,13 @@ export const useChatMenu = () => {
   const askCloseWorktree = (chat: ChatSummary, onDone?: () => unknown, all?: ChatSummary[]) => {
     closeWtChat.value = { chat, onDone, all }
     closeWtError.value = ''
+    // Live worktree with other chats: moving back is refused, so default to trashing them all.
+    closeWtMode.value =
+      !chat.missing && chats.value.some((c) => c.id !== chat.id && c.cwd === chat.cwd) ? 'trash' : 'move'
     closeWtToken.value++
   }
   const { projects } = useProjects()
-  const { reorder: reorderChats } = useChats()
+  const { chats, reorder: reorderChats } = useChats()
   const toast = useToast()
   const track = useTrack()
   const copyId = (c: ChatSummary) => {
@@ -117,6 +121,7 @@ export const useChatMenu = () => {
     closeWtChat,
     closeWtError,
     closeWtToken,
+    closeWtMode,
     askCloseWorktree,
     editChat,
     editName,

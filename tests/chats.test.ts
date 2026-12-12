@@ -952,6 +952,86 @@ describe('Chats: close worktree', () => {
     expect(r.mutating()).toEqual([])
     r.close()
   })
+
+  describe('trash all', () => {
+    const rows = (r: Awaited<ReturnType<typeof setup>>, id: string) =>
+      r.raw.prepare('SELECT 1 FROM chat_icon WHERE session_id = ?').all(id).length +
+      r.raw.prepare('SELECT 1 FROM chat_active WHERE session_id = ?').all(id).length
+    const ids = async (r: Awaited<ReturnType<typeof setup>>) => (await go(r.chats.list())).map((c) => c.id)
+
+    it('removes the worktree and branch, trashes every chat and its rows', async () => {
+      const r = await setup()
+      r.chatFile('w2', BASIC, r.wt)
+      for (const id of [r.wtChat.id, 'w2']) {
+        r.raw.prepare('INSERT INTO chat_icon (session_id, icon) VALUES (?, ?)').run(id, 'rocket')
+        r.raw.prepare('INSERT INTO chat_active (session_id, at) VALUES (?, ?)').run(id, 1)
+      }
+      const out = await go(r.chats.closeWorktree(r.wtChat.id, false, true))
+      expect(out.trashed.sort()).toEqual([r.wtChat.id, 'w2'].sort())
+      expect('branchKept' in out).toBe(false)
+      expect(r.mutating()).toEqual([`worktree remove ${r.wt}`, 'branch -d -- feat/x'])
+      const left = await ids(r)
+      expect(left).not.toContain(r.wtChat.id)
+      expect(left).not.toContain('w2')
+      expect(rows(r, r.wtChat.id) + rows(r, 'w2')).toBe(0)
+    })
+
+    it('a running chat → 409, nothing touched', async () => {
+      const r = await setup()
+      r.chatFile('w2', BASIC, r.wt)
+      await go(r.chats.send('w2', body('hold')))
+      expect(await fail(r.chats.closeWorktree(r.wtChat.id, false, true))).toMatchObject({ _tag: 'Conflict' })
+      expect(r.mutating()).toEqual([])
+      expect(await ids(r)).toEqual(expect.arrayContaining([r.wtChat.id, 'w2']))
+      r.close()
+    })
+
+    it('not merged → 400; discard forces and uses -D', async () => {
+      const r = await setup()
+      r.chatFile('w2', BASIC, r.wt)
+      r.fake.on('merge-base', { ok: false })
+      expect(await fail(r.chats.closeWorktree(r.wtChat.id, false, true))).toMatchObject({ _tag: 'BadRequest' })
+      expect(r.mutating()).toEqual([])
+      expect(await ids(r)).toEqual(expect.arrayContaining([r.wtChat.id, 'w2']))
+      const out = await go(r.chats.closeWorktree(r.wtChat.id, true, true))
+      expect(out.trashed).toHaveLength(2)
+      expect(r.mutating()).toEqual([`worktree remove --force ${r.wt}`, 'branch -D -- feat/x'])
+    })
+
+    it('worktree remove fails → 400 with git text, no branch call, chats intact', async () => {
+      const r = await setup()
+      r.chatFile('w2', BASIC, r.wt)
+      r.fake.on('worktree remove', { ok: false, err: 'fatal: contains modified files' })
+      expect(await fail(r.chats.closeWorktree(r.wtChat.id, false, true))).toMatchObject({
+        _tag: 'BadRequest',
+        message: 'fatal: contains modified files',
+      })
+      expect(r.mutating().filter((k) => k.startsWith('branch'))).toEqual([])
+      expect(await ids(r)).toEqual(expect.arrayContaining([r.wtChat.id, 'w2']))
+    })
+
+    it('missing folder → 400, no git calls', async () => {
+      const r = await setup()
+      rmSync(r.wt, { recursive: true })
+      expect(await fail(r.chats.closeWorktree(r.wtChat.id, false, true))).toMatchObject({
+        _tag: 'BadRequest',
+        message: 'The worktree folder is gone',
+      })
+      expect(r.gitSince().filter((k) => !k.startsWith('rev-parse --show-toplevel'))).toEqual([])
+    })
+
+    it('a chat mid-move → 409', async () => {
+      const r = await setup()
+      r.chatFile('w2', BASIC, r.wt)
+      const moving = Effect.runPromise(r.chats.moveTo('w2', { cwd: r.repo })).catch(() => undefined)
+      expect(await fail(r.chats.closeWorktree(r.wtChat.id, false, true))).toMatchObject({
+        _tag: 'Conflict',
+        message: 'This chat is moving',
+      })
+      await moving
+      expect(r.mutating()).toEqual([])
+    })
+  })
 })
 
 describe('Chats: context + limits', () => {
