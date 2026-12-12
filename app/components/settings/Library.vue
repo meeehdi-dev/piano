@@ -14,11 +14,9 @@ try {
 
 // editing: null = list, '' = new, else name
 const editing = ref<string | null>(null)
-const SKILL_TEMPLATE = '---\nname: \ndescription: \n---\n\n'
 const form = reactive({ name: '', description: '', body: '', text: '' })
 const saving = ref(false),
-  error = ref(''),
-  confirm = ref(false)
+  error = ref('')
 const orig = ref('')
 const snap = () => JSON.stringify({ ...form })
 const dirty = computed(() => snap() !== orig.value)
@@ -27,21 +25,25 @@ const open = (i?: LibraryItem) => {
     name: i?.name ?? '',
     description: i?.description ?? '',
     body: i?.body ?? '',
-    text: i ? (i.text ?? '') : SKILL_TEMPLATE,
+    text: i?.text ?? '',
   })
   orig.value = i ? snap() : ''
   editing.value = i?.name ?? ''
   error.value = ''
-  confirm.value = false
 }
 const current = computed(() => items.value.find((i) => i.name === editing.value))
-const content = () => (skills ? { text: form.text } : { description: form.description, body: form.body })
+// A broken skill has no parsed body, so it is edited (and fixed) as raw SKILL.md.
+const raw = computed(() => skills && !!current.value?.error)
+const content = () => ({
+  name: form.name.trim(),
+  ...(raw.value ? { text: form.text } : { description: form.description, body: form.body }),
+})
 const submit = async () => {
   saving.value = true
   error.value = ''
   try {
     if (editing.value) await update(editing.value, content())
-    else await create({ name: form.name.trim(), ...content() })
+    else await create(content())
     editing.value = null
   } catch (e) {
     error.value = apiError(e, `Could not save the ${label}.`).message
@@ -56,7 +58,6 @@ const del = async () => {
     editing.value = null
   } catch (e) {
     error.value = apiError(e, `Could not delete the ${label}.`).message
-    confirm.value = false
   } finally {
     saving.value = false
   }
@@ -71,16 +72,18 @@ const del = async () => {
         <li v-for="i in items" :key="i.name">
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-elevated"
+            class="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left text-sm hover:bg-elevated"
             @click="open(i)"
           >
-            <span class="shrink-0 font-medium">{{ kind === 'prompts' ? '/' : '' }}{{ i.name }}</span>
-            <UBadge v-if="i.error" label="Broken" color="error" variant="soft" size="sm" />
-            <span class="min-w-0 truncate text-xs" :class="i.error ? 'text-error' : 'text-muted'">{{
+            <span class="flex items-center gap-2">
+              <span class="truncate font-medium">{{ kind === 'prompts' ? '/' : '' }}{{ i.name }}</span>
+              <UBadge v-if="i.error" label="Broken" color="error" variant="soft" size="sm" />
+              <span v-if="i.dir" class="ml-auto shrink-0 pl-2 font-mono text-xs text-dimmed">{{
+                i.dir.replace(/^\/(Users|home)\/[^/]+/, '~')
+              }}</span>
+            </span>
+            <span class="line-clamp-2 text-xs" :class="i.error ? 'text-error' : 'text-muted'">{{
               i.error || i.description
-            }}</span>
-            <span v-if="i.dir" class="ml-auto shrink-0 pl-2 font-mono text-xs text-dimmed">{{
-              i.dir.replace(/^\/(Users|home)\/[^/]+/, '~')
             }}</span>
           </button>
         </li>
@@ -94,7 +97,7 @@ const del = async () => {
           :label="`All ${kind}`"
           icon="i-lucide-arrow-left"
           color="neutral"
-          variant="ghost"
+          variant="soft"
           @click="editing = null"
         />
       </Teleport>
@@ -102,17 +105,33 @@ const del = async () => {
         <p v-if="current?.error" role="alert" class="text-sm text-error">
           This file is broken: {{ current.error }}. Saving rewrites it.
         </p>
-        <UFormField v-if="!editing" label="Name" description="Lowercase letters, digits and dashes."
+        <SettingsDeleteButton
+          v-if="editing"
+          :label="`Delete ${label}`"
+          :note="skills ? 'Removes the skill folder (a symlink is unlinked, its target stays).' : undefined"
+          :busy="saving"
+          @confirm="del"
+        />
+        <UFormField
+          label="Name"
+          :description="`Lowercase letters, digits and dashes. Renaming renames the ${skills ? 'folder' : 'file'}.`"
           ><UInput v-model="form.name" class="w-full"
         /></UFormField>
-        <UFormField v-if="skills" label="SKILL.md"
+        <UFormField v-if="raw" label="SKILL.md"
           ><UTextarea v-model="form.text" :rows="14" autoresize :maxrows="40" class="w-full font-mono"
         /></UFormField>
         <template v-else>
-          <UFormField label="Description"><UInput v-model="form.description" class="w-full" /></UFormField>
-          <UFormField label="Template"
-            ><UTextarea v-model="form.body" :rows="10" autoresize :maxrows="30" class="w-full font-mono"
+          <UFormField
+            label="Description"
+            :description="skills ? 'What the skill does and when to use it; pi shows this to the model.' : undefined"
+            ><SettingsLineArea v-model="form.description"
           /></UFormField>
+          <SettingsMarkdownField
+            :key="editing ?? ''"
+            v-model="form.body"
+            :label="skills ? 'Instructions' : 'Template'"
+            :rows="skills ? 14 : 10"
+          />
         </template>
         <SettingsSaveBar
           :dirty="dirty || !editing"
@@ -121,20 +140,6 @@ const del = async () => {
           @save="submit"
           @reset="open(current)"
         />
-        <div v-if="editing" class="flex gap-2">
-          <UButton
-            v-if="!confirm"
-            :label="`Delete ${label}`"
-            color="error"
-            variant="soft"
-            :disabled="saving"
-            @click="confirm = true"
-          />
-          <template v-else>
-            <UButton label="Confirm delete" color="error" :loading="saving" @click="del" />
-            <UButton label="Keep" color="neutral" variant="soft" @click="confirm = false" />
-          </template>
-        </div>
       </form>
     </template>
   </div>

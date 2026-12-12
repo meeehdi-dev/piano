@@ -24,16 +24,20 @@ const close = () => {
         <li v-for="a in agents" :key="a.id">
           <button
             type="button"
-            class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-elevated"
+            class="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-elevated"
             @click="sel = a.id"
           >
-            <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" />
-            <span class="truncate">{{ a.name }}</span>
-            <UBadge v-if="a.mode !== 'all'" :label="a.mode" color="neutral" variant="soft" size="sm" />
-            <UBadge v-if="a.error" label="Broken" color="error" variant="soft" size="sm" />
-            <span class="min-w-0 truncate text-xs" :class="a.error ? 'text-error' : 'text-muted'">{{
-              a.error || a.description
-            }}</span>
+            <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="mt-0.5 size-4 shrink-0" />
+            <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span class="flex items-center gap-2">
+                <span class="truncate font-medium">{{ a.name }}</span>
+                <UBadge v-if="a.mode !== 'all'" :label="a.mode" color="neutral" variant="soft" size="sm" />
+                <UBadge v-if="a.error" label="Broken" color="error" variant="soft" size="sm" />
+              </span>
+              <span class="line-clamp-2 text-xs" :class="a.error ? 'text-error' : 'text-muted'">{{
+                a.error || a.description
+              }}</span>
+            </span>
           </button>
         </li>
       </ul>
@@ -41,9 +45,9 @@ const close = () => {
     </template>
     <template v-else>
       <Teleport defer to="#settings-back">
-        <UButton label="All agents" icon="i-lucide-arrow-left" color="neutral" variant="ghost" @click="close" />
+        <UButton label="All agents" icon="i-lucide-arrow-left" color="neutral" variant="soft" @click="close" />
       </Teleport>
-      <SettingsAgentEditor v-if="sel === 'new'" @saved="close" @cancel="close" />
+      <SettingsAgentEditor v-if="sel === 'new'" @saved="close" />
       <SettingsAgentEditor
         v-else-if="current"
         :key="current.id + (current.error ?? '')"

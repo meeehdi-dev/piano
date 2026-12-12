@@ -286,9 +286,21 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
   }
   const found = <T>(label: string, v: T | undefined) =>
     v ? Effect.succeed(v) : Effect.fail(new NotFound({ message: `${label} not found` }))
-  const checkSkill = (name: string, b: Partial<SkillInput>) =>
+  /** SKILL.md text from fields (other header keys kept; a broken file is rewritten) or the raw `text`. `from` = current name when renaming. */
+  const checkSkill = (name: string, b: Partial<SkillInput>, from = name) =>
     Effect.gen(function* () {
       const bad = (message: string) => new BadRequest({ message })
+      if (b.text === undefined) {
+        if (typeof b.description !== 'string' || !b.description.trim() || b.description.length > 1024)
+          return yield* bad('description is required (max 1024 characters)')
+        if (!textOk(b.body)) return yield* bad('body must be text (max 200000 characters)')
+        const v = { name, description: b.description.trim() }
+        const old = read(skillFile(from))
+        try {
+          if (old !== undefined) return spliceFrontmatter(old, v, b.body)
+        } catch {} // unreadable header: write a fresh one
+        return serializeFrontmatter(v, b.body)
+      }
       if (!textOk(b.text)) return yield* bad('text must be the SKILL.md text (max 200000 characters)')
       const attrs = yield* Effect.try({
         try: () => parseFrontmatter(b.text as string, { keys: ['name', 'description'] }).attrs,
@@ -338,12 +350,19 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
         yield* tryWrite('skill', () => write(join(P.skills, name, 'SKILL.md'), t))
         return getSkill(name)!
       }),
+    /** A new `name` renames the folder (or the symlink to it) in place. */
     update: (name: string, b: Partial<SkillInput>) =>
       Effect.gen(function* () {
         yield* found('Skill', getSkill(name))
-        const t = yield* checkSkill(name, b)
-        yield* tryWrite('skill', () => write(skillFile(name), t))
-        return getSkill(name)!
+        const to = b.name === undefined || b.name === name ? name : yield* nameOk(b.name)
+        if (to !== name && SKILL_DIRS.some((d) => existsSync(join(d, to))))
+          return yield* new BadRequest({ message: 'Skill already exists' })
+        const t = yield* checkSkill(to, b, name)
+        yield* tryWrite('skill', () => {
+          write(skillFile(name), t)
+          if (to !== name) renameSync(join(skillDir(name), name), join(skillDir(name), to))
+        })
+        return getSkill(to)!
       }),
     remove: (name: string) =>
       Effect.gen(function* () {
@@ -377,12 +396,18 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
         yield* tryWrite('prompt', () => write(promptFile(name), promptText(name, v)))
         return getPrompt(name)!
       }),
+    /** A new `name` renames the file. */
     update: (name: string, b: Partial<LibraryInput>) =>
       Effect.gen(function* () {
         yield* found('Prompt', getPrompt(name))
+        const to = b.name === undefined || b.name === name ? name : yield* nameOk(b.name)
+        if (to !== name && getPrompt(to)) return yield* new BadRequest({ message: 'Prompt already exists' })
         const v = yield* checkPrompt(b)
-        yield* tryWrite('prompt', () => write(promptFile(name), promptText(name, v)))
-        return getPrompt(name)!
+        yield* tryWrite('prompt', () => {
+          write(promptFile(name), promptText(name, v))
+          if (to !== name) renameSync(promptFile(name), promptFile(to))
+        })
+        return getPrompt(to)!
       }),
     remove: (name: string) =>
       Effect.gen(function* () {

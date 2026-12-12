@@ -68,34 +68,39 @@ const title = computed(() => sections.find((s) => s.value === state.value.sectio
           :ui="{ list: 'max-md:grid max-md:grid-cols-2' }"
         />
       </nav>
-      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
-        <UCard
-          variant="soft"
-          :ui="{
-            header: 'title-divider [--divider-inset:--spacing(4)] sm:[--divider-inset:--spacing(6)]',
-            body: 'sm:pt-4',
-          }"
-        >
-          <template #header>
-            <div class="relative flex min-h-8 items-center justify-center">
-              <!-- Sub-pages (Agents, Skills, Prompts) teleport their back button here. -->
-              <div id="settings-back" class="absolute inset-y-0 left-0 flex items-center" />
-              <h2 class="font-bold">{{ title }}</h2>
-            </div>
-          </template>
-          <p v-if="loadError" role="alert" class="text-sm text-error">{{ loadError }}</p>
-          <p v-else-if="!ready" class="text-sm text-muted">Loading…</p>
-          <template v-else>
-            <SettingsForm
-              v-if="['general', 'queue', 'retry', 'compaction'].includes(state.section)"
-              :key="state.section"
-              :section="state.section as 'general'"
-            />
-            <SettingsInstructions v-else-if="state.section === 'instructions'" />
-            <SettingsAgents v-else-if="state.section === 'agents'" />
-            <SettingsLibrary v-else :key="state.section" :kind="state.section as 'skills'" />
-          </template>
-        </UCard>
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <UCard
+            variant="soft"
+            :ui="{
+              header: 'title-divider [--divider-inset:--spacing(4)] sm:[--divider-inset:--spacing(6)]',
+              body: 'sm:pt-4',
+            }"
+          >
+            <template #header>
+              <div class="relative flex min-h-8 items-center justify-center">
+                <!-- Sub-pages (Agents, Skills, Prompts) teleport their back and delete buttons here. -->
+                <div id="settings-back" class="absolute inset-y-0 left-0 flex items-center" />
+                <h2 class="font-bold">{{ title }}</h2>
+                <div id="settings-actions" class="absolute inset-y-0 right-0 flex items-center" />
+              </div>
+            </template>
+            <p v-if="loadError" role="alert" class="text-sm text-error">{{ loadError }}</p>
+            <p v-else-if="!ready" class="text-sm text-muted">Loading…</p>
+            <template v-else>
+              <SettingsForm
+                v-if="['general', 'queue', 'retry', 'compaction'].includes(state.section)"
+                :key="state.section"
+                :section="state.section as 'general'"
+              />
+              <SettingsInstructions v-else-if="state.section === 'instructions'" />
+              <SettingsAgents v-else-if="state.section === 'agents'" />
+              <SettingsLibrary v-else :key="state.section" :kind="state.section as 'skills'" />
+            </template>
+          </UCard>
+        </div>
+        <!-- Save bar slot: outside the scroll area, so it is always visible and never covers content. -->
+        <div id="settings-save" class="shrink-0 px-4 py-3 empty:hidden sm:px-6 sm:py-4" />
       </div>
     </template>
   </UModal>

@@ -24,14 +24,7 @@ const submit = async () => {
 <template>
   <div class="flex flex-col gap-3">
     <p class="text-sm text-muted">The global AGENTS.md, added to every chat.</p>
-    <UTextarea
-      v-model="text"
-      :rows="14"
-      autoresize
-      :maxrows="30"
-      aria-label="Global instructions"
-      class="w-full font-mono"
-    />
+    <SettingsMarkdownField v-model="text" label="AGENTS.md" :rows="14" />
     <SettingsSaveBar :dirty="dirty" :saving="saving" :error="error" @save="submit" @reset="reset" />
   </div>
 </template>

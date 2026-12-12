@@ -3,7 +3,7 @@ import type { Agent, AgentInput, AgentMode } from '#shared/types/agent'
 
 // agent undefined = create. PUT replaces the managed keys, so the full agent is always sent.
 const { agent } = defineProps<{ agent?: Agent }>()
-const emit = defineEmits<{ saved: [a: Agent]; deleted: []; cancel: [] }>()
+const emit = defineEmits<{ saved: [a: Agent]; deleted: [] }>()
 const { create, update, remove } = useAgents()
 const { models, load } = useModels()
 void load()
@@ -84,7 +84,6 @@ const submit = async () => {
     saving.value = false
   }
 }
-const confirmDelete = ref(false)
 const del = async () => {
   if (!agent) return
   saving.value = true
@@ -93,7 +92,6 @@ const del = async () => {
     emit('deleted')
   } catch (e) {
     error.value = apiError(e, 'Could not delete the agent.').message
-    confirmDelete.value = false
   } finally {
     saving.value = false
   }
@@ -109,12 +107,17 @@ const del = async () => {
       <IconPicker v-model="f.icon" label="Agent icon" fallback="bot" />
       <UInput v-model="f.name" placeholder="Agent name (a-z, 0-9, -)" aria-label="Agent name" class="flex-1" />
     </div>
-    <UFormField label="Description"><UInput v-model="f.description" class="w-full" /></UFormField>
+    <SettingsDeleteButton
+      v-if="agent"
+      label="Delete agent"
+      note="Removes the file only; the folder and its chats stay."
+      :busy="saving"
+      @confirm="del"
+    />
+    <UFormField label="Description"><SettingsLineArea v-model="f.description" /></UFormField>
     <UFormField label="Mode"><USelect v-model="f.mode" :items="modes" class="w-full" /></UFormField>
     <p class="-mt-2 text-xs text-muted">{{ modes.find((m) => m.value === f.mode)?.description }}</p>
-    <UFormField label="Instructions"
-      ><UTextarea v-model="f.instructions" :rows="8" autoresize :maxrows="24" class="w-full font-mono"
-    /></UFormField>
+    <SettingsMarkdownField v-model="f.instructions" label="Instructions" :rows="8" />
     <UFormField label="Model" description="Default for new chats.">
       <USelectMenu
         :model-value="f.model ?? undefined"
@@ -184,25 +187,5 @@ const del = async () => {
       "
     />
     <SettingsSaveBar :dirty="dirty" :saving="saving" :error="error" @save="submit" @reset="reset" />
-    <div class="flex gap-2">
-      <UButton v-if="!agent" label="Cancel" color="neutral" variant="soft" @click="emit('cancel')" />
-      <template v-else>
-        <UButton
-          v-if="!confirmDelete"
-          label="Delete agent"
-          color="error"
-          variant="soft"
-          :disabled="saving"
-          @click="confirmDelete = true"
-        />
-        <template v-else>
-          <UButton label="Confirm delete" color="error" :loading="saving" @click="del" />
-          <UButton label="Keep" color="neutral" variant="soft" @click="confirmDelete = false" />
-        </template>
-        <p v-if="confirmDelete" class="self-center text-xs text-muted">
-          Removes the file only; the folder and its chats stay.
-        </p>
-      </template>
-    </div>
   </form>
 </template>

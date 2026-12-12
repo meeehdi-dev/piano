@@ -120,7 +120,12 @@ const setVal = (f: Field, v: unknown) => {
     form.value.defaultModel = m.length ? m.join('/') : null
   } else set(form.value as unknown as Record<string, unknown>, f.key, v === '' ? null : v)
 }
-const modelItems = computed(() => models.value.map((m) => ({ label: m.name, value: `${m.provider}/${m.modelId}` })))
+const modelItems = computed(() => {
+  const item = (m: (typeof models.value)[number]) => ({ label: m.name, value: `${m.provider}/${m.modelId}` })
+  const { top, other } = groupModels(models.value)
+  const more = other.length ? [{ type: 'label' as const, label: 'More models', value: '' }, ...other.map(item)] : []
+  return [...top.map(item), ...more]
+})
 const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: ${dflt(f)}`)
 </script>
 
@@ -171,7 +176,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
         v-if="val(f) !== null"
         label="Reset"
         color="neutral"
-        variant="ghost"
+        variant="soft"
         size="sm"
         :disabled="readOnly"
         :aria-label="`Reset ${f.label} to pi's default`"
