@@ -110,7 +110,6 @@ const worktreeItems = (w: { cwd: string; missing: boolean }) => {
           },
         ]
       : [
-          { label: 'New chat', icon: 'i-lucide-plus', to: wtTo(w.cwd) },
           // The server closes a live worktree through its only chat (409 with several).
           {
             label: 'Close worktree…',
@@ -401,7 +400,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             :to="wtTo(w.cwd)"
                             class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated"
                             :class="[
-                              'pe-16',
+                              'pe-9',
                               newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned',
                             ]"
                             :aria-current="newIn('worktree', w.cwd) ? 'page' : undefined"
@@ -460,15 +459,6 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
                           </div>
                           <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
-                            <UButton
-                              v-if="!w.missing"
-                              :to="wtTo(w.cwd)"
-                              icon="i-lucide-plus"
-                              color="neutral"
-                              variant="ghost"
-                              size="xs"
-                              :aria-label="`New chat in ${wtName(w)}`"
-                            />
                             <UDropdownMenu :items="worktreeItems(w)" :content="{ align: 'end' }">
                               <UButton
                                 icon="i-lucide-ellipsis"
