@@ -1,191 +1,117 @@
 import { Effect } from 'effect'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { fakeGit } from './fake-git'
-import { agentsBlock, makeProjects, spliceBlock } from '../server/services/Projects'
+import { makeProjects } from '../server/services/Projects'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const fail = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(e))) as any
 
 const setup = () => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'projects-')))
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'projects-')))
+  const dataDir = join(home, '.piano'); mkdirSync(dataDir)
   const raw = new DatabaseSync(':memory:')
-  raw.exec('PRAGMA foreign_keys = ON')
   migrate(raw)
   const fake = fakeGit()
-  const p = makeProjects(makeDb(raw), undefined, fake.exec)
-  const repo = (name = 'repo') => {
-    const r = join(dir, name); mkdirSync(r)
-    fake.repos.add(r)
+  const p = makeProjects(makeDb(raw), fake.exec, { home, dataDir })
+  const folder = (name: string, git = false) => {
+    const r = join(home, name); mkdirSync(r, { recursive: true })
+    if (git) { fake.repos.add(r); fake.branches.add('main') }
     return r
   }
-  return { dir, raw, p, repo }
+  return { home, dataDir, raw, p, fake, folder }
 }
+
 describe('Db', () => {
-  it('migrates twice without error', () => {
+  it('migrates twice and creates project_folder + agent_order', () => {
     const raw = new DatabaseSync(':memory:')
     migrate(raw); migrate(raw)
     expect(raw.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r: any) => r.name))
-      .toEqual(expect.arrayContaining(['project', 'project_repo', 'session_seen']))
+      .toEqual(expect.arrayContaining(['project_folder', 'agent_order', 'session_seen']))
   })
 })
 
-describe('repo path validation', () => {
-  it('rejects relative, missing, non-git and non-toplevel paths', async () => {
+describe('project path rules', () => {
+  it('rejects relative, missing, non-string, outside $HOME, $HOME itself, DATA_DIR and duplicates', async () => {
     const s = setup()
-    const proj = await go(s.p.create('x'))
-    for (const bad of ['relative/path', join(s.dir, 'nope'), s.dir, 42]) {
-      expect((await fail(s.p.addRepo(proj.id, bad)))._tag).toBe('BadRequest')
-    }
-    const r = s.repo(); mkdirSync(join(r, 'sub'))
-    expect((await fail(s.p.addRepo(proj.id, join(r, 'sub'))))._tag).toBe('BadRequest')
-    expect((await go(s.p.get(proj.id))).repos).toEqual([])
+    const outside = realpathSync(mkdtempSync(join(tmpdir(), 'outside-')))
+    mkdirSync(join(s.dataDir, 'agents'))
+    for (const bad of ['relative/path', join(s.home, 'nope'), 42, outside, s.home, s.dataDir, join(s.dataDir, 'agents')])
+      expect((await fail(s.p.create({ path: bad })))._tag).toBe('BadRequest')
+    const a = s.folder('a')
+    await go(s.p.create({ path: a }))
+    expect((await fail(s.p.create({ path: a })))._tag).toBe('BadRequest')
+    expect((await go(s.p.list())).map((x) => x.path)).toEqual([a])
   })
 
-  it('accepts a git top-level (symlinks resolved), rejects duplicates', async () => {
+  it('canonicalizes symlinks; git flag only for a git top-level', async () => {
     const s = setup()
-    const proj = await go(s.p.create('x'))
-    const r = s.repo()
-    const link = join(s.dir, 'link'); symlinkSync(r, link)
-    const out = await go(s.p.addRepo(proj.id, link))
-    expect(out.repos.map((x) => x.path)).toEqual([r])
-    expect((await fail(s.p.addRepo(proj.id, r)))._tag).toBe('BadRequest')
+    const repo = s.folder('repo', true); s.folder('repo/sub'); const plain = s.folder('plain')
+    const link = join(s.home, 'link'); symlinkSync(repo, link)
+    const a = await go(s.p.create({ path: link }))
+    expect([a.path, a.git, a.name]).toEqual([repo, true, 'repo'])
+    expect((await go(s.p.create({ path: join(repo, 'sub') }))).git).toBe(false)
+    expect((await go(s.p.create({ path: plain }))).git).toBe(false)
   })
 })
 
 describe('project CRUD', () => {
-  it('create / update / list / validation', async () => {
+  it('create / update / list / remove / validation', async () => {
     const s = setup()
-    expect((await fail(s.p.create('  ')))._tag).toBe('BadRequest')
-    const a = await go(s.p.create(' A '))
-    expect(a.name).toBe('A')
-    expect((await go(s.p.update(a.id, { name: 'B' }))).name).toBe('B')
-    expect((await go(s.p.list())).map((x) => x.name)).toEqual(['B'])
-    expect((await fail(s.p.update('nope', { name: 'C' })))._tag).toBe('NotFound')
-    expect((await fail(s.p.remove('nope')))._tag).toBe('NotFound')
+    const a = await go(s.p.create({ path: s.folder('a'), name: ' A ', icon: 'rocket' }))
+    expect([a.name, a.icon, a.position]).toEqual(['A', 'rocket', 0])
+    expect((await go(s.p.create({ path: s.folder('b') }))).position).toBe(1)
+    expect((await fail(s.p.create({ path: s.folder('c'), name: '  ' })))._tag).toBe('BadRequest')
+    expect((await fail(s.p.create({ path: s.folder('c'), icon: 'not-an-icon' })))._tag).toBe('BadRequest')
+    const u = await go(s.p.update(a.path, { name: 'B' }))
+    expect([u.name, u.icon]).toEqual(['B', 'rocket'])
+    expect((await go(s.p.update(a.path, { icon: null }))).icon).toBeNull()
+    expect((await fail(s.p.update(a.path, {})))._tag).toBe('BadRequest')
+    expect((await fail(s.p.update(a.path, { icon: 'nope-nope' })))._tag).toBe('BadRequest')
+    expect((await fail(s.p.update('/nope', { name: 'C' })))._tag).toBe('NotFound')
+    expect((await fail(s.p.remove('/nope')))._tag).toBe('NotFound')
+    await go(s.p.remove(a.path))
+    expect((await fail(s.p.get(a.path)))._tag).toBe('NotFound')
   })
-})
 
-describe('project icons', () => {
-  it('create with icon, reject invalid, patch and reset', async () => {
+  it('reorder needs every path exactly once', async () => {
     const s = setup()
-    expect((await go(s.p.create('A', 'rocket'))).icon).toBe('rocket')
-    expect((await go(s.p.create('N'))).icon).toBeNull()
-    expect((await fail(s.p.create('X', 'not-an-icon')))._tag).toBe('BadRequest')
-    const a = await go(s.p.create('B'))
-    expect((await go(s.p.update(a.id, { icon: 'rocket' }))).icon).toBe('rocket')
-    const n = await go(s.p.update(a.id, { name: 'C' }))
-    expect([n.name, n.icon]).toEqual(['C', 'rocket'])
-    expect((await go(s.p.update(a.id, { icon: null }))).icon).toBeNull()
-    expect((await fail(s.p.update(a.id, { icon: 'nope-nope' })))._tag).toBe('BadRequest')
-    expect((await fail(s.p.update(a.id, {})))._tag).toBe('BadRequest')
+    const a = await go(s.p.create({ path: s.folder('a') })); const b = await go(s.p.create({ path: s.folder('b') }))
+    await go(s.p.reorder([b.path, a.path]))
+    expect((await go(s.p.list())).map((x) => x.name)).toEqual(['b', 'a'])
+    for (const bad of ['x', [a.path], [a.path, a.path], [a.path, '/nope'], [a.path, b.path, a.path]])
+      expect((await fail(s.p.reorder(bad)))._tag).toBe('BadRequest')
   })
 })
 
-describe('reorder', () => {
-  it('projects and repos follow the given order', async () => {
+describe('cwds / byCwd', () => {
+  it('cwds lists only git projects (head) and their worktrees (branch, missing); byCwd resolves both', async () => {
     const s = setup()
-    const a = await go(s.p.create('A')); const b = await go(s.p.create('B'))
-    await go(s.p.reorder([b.id, a.id]))
-    expect((await go(s.p.list())).map((x) => x.name)).toEqual(['B', 'A'])
-    const r1 = s.repo('r1'); const r2 = s.repo('r2')
-    await go(s.p.addRepo(a.id, r1)); await go(s.p.addRepo(a.id, r2))
-    await go(s.p.reorderRepos(a.id, [r2, r1]))
-    expect((await go(s.p.get(a.id))).repos.map((x) => x.path)).toEqual([r2, r1])
-    expect((await fail(s.p.reorderRepos('nope', [])))._tag).toBe('NotFound')
-    expect((await fail(s.p.reorder('x')))._tag).toBe('BadRequest')
-  })
-})
-
-describe('repos', () => {
-  it('remove repo and delete project', async () => {
-    const s = setup()
-    const proj = await go(s.p.create('x')); const r = s.repo()
-    await go(s.p.addRepo(proj.id, r))
-    expect((await go(s.p.byCwd(r)))?.repo).toBe(r)
-    await go(s.p.removeRepo(proj.id, r))
-    expect(await go(s.p.byCwd(r))).toBeUndefined()
-    await go(s.p.remove(proj.id))
-    expect((await fail(s.p.get(proj.id)))._tag).toBe('NotFound')
-  })
-})
-
-describe('Projects: own folder', () => {
-  it('cwd is DATA_DIR/projects/<id>; cwds lists it without repo; byCwd resolves it', async () => {
-    const { p } = setup()
-    const proj = await go(p.create('A'))
-    expect(proj.cwd.endsWith(`/projects/${proj.id}`)).toBe(true)
-    expect(await go(p.cwds())).toEqual([{ cwd: proj.cwd, projectId: proj.id }])
-    const h = await go(p.byCwd(proj.cwd))
-    expect(h?.project.id).toBe(proj.id)
-    expect(h?.repo).toBeUndefined()
-  })
-})
-
-describe('Projects: cwds head', () => {
-  it('repo entry carries head, worktrees carry branch', async () => {
-    const { p, repo } = setup()
-    const r = repo(); const proj = await go(p.create('A'))
-    await go(p.addRepo(proj.id, r))
-    expect(await go(p.cwds())).toContainEqual({ cwd: r, repo: r, head: 'main', projectId: proj.id })
-    expect((await go(p.byCwd(r)))?.branch).toBeUndefined()
-  })
-})
-
-describe('project AGENTS.md', () => {
-  const proj = { name: 'Shop', repos: [{ path: '/a/web', name: 'web' }, { path: '/a/api', name: 'api' }] }
-  it('agentsBlock: repos in order, main branch, detached, missing worktree omitted', () => {
-    const b = agentsBlock(proj, [
-      { main: 'main', list: [{ path: '/w/feat', branch: 'feat' }, { path: '/w/gone', branch: 'gone', missing: true }] },
-      { list: [] },
+    const repo = s.folder('repo', true); const plain = s.folder('plain')
+    const wt = join(s.home, 'wt'); s.fake.worktrees.push({ repo, path: wt, branch: 'feat' })
+    await go(s.p.create({ path: repo })); await go(s.p.create({ path: plain }))
+    expect(await go(s.p.cwds())).toEqual([
+      { cwd: repo, project: repo, head: 'main' },
+      { cwd: wt, project: repo, branch: 'feat', missing: true },
     ])
-    expect(b.startsWith('<!-- piano:begin -->')).toBe(true)
-    expect(b.endsWith('<!-- piano:end -->')).toBe(true)
-    expect(b).toContain('Shop')
-    expect(b).toContain('- web (main): /a/web\n  - worktree feat: /w/feat\n- api: /a/api')
-    expect(b).not.toContain('gone')
-    expect(b.indexOf('/a/web')).toBeLessThan(b.indexOf('/a/api'))
+    expect((await go(s.p.byCwd(repo)))).toMatchObject({ project: { path: repo, git: true } })
+    expect((await go(s.p.byCwd(repo)))?.branch).toBeUndefined()
+    expect(await go(s.p.byCwd(plain))).toMatchObject({ project: { path: plain, git: false } })
+    expect(await go(s.p.byCwd(wt))).toMatchObject({ project: { path: repo }, branch: 'feat' })
+    expect(await go(s.p.byCwd(join(s.home, 'other')))).toBeUndefined()
   })
-  it('agentsBlock: no repos', () => {
-    expect(agentsBlock({ name: 'E', repos: [] }, [])).toContain('no repos yet')
-  })
-  it('spliceBlock: create, replace preserving outside, prepend, idempotent', () => {
-    const b1 = agentsBlock({ name: 'A', repos: [] }, []); const b2 = agentsBlock({ name: 'B', repos: [] }, [])
-    expect(spliceBlock(undefined, b1)).toBe(b1 + '\n')
-    const mine = `intro\n\n${b1}\n\nmy notes\n`
-    const out = spliceBlock(mine, b2)
-    expect(out).toBe(`intro\n\n${b2}\n\nmy notes\n`)
-    expect(spliceBlock(out, b2)).toBe(out)
-    expect(spliceBlock('notes\n', b1)).toBe(`${b1}\n\nnotes\n`)
-    const swapped = '<!-- piano:end -->\nx\n<!-- piano:begin -->\n'
-    expect(spliceBlock(swapped, b1)).toBe(`${b1}\n\n${swapped}`)
-    expect(spliceBlock('<!-- piano:begin -->\nno end', b1)).toBe(`${b1}\n\n<!-- piano:begin -->\nno end`)
-  })
-  it('syncAgents writes the file, keeps owner notes, skips unchanged writes', async () => {
-    const { p, repo } = setup()
-    const r = repo(); const x = await go(p.create('A'))
-    await go(p.addRepo(x.id, r))
-    const t1 = await go(p.syncAgents(x.id))
-    const file = join(x.cwd, 'AGENTS.md')
-    expect(readFileSync(file, 'utf8')).toBe(t1)
-    expect(t1).toContain(`(main): ${r}`)
-    writeFileSync(file, t1 + 'mine\n')
-    expect(await go(p.syncAgents(x.id))).toBe(t1 + 'mine\n')
-    expect(existsSync(file + `.${process.pid}.tmp`)).toBe(false)
-  })
-})
 
-describe('addRepo and agent folders', () => {
-  it('refuses a folder that is an agent folder', async () => {
+  it('remove forgets the remembered worktrees', async () => {
     const s = setup()
-    const proj = await go(s.p.create('x'))
-    const r = s.repo('agentrepo')
-    s.raw.prepare("INSERT INTO agent (id, name, icon, cwd, created_at, updated_at) VALUES ('a1','A',NULL,?,1,1)").run(r)
-    expect((await fail(s.p.addRepo(proj.id, r)))._tag).toBe('BadRequest')
-    expect((await go(s.p.get(proj.id))).repos).toEqual([])
+    const repo = s.folder('repo', true)
+    s.fake.worktrees.push({ repo, path: join(s.home, 'wt'), branch: 'feat' })
+    await go(s.p.create({ path: repo })); await go(s.p.cwds())
+    expect(s.raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 1 })
+    await go(s.p.remove(repo))
+    expect(s.raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 0 })
   })
 })

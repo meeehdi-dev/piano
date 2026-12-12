@@ -1,6 +1,7 @@
 import { Agents } from '../../services/Agents'
+import type { AgentInput } from '../../../shared/types/agent'
 
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ name?: unknown; icon?: unknown; cwd?: unknown; instructions?: unknown }>(event)
-  return await run(Agents.use((a) => a.create({ name: body?.name, icon: body?.icon, cwd: body?.cwd, instructions: body?.instructions })), event)
+  const body = await readBody<Partial<AgentInput>>(event)
+  return await run(Agents.use((a) => a.create(body ?? {})), event)
 })

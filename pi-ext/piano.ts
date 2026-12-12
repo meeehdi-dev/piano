@@ -21,7 +21,7 @@ export default function (pi: any) {
     name: 'new_chat',
     label: 'New chat',
     description:
-      'Start a new piano chat in another target (an agent, project folder, repo, or General) with a prompt. ' +
+      'Start a new piano chat in another target (an agent, project folder, or General) with a prompt. ' +
       'It starts the chat at once and does not wait for the new chat\'s result. Its replies arrive later as messages from send_chat. ' +
       (labels ? `Starter targets: ${labels}. ` : '') +
       'Call with list:true to see the available targets.',

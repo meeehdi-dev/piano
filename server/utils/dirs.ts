@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { DirEntry, DirListing } from '../../shared/types/project'
@@ -56,6 +56,30 @@ export const listDirs = (
         entries,
         truncated: all.length > limit,
       }
+    },
+    catch: (e) => (e instanceof BadRequest ? e : new BadRequest({ message: msg(e) })),
+  })
+
+
+/** Creates folder `name` inside `parent` (absolute, real path under `root`, default home). Returns the new real path. */
+export const makeDir = (
+  parent: unknown, name: unknown, opts: { root?: string } = {},
+): Effect.Effect<{ path: string }, BadRequest> =>
+  Effect.try({
+    try: () => {
+      if (typeof parent !== 'string' || !isAbsolute(parent)) throw new BadRequest({ message: 'Parent must be an absolute path' })
+      if (typeof name !== 'string') throw new BadRequest({ message: 'Name is required' })
+      const n = name.trim()
+      if (!n || n === '.' || n === '..' || /[/\0]/.test(n)) throw new BadRequest({ message: 'Invalid folder name' })
+      if (Buffer.byteLength(n) > 255) throw new BadRequest({ message: 'Folder name is too long' })
+      const real = resolveUnderRoot(parent, opts.root ?? homedir())
+      if (!statSync(real).isDirectory()) throw new BadRequest({ message: 'Not a folder' })
+      const path = join(real, n)
+      try { mkdirSync(path, { mode: 0o755 }) } catch (e) {
+        if ((e as { code?: string }).code === 'EEXIST') throw new BadRequest({ message: 'A file or folder with that name already exists' })
+        throw e
+      }
+      return { path }
     },
     catch: (e) => (e instanceof BadRequest ? e : new BadRequest({ message: msg(e) })),
   })

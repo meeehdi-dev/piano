@@ -54,7 +54,7 @@ export interface ChatDialog {
 export interface ChatRef { id: string; title: string; place: string; status: ChatStatus; active: boolean; updatedAt: number }
 
 /** A place the `new_chat` tool can start a chat in. */
-export interface ChatTarget { id: string; label: string; kind: 'agent' | 'project' | 'repo'; cwd: string }
+export interface ChatTarget { id: string; label: string; kind: 'agent' | 'project'; cwd: string }
 
 export interface ChatLive {
   /** Streamed partial answer so far (empty when idle). */
@@ -85,13 +85,11 @@ export interface ModelsResponse { models: ModelOption[]; defaults: ChatModel | n
 export interface ChatSummary {
   id: string; title: string; createdAt: number; updatedAt: number; status: ChatStatus; icon?: string
   cwd: string
-  /** Main repo path when the chat runs in a project repo or one of its worktrees; absent for the Chats bucket. */
-  repo?: string
   /** Worktree branch (worktree chats only). */
   branch?: string
   /** The worktree folder no longer exists. */
   missing?: true
-  /** Project id; set for project-level chats (run in the project's own folder, no repo). */
+  /** Project path; set for chats in the project folder or one of its worktrees. */
   project?: string
   /** Agent id (set by the server for agent chats). */
   agent?: string
@@ -107,7 +105,7 @@ export interface ChatDetail {
   /** Context tokens used (null = unknown, e.g. just compacted) and whether pi auto-compacts. */
   context: { tokens: number | null; autoCompact: boolean }
   /** Project this chat's cwd belongs to, if any. */
-  project?: { id: string; name: string; icon: string | null }
+  project?: { path: string; name: string; icon: string | null; git: boolean }
   /** Agent id when the chat's cwd is an agent's folder. */
   agent?: string
   /** The chat's past user prompts, newest first (de-duplicated, capped): the ArrowUp history. */

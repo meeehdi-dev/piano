@@ -10,7 +10,22 @@ HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs   # foreground; or: pnpm 
 ```
 
 - Needs pi (`~/.pi/agent/bin/pi`); paths and the rest of the config are in `.env.example`.
-- Data: `~/.piano/piano.sqlite` (projects, repos, agents, seen state, icons); chats folder `~/.piano/chats` (cwd of the built-in General agent, no prompt unless you add an `AGENTS.md`); agent folders `~/.piano/agents/<name>` (an agent = a folder whose `AGENTS.md` pi loads; piano writes it once at creation and has no editor). Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
+- Data: `~/.piano/piano.sqlite` (project folders, agent order, seen state, icons); chats folder `~/.piano/chats` (cwd of the General agent). Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
+- **Projects = folders:** a project is one local folder under `$HOME` (git or not, not inside `~/.piano`). Add one from the sidebar; removing it leaves the folder alone. Git projects also get worktrees.
+- **Agents = pi agent files:** `~/.pi/agent/agents/<name>.md` (the `subagent` extension's format: `name`, `description`, `tools`, `model`, body = instructions) plus piano keys `icon`, `cwd` and `mode` (`primary | subagent | all`, missing = `all`). The sidebar lists `primary` and `all`; `subagent`-only files stay hidden but callable by the model. Chats run in the agent's `cwd`; the body is appended by piano only (terminal `pi` there reads just the folder's `AGENTS.md`).
+- **Settings modal** (sidebar footer): edits pi's own files under `~/.pi/agent` (or `PI_CODING_AGENT_DIR`): an allow-list of `settings.json` keys (default model/thinking, queue, retry, compaction), `AGENTS.md`, `skills/`, `prompts/` and `agents/`. Other keys and lines are preserved, symlinks are followed, and idle pi processes are released so the next send uses the new config.
+
+### Migrating from the pre-V2 data (one-off)
+
+Stop piano, the pi host (`pkill -f pi-host/host.mjs`) and any dev servers first, then:
+
+```sh
+node scripts/migrate-v2.ts                          # dry run, changes nothing
+node scripts/migrate-v2.ts --apply                  # backup, then migrate
+node scripts/migrate-v2.ts --rollback <backupDir>   # undo (skips files edited since; --force overrides)
+```
+
+It copies projects into folders, writes the agent files (General, devops) and marks planner, builder, explorer and reviewer `mode: subagent`.
 
 ### Keep it running (launchd user agent)
 

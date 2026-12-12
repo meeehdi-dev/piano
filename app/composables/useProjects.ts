@@ -1,4 +1,4 @@
-import type { GitStat, Project } from '#shared/types/project'
+import type { GitStat, Project, ProjectCreate, ProjectPatch, ProjectReorder } from '#shared/types/project'
 
 /** Shared project list (sidebar). Call refresh() after create/delete. */
 export const useProjects = () => {
@@ -14,29 +14,22 @@ export const useProjects = () => {
     await $fetch('/api/git-status/fetch', { method: 'POST' }).catch(() => {})
     await refreshGit()
   }
-  const create = async (name: string, icon?: string | null) => {
-    const p = await $fetch<Project>('/api/projects', { method: 'POST', body: { name, ...(icon ? { icon } : {}) } })
-    void refresh()
+  const create = async (body: ProjectCreate) => {
+    const p = await $fetch<Project>('/api/projects', { method: 'POST', body })
+    await refresh()
     return p
   }
-  const update = async (id: string, patch: { name?: string, icon?: string | null }) => {
-    const p = await $fetch<Project>(`/api/projects/${id}`, { method: 'PATCH', body: patch })
-    void refresh()
+  const update = async (path: string, patch: ProjectPatch) => {
+    const p = await $fetch<Project>(`/api/projects/${encodeURIComponent(path)}`, { method: 'PATCH', body: patch })
+    await refresh()
     return p
   }
-  const put = async (url: string, body: object, what: string) => {
-    try { await $fetch(url, { method: 'PUT', body }) } catch { useToast().add({ title: `Could not reorder ${what}`, color: 'error' }) }
+  /** Optimistic reorder; `paths` = every project in the new order. */
+  const reorder = async (paths: string[]) => {
+    const by = new Map(projects.value.map(p => [p.path, p]))
+    projects.value = paths.flatMap(path => by.get(path) ?? [])
+    try { await $fetch('/api/projects/order', { method: 'PUT', body: { paths } satisfies ProjectReorder }) } catch { useToast().add({ title: 'Could not reorder projects', color: 'error' }) }
     await refresh()
   }
-  /** Optimistic reorder. */
-  const reorder = async (ids: string[]) => {
-    const by = new Map(projects.value.map(p => [p.id, p]))
-    projects.value = ids.flatMap(id => by.get(id) ?? [])
-    await put('/api/projects/order', { ids }, 'projects')
-  }
-  const reorderRepos = async (id: string, paths: string[]) => {
-    projects.value = projects.value.map(p => p.id === id ? { ...p, repos: paths.flatMap(path => p.repos.find(r => r.path === path) ?? []) } : p)
-    await put(`/api/projects/${id}/repos/order`, { paths }, 'repos')
-  }
-  return { projects, refresh, gitStats, refreshGit, fetchGit, create, update, reorder, reorderRepos }
+  return { projects, refresh, gitStats, refreshGit, fetchGit, create, update, reorder }
 }

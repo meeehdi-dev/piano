@@ -1,16 +1,20 @@
-/** DTOs shared by the agents API (server/api/agents/**) and the UI. An agent = name + icon + working folder; its AGENTS.md is the prompt. */
+/** DTOs shared by the agents API (server/api/agents/**) and the UI. An agent = a pi agent file `<agentDir>/agents/<id>.md`. */
+export type AgentMode = 'primary' | 'subagent' | 'all'
+/** <agentDir>/agents/<id>.md (pi subagent format + piano's icon/cwd/mode). */
 export interface Agent {
-  /** a uuid (`general` for the one seeded for the Chats folder). */
-  id: string
+  id: string                 // file stem (= name for files piano writes)
   name: string
+  description: string
+  mode: AgentMode            // missing in the file = 'all'
   icon: string | null
-  /** Canonical working folder. */
-  cwd: string
-  createdAt?: number
-  updatedAt?: number
+  cwd: string | null         // frontmatter value; null = default folder
+  folder: string             // effective canonical working folder (cwd ?? DATA_DIR/agents/<id>)
+  model: string | null       // 'provider/modelId[:thinking]'
+  tools: string[] | null     // null = pi defaults
+  instructions: string       // body
+  file: string               // absolute path
+  error?: string             // unreadable / missing name or description: listed, never in the sidebar
 }
-
-/** POST /api/agents. No `cwd` = a new folder `<DATA_DIR>/agents/<slug-of-name>`. */
-export interface AgentCreate { name: string; icon?: string | null; cwd?: string; instructions?: string }
-/** PATCH /api/agents/:id */
-export interface AgentPatch { name?: string; icon?: string | null }
+/** POST /api/agents (creates <name>.md; 400 if it exists) and PUT /api/agents/:id (replaces the managed keys + body; a new name renames the file). */
+export interface AgentInput { name: string; description: string; mode?: AgentMode; icon?: string | null; cwd?: string | null; model?: string | null; tools?: string[] | null; instructions?: string }
+export const isSidebarAgent = (a: Agent) => !a.error && a.mode !== 'subagent'

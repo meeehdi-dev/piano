@@ -5,12 +5,13 @@ import type { PianoStatus } from '#shared/types/project'
 const { chats } = useChats()
 const nuxtApp = useNuxtApp()
 useChatsPolling()
-const { projects, refresh: refreshProjects, gitStats, refreshGit, fetchGit, reorder: reorderProjects, reorderRepos } = useProjects()
+const { projects, refresh: refreshProjects, gitStats, refreshGit, fetchGit, reorder: reorderProjects } = useProjects()
 const { attrs: dragAttrs, bar } = useDragSort()
+const { agents: allAgents, refresh: refreshAgents, reorder: reorderAgents } = useAgents()
+const agents = computed(() => allAgents.value.filter(isSidebarAgent))
 const agentKeys = computed(() => agents.value.map(a => a.id))
-const projectKeys = computed(() => projects.value.map(p => p.id))
-const { agents, refresh: refreshAgents, reorder: reorderAgents } = useAgents()
-const { projectItems, repoItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
+const projectKeys = computed(() => projects.value.map(p => p.path))
+const { projectItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
 usePoll(refreshAgents, 15000)
 usePoll(refreshProjects, 15000)
 usePoll(refreshGit, 15000)
@@ -39,29 +40,24 @@ const windows = computed(() => {
 const limitsTip = computed(() => `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` + windows.value.map(w => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`).join(''))
 const statusLabel = computed(() => status.value ? `pi ${status.value.pi.version || '?'}` : 'Status unavailable')
 const route = useRoute()
-const newIn = (k: 'cwd' | 'project' | 'agent', v: string) => route.path === '/' && route.query[k] === v
+const newIn = (k: 'project' | 'agent', v: string) => route.path === '/' && route.query[k] === v
+const projectTo = (p: { path: string }) => `/?project=${encodeURIComponent(p.path)}`
 const agentTo = (a: { id: string }) => `/?agent=${a.id}`
 // `/` with no target opens a new chat in the first agent.
 const agentActive = (a: { id: string }) => newIn('agent', a.id) || (route.path === '/' && !Object.keys(route.query).length && agents.value[0]?.id === a.id)
-// Server order (manual, new chats on top) is kept in every list. Leftover chats (deleted agents/projects, repos no longer in a project) are not listed.
+// Server order (manual, new chats on top) is kept in every list. Leftover chats (deleted agents/projects) are not listed.
 const agentChats = (a: { id: string }) => chats.value.filter(c => c.agent === a.id)
-const projectChats = (id: string) => chats.value.filter(c => c.project === id)
-const repoChats = (path: string) => chats.value.filter(c => c.repo === path)
+// A project's chats include those in its worktrees.
+const projectChats = (path: string) => chats.value.filter(c => c.project === path)
 // Tree connectors from spk's voice member list (AppSidebar.vue); deeper level = darker.
 const treeBase = 'relative before:pointer-events-none before:absolute before:top-0 before:-left-3 before:h-4 before:w-2.5 before:rounded-bl-md before:border-b-2 before:border-l-2 before:border-(--tree) after:pointer-events-none after:absolute after:inset-y-0 after:-left-3 after:border-l-2 after:border-(--tree)'
 const tree1 = `${treeBase} last:after:hidden`
-const tree1cont = treeBase // project chats followed by repos: the line runs on
-const tree2 = tree1
 const { isCollapsed, toggle, expand } = useTreeCollapse()
 const openId = computed(() => route.path.startsWith('/chat/') ? String(route.params.id) : undefined)
 const shownOf = (list: ChatSummary[]) => visibleChats(list, openId.value).shown.length
 const live = (list: ChatSummary[]) => list.filter(c => c.status !== 'idle')
-// Running, waiting or unread chats hidden by a collapse, shown on the nearest visible row (the project row also covers its collapsed repos branch).
-const projectLive = (p: { id: string, repos: { path: string }[] }) => live([
-  ...(isCollapsed(`project:${p.id}`) ? projectChats(p.id) : []),
-  ...(isCollapsed(`repos:${p.id}`) ? p.repos.flatMap(r => repoChats(r.path)) : []),
-])
-const repoLive = (path: string) => isCollapsed(`repo:${path}`) ? live(repoChats(path)) : []
+// Running, waiting or unread chats hidden by a collapse, shown on the nearest visible row.
+const projectLive = (path: string) => isCollapsed(`project:${path}`) ? live(projectChats(path)) : []
 const agentLive = (a: { id: string }) => isCollapsed(`agent:${a.id}`) ? live(agentChats(a)) : []
 const chatsBadge = (list: ChatSummary[], name: string) => {
   const shown = shownOf(list)
@@ -82,7 +78,7 @@ const openChat = computed(() => chats.value.find(x => x.id === openId.value))
 const logoTo = computed(() => openChat.value ? newChatPath(openChat.value) : '/')
 const openKeys = computed(() => {
   const c = chats.value.find(x => x.id === openId.value)
-  return c ? chatKeys(c, projects.value).join('\n') : ''
+  return c ? chatKeys(c).join('\n') : ''
 })
 watch(openKeys, k => k && expand(k.split('\n')), { immediate: true })
 const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-elevated'
@@ -195,27 +191,23 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             <nav aria-label="Projects" class="py-1">
               <p v-if="!projects.length" class="px-2 text-sm text-muted">No projects yet</p>
               <ul>
-                <li v-for="p in projects" :key="p.id" class="relative" v-bind="dragAttrs('projects', p.id, projectKeys, reorderProjects)">
-                  <DropBar :at="bar('projects', p.id)" />
+                <li v-for="p in projects" :key="p.path" class="relative" v-bind="dragAttrs('projects', p.path, projectKeys, reorderProjects)">
+                  <DropBar :at="bar('projects', p.path)" />
                   <UContextMenu :items="projectItems(p)">
                     <div class="group relative">
                       <NuxtLink
-                        :to="`/?project=${p.id}`"
+                        :to="projectTo(p)"
                         class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
-                        :class="newIn('project', p.id) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
-                        :aria-current="newIn('project', p.id) ? 'page' : undefined"
-                      ><UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
+                        :class="newIn('project', p.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
+                        :aria-current="newIn('project', p.path) ? 'page' : undefined"
+                      ><UIcon :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
+                        <GitStat v-if="p.git && gitStats[p.path]" :branch="gitStats[p.path]?.branch" :stat="gitStats[p.path]" :cwd="p.path" />
                         <TreeBadge
-                          v-if="isCollapsed(`project:${p.id}`) && projectChats(p.id).length" :id="`pr-${p.id}-badge`" icon="i-lucide-message-square"
-                          :count="chatsBadge(projectChats(p.id), p.name).n" :tip="chatsBadge(projectChats(p.id), p.name).tip" :label="chatsBadge(projectChats(p.id), p.name).label"
-                          @click.stop.prevent="toggle(`project:${p.id}`, `pr-${p.id}-strip`)"
+                          v-if="isCollapsed(`project:${p.path}`) && projectChats(p.path).length" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
+                          :count="chatsBadge(projectChats(p.path), p.name).n" :tip="chatsBadge(projectChats(p.path), p.name).tip" :label="chatsBadge(projectChats(p.path), p.name).label"
+                          @click.stop.prevent="toggle(`project:${p.path}`, `pr-${p.path}-strip`)"
                         />
-                        <TreeBadge
-                          v-if="isCollapsed(`repos:${p.id}`) && p.repos.length" :id="`rs-${p.id}-badge`" icon="i-lucide-git-branch"
-                          :count="p.repos.length" :tip="`${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'}`" :label="`Show ${p.repos.length} ${p.repos.length === 1 ? 'repo' : 'repos'} of ${p.name}`"
-                          @click.stop.prevent="toggle(`repos:${p.id}`, `rs-${p.id}-strip`)"
-                        />
-                        <ChatBadge v-for="c in projectLive(p)" :key="c.id" :chat="c" />
+                        <ChatBadge v-for="c in projectLive(p.path)" :key="c.id" :chat="c" />
                       </NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
@@ -228,47 +220,10 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     </div>
                   </UContextMenu>
                   <TreeBranch
-                    v-if="projectChats(p.id).length && !isCollapsed(`project:${p.id}`)" :dom-id="`pr-${p.id}`" what="chats" :name="p.name" :level="1"
-                    collapsible @toggle="toggle(`project:${p.id}`, `pr-${p.id}-badge`)"
+                    v-if="projectChats(p.path).length && !isCollapsed(`project:${p.path}`)" :dom-id="`pr-${p.path}`" what="chats" :name="p.name" :level="1"
+                    collapsible @toggle="toggle(`project:${p.path}`, `pr-${p.path}-badge`)"
                   >
-                    <ChatGroup :chats="projectChats(p.id)" :label="p.name" :level-class="p.repos.length && !isCollapsed(`repos:${p.id}`) ? tree1cont : tree1" />
-                  </TreeBranch>
-                  <TreeBranch v-if="p.repos.length && !isCollapsed(`repos:${p.id}`)" :dom-id="`rs-${p.id}`" what="repos" :name="p.name" :level="1" collapsible @toggle="toggle(`repos:${p.id}`, `rs-${p.id}-badge`)">
-                    <li v-for="(r, i) in p.repos" :key="r.path" :class="tree1" v-bind="dragAttrs(`repos:${p.id}`, r.path, p.repos.map(x => x.path), k => reorderRepos(p.id, k))">
-                      <DropBar :at="bar(`repos:${p.id}`, r.path)" />
-                      <UContextMenu :items="repoItems(p, r.path)">
-                      <div class="group relative flex items-center">
-                        <NuxtLink
-                          :to="`/?cwd=${encodeURIComponent(r.path)}`"
-                          class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
-                          :class="newIn('cwd', r.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-muted'"
-                          :aria-current="newIn('cwd', r.path) ? 'page' : undefined"
-                          ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="min-w-0 truncate">{{ r.name }}</span>
-                          <GitStat :branch="gitStats[r.path]?.branch" :stat="gitStats[r.path]" :cwd="r.path" />
-                        <TreeBadge
-                          v-if="isCollapsed(`repo:${r.path}`) && repoChats(r.path).length" :id="`rp-${p.id}-${i}-badge`" icon="i-lucide-message-square"
-                          :count="chatsBadge(repoChats(r.path), r.name).n" :tip="chatsBadge(repoChats(r.path), r.name).tip" :label="chatsBadge(repoChats(r.path), r.name).label"
-                          @click.stop.prevent="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-strip`)"
-                        />
-                        <ChatBadge v-for="c in repoLive(r.path)" :key="c.id" :chat="c" />
-                        </NuxtLink>
-                        <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
-                          <UDropdownMenu :items="repoItems(p, r.path)" :content="{ align: 'end' }">
-                            <UButton
-                              icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${r.name}`"
-                              class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
-                            />
-                          </UDropdownMenu>
-                        </div>
-                      </div>
-                      </UContextMenu>
-                      <TreeBranch
-                        v-if="repoChats(r.path).length && !isCollapsed(`repo:${r.path}`)" :dom-id="`rp-${p.id}-${i}`" what="chats" :name="r.name" :level="2"
-                        collapsible @toggle="toggle(`repo:${r.path}`, `rp-${p.id}-${i}-badge`)"
-                      >
-                        <ChatGroup :chats="repoChats(r.path)" :label="r.name" :level-class="tree2" />
-                      </TreeBranch>
-                    </li>
+                    <ChatGroup :chats="projectChats(p.path)" :label="p.name" :level-class="tree1" />
                   </TreeBranch>
                 </li>
               </ul>
@@ -294,11 +249,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             <UButton icon="i-lucide-plus" color="neutral" variant="ghost" aria-label="New project" @click="openProjectForm()" />
           </UTooltip>
           <ul class="flex flex-col items-center gap-1">
-            <li v-for="p in projects" :key="p.id">
+            <li v-for="p in projects" :key="p.path">
               <UContextMenu :items="projectItems(p)">
                 <UTooltip :text="p.name" :content="{ side: 'right' }">
-                  <NuxtLink :to="`/?project=${p.id}`" :class="[railLink, (newIn('project', p.id)) && 'bg-primary/10 text-highlighted']" :aria-current="newIn('project', p.id) ? 'page' : undefined">
-                    <UIcon :name="`i-lucide-${p.icon ?? 'folder'}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ p.name }}</span>
+                  <NuxtLink :to="projectTo(p)" :class="[railLink, newIn('project', p.path) && 'bg-primary/10 text-highlighted']" :aria-current="newIn('project', p.path) ? 'page' : undefined">
+                    <UIcon :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`" class="size-4" aria-hidden="true" /><span class="sr-only">{{ p.name }}</span>
                   </NuxtLink>
                 </UTooltip>
               </UContextMenu>
@@ -345,12 +300,17 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             <UTooltip text="Usage" :content="{ side: collapsed ? 'right' : 'top' }">
               <UButton to="/usage" icon="i-lucide-chart-no-axes-column" color="neutral" variant="ghost" aria-label="Usage" />
             </UTooltip>
+            <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
+              <UButton icon="i-lucide-settings" color="neutral" variant="ghost" aria-label="Settings" @click="useSettingsModal().open()" />
+            </UTooltip>
           </div>
         </div>
       </template>
     </UDashboardSidebar>
     <slot />
     <TrustDialog />
+    <AddDialogs />
     <RowActionDialogs />
+    <SettingsModal />
   </UDashboardGroup>
 </template>

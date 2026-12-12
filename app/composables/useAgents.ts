@@ -1,23 +1,23 @@
-import type { Agent, AgentCreate, AgentPatch } from '#shared/types/agent'
+import type { Agent, AgentInput } from '#shared/types/agent'
 
-/** Shared agent list (sidebar), Call refresh() after create/update/delete. */
+/** Shared agent list (sidebar). Call refresh() after create/update/delete. */
 export const useAgents = () => {
   const agents = useState<Agent[]>('agents', () => [])
   const refresh = async () => {
     try { agents.value = await $fetch<Agent[]>('/api/agents') } catch { /* keep the stale list */ }
   }
-  const create = async (body: AgentCreate) => {
+  const create = async (body: AgentInput) => {
     const a = await $fetch<Agent>('/api/agents', { method: 'POST', body })
     void refresh()
     return a
   }
-  const update = async (id: string, patch: AgentPatch) => {
-    const a = await $fetch<Agent>(`/api/agents/${id}`, { method: 'PATCH', body: patch })
+  const update = async (id: string, patch: AgentInput) => {
+    const a = await $fetch<Agent>(`/api/agents/${encodeURIComponent(id)}`, { method: 'PUT', body: patch })
     void refresh()
     return a
   }
   const remove = async (id: string) => {
-    await $fetch(`/api/agents/${id}`, { method: 'DELETE' })
+    await $fetch(`/api/agents/${encodeURIComponent(id)}` as string, { method: 'DELETE' }) // string: the typed route union has `order` (PUT only)
     await refresh()
   }
   /** Optimistic: `ids` = the agents in the new order. */

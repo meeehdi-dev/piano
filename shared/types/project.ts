@@ -1,11 +1,13 @@
 /** DTOs shared by the projects API (server/api/projects/**) and the UI. */
 
-export interface ProjectRepo { path: string; name: string }
-
-export interface Project { id: string; name: string; createdAt: number; updatedAt: number; icon: string | null; repos: ProjectRepo[]
-  /** The project's own folder `<DATA_DIR>/projects/<id>` (project-level chats run here; created on first use). */
-  cwd: string
-}
+/** A registered folder. URL id = encodeURIComponent(path). */
+export interface Project { path: string; name: string; icon: string | null; position: number
+  /** Folder is a git top-level (set at add time): git status, worktrees and fetch apply only then. */
+  git: boolean }
+export interface ProjectCreate { path: string; name?: string; icon?: string | null }  // POST /api/projects → Project
+export interface ProjectPatch { name?: string; icon?: string | null }                   // PATCH /api/projects/:id → Project
+export interface ProjectReorder { paths: string[] }                                     // PUT /api/projects/order → { ok: true }; every path once
+export interface MkdirRequest { parent: string; name: string }                          // POST /api/fs/mkdir → { path: string }
 
 /** GET /api/status */
 export interface PianoStatus { pi: { version: string; found?: boolean }; chatsCwd?: string

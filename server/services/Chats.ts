@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Queue, Schema, Stream } from 'effect'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, watch as fsWatch } from 'node:fs'
+import { existsSync, readFileSync, watch as fsWatch } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import type {
@@ -11,6 +11,7 @@ import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
 import { Agents } from './Agents'
+import { isSidebarAgent, type Agent } from '../../shared/types/agent'
 import { Db } from './Db'
 import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
@@ -60,7 +61,7 @@ export interface MakeChatsDeps {
   sessions: Context.Service.Shape<typeof Sessions>
   pi: PiApi
   projects: Context.Service.Shape<typeof Projects>
-  agents: Pick<Context.Service.Shape<typeof Agents>, 'list' | 'byCwd'>
+  agents: Pick<Context.Service.Shape<typeof Agents>, 'list' | 'byCwd' | 'stamp'>
   chatsCwd: string
   /** Worktrees live in `<dataDir>/worktrees/<repo name>/<branch>`. */
   dataDir: string
@@ -83,7 +84,7 @@ export const makeChats = (d: MakeChatsDeps) => {
   const located = new Map<string, Loc>()
   /** File size our process last left behind; a different size when idle = another writer appended. */
   const lastSize = new Map<string, number>()
-  /** AGENTS.md text a project-folder process was spawned with (pi reads context files only at startup). */
+  /** Folder AGENTS.md text + agent config stamp (pi-config generation, body/tools) an agent-folder process was spawned with (pi reads them only at startup). */
   const agentsSeen = new Map<string, string>()
   const tracked = new Set<string>()
   /** requestId → response: a retried POST must not prompt twice. */
@@ -94,15 +95,17 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- lookup -------------------------------------------------------------------------------
 
-  interface Known { cwd: string; repo?: string; branch?: string; missing?: true; projectId?: string; agent?: string }
+  interface Known { cwd: string; project?: string; branch?: string; missing?: true; agent?: string }
 
 
-  /** Agent folders + every project folder, repo and worktree. Anything else (deleted agents/projects, repos no longer in a project) is hidden. */
+  /** Agent folders + every project folder and its worktrees. Anything else (deleted agents/projects) is hidden. */
   const knownCwds: Effect.Effect<Known[]> = Effect.gen(function*() {
-    const l: Known[] = yield* projects.cwds().pipe(Effect.orElseSucceed((): Known[] => []))
-    const ag = yield* agents.list().pipe(Effect.orElseSucceed(() => [] as { id: string; cwd: string }[]))
+    const ps = yield* projects.list().pipe(Effect.orElseSucceed(() => []))
+    const wts = (yield* projects.cwds().pipe(Effect.orElseSucceed(() => []))).filter((c) => c.branch)
+    const l: Known[] = [...ps.map((p): Known => ({ cwd: p.path, project: p.path })), ...wts.map((c): Known => ({ cwd: c.cwd, project: c.project, branch: c.branch, ...(c.missing ? { missing: true as const } : {}) }))]
+    const ag = yield* agents.list().pipe(Effect.orElseSucceed(() => [] as Agent[]))
     const taken = new Set(l.map((c) => c.cwd))
-    return [...l, ...ag.filter((a) => !taken.has(a.cwd)).map((a): Known => ({ cwd: a.cwd, agent: a.id }))]
+    return [...l, ...ag.filter((a) => isSidebarAgent(a) && !taken.has(a.folder)).map((a): Known => ({ cwd: a.folder, agent: a.id }))]
   })
 
   /** A pending chat whose file never appeared (prompt failed or was handled elsewhere) must not linger. */
@@ -179,14 +182,14 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- list / get / entries ---------------------------------------------------------------------
 
-  const list = (projectId?: string) =>
+  const list = (projectPath?: string) =>
     Effect.gen(function*() {
       const all = yield* knownCwds
-      if (projectId) yield* projects.get(projectId) // NotFound for an unknown project
-      const known = projectId ? all.filter((k) => k.projectId === projectId) : all
+      if (projectPath) yield* projects.get(projectPath) // NotFound for an unknown project
+      const known = projectPath ? all.filter((k) => k.project === projectPath) : all
       const tag = (cwd: string) => {
         const k = known.find((x) => x.cwd === cwd)
-        return { cwd, ...(k?.agent ? { agent: k.agent } : {}), ...(k?.projectId && !k.repo ? { project: k.projectId } : {}), ...(k?.repo ? { repo: k.repo } : {}), ...(k?.branch ? { branch: k.branch } : {}), ...(k?.missing ? { missing: true as const } : {}) }
+        return { cwd, ...(k?.agent ? { agent: k.agent } : {}), ...(k?.project ? { project: k.project } : {}), ...(k?.branch ? { branch: k.branch } : {}), ...(k?.missing ? { missing: true as const } : {}) }
       }
       const cwds = known.map((k) => k.cwd)
       expirePending()
@@ -220,7 +223,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         id, title: view.info?.title ?? 'New chat', cwd, model: view.info?.model ?? null,
         context: { tokens: view.info?.contextTokens ?? 0, autoCompact: pi.autoCompact() },
         prompts: promptHistory(view.messages.length ? view.messages.filter((m) => m.role === 'user').map((m) => m.parts.flatMap((x) => x.type === 'text' ? [x.text] : []).join('\n')) : [pending.get(id)?.text ?? '']), // pending chats: file not written yet
-        ...(proj ? { project: { id: proj.project.id, name: proj.project.name, icon: proj.project.icon } } : {}),
+        ...(proj ? { project: { path: proj.project.path, name: proj.project.name, icon: proj.project.icon, git: proj.project.git } } : {}),
         ...(agent ? { agent } : {}),
       }
       return detail
@@ -273,24 +276,23 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   // ---- mutations ----------------------------------------------------------------------------------------
 
-  /** Where a chat may live: an agent's folder (also the Chats folder when it is one), a project's own folder or one of its repos (never a worktree). */
-  type Kind = 'agent' | 'repo' | 'folder' | undefined
+  /** Where a chat may live: an agent's folder (also the Chats folder when it is one) or a project folder (never a worktree). */
+  type Kind = 'agent' | 'project' | undefined
   const cwdKind = (cwd: string): Effect.Effect<Kind> =>
     projects.byCwd(cwd).pipe(
-      Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch ? undefined : h.repo ? 'repo' : 'folder')
+      Effect.flatMap((h): Effect.Effect<Kind, unknown> => h ? Effect.succeed(h.branch ? undefined : 'project')
         : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? 'agent' : undefined)))),
       Effect.orElseSucceed(() => undefined))
   const cwdAllowed = (cwd: string) => cwdKind(cwd).pipe(Effect.map((k) => !!k))
-  const mkFolder = (cwd: string) => Effect.try({ try: () => { mkdirSync(cwd, { recursive: true }) }, catch: () => new BadRequest({ message: 'Could not create the project folder' }) })
 
   /**
-   * The AGENTS.md text a process spawned in `cwd` would load: synced (written) for a project folder, read-only
-   * for an agent folder ('' when missing); undefined otherwise (repos/worktrees never get one).
+   * What a process spawned in `cwd` would load: the folder AGENTS.md text ('' when missing, read-only) plus the agent config stamp
+   * for an agent folder; for a project only the global stamp (its AGENTS.md is the owner's, never tracked).
    */
   const syncFolder = (cwd: string) =>
     projects.byCwd(cwd).pipe(
-      Effect.flatMap((h): Effect.Effect<string | undefined, unknown> => h ? (h.repo ? Effect.succeed(undefined) : projects.syncAgents(h.project.id))
-        : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? readAgentsFile(a.cwd) : undefined)))),
+      Effect.flatMap((h): Effect.Effect<string | undefined, unknown> => h ? Effect.succeed(agents.stamp())
+        : agents.byCwd(cwd).pipe(Effect.map((a) => (a ? `${agents.stamp(a)}\0${readAgentsFile(a.folder)}` : undefined)))),
       Effect.orElseSucceed(() => undefined))
   const readAgentsFile = (dir: string) => { try { return readFileSync(join(dir, 'AGENTS.md'), 'utf8') } catch { return '' } }
 
@@ -309,10 +311,8 @@ export const makeChats = (d: MakeChatsDeps) => {
       const { text, cwd, model } = a
       const raw = a.title ?? text
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder, a project folder or a project repo' })
-      let agentsText: string | undefined
-      if (kind === 'folder') yield* mkFolder(cwd)
-      if (kind === 'folder' || kind === 'agent') agentsText = yield* syncFolder(cwd)
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder or a project folder' })
+      const agentsText = yield* syncFolder(cwd)
       // Only set the model when the picker differs from pi's defaults.
       const def = pi.defaults()
       const differs = !!model && (!def || def.provider !== model.provider || def.modelId !== model.modelId
@@ -369,12 +369,10 @@ export const makeChats = (d: MakeChatsDeps) => {
     const as = yield* agents.list().pipe(Effect.orElseSucceed(() => []))
     const ps = yield* projects.list().pipe(Effect.orElseSucceed(() => []))
     return (s: ChatSummary) => {
-      if (s.repo) {
-        const p = ps.find((x) => x.repos.some((r) => r.path === s.repo))
-        const base = p ? `${p.name}/${p.repos.find((r) => r.path === s.repo)!.name}` : basename(s.repo)
+      if (s.project) {
+        const base = ps.find((p) => p.path === s.project)?.name ?? basename(s.project)
         return s.branch ? `${base}@${s.branch}` : base
       }
-      if (s.project) return `${ps.find((p) => p.id === s.project)?.name ?? s.project} (folder)`
       return as.find((a) => a.id === s.agent)?.name ?? ''
     }
   })
@@ -702,13 +700,13 @@ export const makeChats = (d: MakeChatsDeps) => {
       }).pipe(Effect.ensuring(Effect.sync(() => { moving.delete(id) })))
     })
 
-  /** Fork a repo chat into a new worktree on `body.branch`; the old chat is trashed. */
+  /** Fork a git project chat into a new worktree on `body.branch`; the old chat is trashed. */
   const moveToWorktree = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const loc = yield* locate(id)
       const h = yield* projects.byCwd(loc.cwd).pipe(Effect.orElseSucceed(() => undefined))
-      if (!h || h.branch || h.repo !== loc.cwd) return yield* new BadRequest({ message: 'Only repo chats can move to a worktree' })
-      const repo = h.repo
+      if (!h || h.branch || !h.project.git || h.project.path !== resolve(loc.cwd)) return yield* new BadRequest({ message: 'Only git project chats can move to a worktree' })
+      const repo = h.project.path
       const branch = yield* need(() => str((body as Record<string, unknown> | null)?.branch, 'branch', 200).trim())
       // before checkBranch: existsSync(path) runs first below, and '..' would resolve outside worktrees/
       if (/^\.+$/.test(branch)) return yield* new BadRequest({ message: 'Invalid branch name' })
@@ -731,17 +729,17 @@ export const makeChats = (d: MakeChatsDeps) => {
       }), (path) => `(the worktree was left at ${path})`).pipe(Effect.tap(() => Effect.sync(() => { retry.delete(id) })))
     })
 
-  /** Fork a chat into another allowed cwd (agent folder, project folder or project repo); the old chat is trashed. Body `{ cwd }`. */
+  /** Fork a chat into another allowed cwd (agent folder or project folder); the old chat is trashed. Body `{ cwd }`. */
   const moveTo = (id: string, body: unknown) =>
     Effect.gen(function*() {
       const c = (body as Record<string, unknown> | null)?.cwd
       if (typeof c !== 'string' || !c.startsWith('/')) return yield* new BadRequest({ message: 'cwd must be an absolute path' })
       const cwd = resolve(c)
       const kind = yield* cwdKind(cwd)
-      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder, a project folder or a project repo' })
+      if (!kind) return yield* new BadRequest({ message: 'cwd must be an agent folder or a project folder' })
       const loc = yield* locate(id)
       if (resolve(loc.cwd) === cwd) return yield* new BadRequest({ message: 'The chat is already there' })
-      return yield* forkMove(id, loc, () => (kind === 'folder' ? mkFolder(cwd) : Effect.void).pipe(Effect.as(cwd)))
+      return yield* forkMove(id, loc, () => Effect.succeed(cwd))
     })
 
   /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. */
@@ -749,8 +747,8 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function*() {
       const loc = yield* locate(id)
       const h = yield* projects.byCwd(loc.cwd).pipe(Effect.orElseSucceed(() => undefined))
-      if (!h?.repo || !h.branch || h.repo === loc.cwd) return yield* new BadRequest({ message: 'Only worktree chats can be closed' })
-      const { repo, branch } = h
+      if (!h?.branch) return yield* new BadRequest({ message: 'Only worktree chats can be closed' })
+      const { branch } = h; const repo = h.project.path
       const path = loc.cwd
       let branchKept: string | undefined
       const r = yield* forkMove(id, loc, () => Effect.gen(function*() {

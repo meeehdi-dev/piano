@@ -1,7 +1,7 @@
 import { Projects } from '../../services/Projects'
 
-// Removes piano rows only; repos on disk are left alone.
+// [id] = encodeURIComponent(project path). Removes piano's row only; the folder is left alone.
 export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id') ?? ''
-  return await run(Projects.use((p) => p.remove(id)), event)
+  const path = getRouterParam(event, 'id', { decode: true }) ?? ''
+  return await run(Projects.use((p) => p.remove(path)), event)
 })

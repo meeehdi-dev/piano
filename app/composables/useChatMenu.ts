@@ -21,7 +21,6 @@ export const useChatMenu = () => {
   const moveToTarget = useState('ra-moveto-target', () => '')
   const moveToError = useState('ra-moveto-error', () => '')
   const moveToToken = useState('ra-moveto-token', () => 0)
-  const chatsCwd = useState('ra-chats-cwd', () => '')
 
   const askEditChat = (chat: ChatSummary, onDone?: () => unknown) => {
     editChat.value = { chat, onDone }
@@ -35,7 +34,6 @@ export const useChatMenu = () => {
     moveToTarget.value = ''
     moveToError.value = ''
     moveToToken.value++
-    if (!chatsCwd.value) void $fetch<{ chatsCwd?: string }>('/api/status').then(s => { chatsCwd.value = s.chatsCwd ?? '' }).catch(() => {})
   }
   const askDeleteChat = (chat: ChatSummary, onDone?: () => unknown) => { chatPending.value = { chat, onDone } }
   const askMoveChat = (chat: ChatSummary, onDone?: () => unknown) => {
@@ -62,13 +60,13 @@ export const useChatMenu = () => {
     ] : []),
     { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
     { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
-    ...(c.repo && !c.branch && projects.value.some(p => p.repos.some(r => r.path === c.repo)) ? [{ label: 'Move to worktree…', icon: 'i-lucide-git-fork', onSelect: () => askMoveChat(c, onDone) }] : []),
+    ...(c.project && !c.branch && c.cwd === c.project && projects.value.find(p => p.path === c.project)?.git ? [{ label: 'Move to worktree…', icon: 'i-lucide-git-fork', onSelect: () => askMoveChat(c, onDone) }] : []),
     ...(c.branch ? [c.missing
-      ? { label: 'Move back to repo…', icon: 'i-lucide-undo-2', onSelect: () => askCloseWorktree(c, onDone) }
+      ? { label: 'Move back to project…', icon: 'i-lucide-undo-2', onSelect: () => askCloseWorktree(c, onDone) }
       : { label: 'Close worktree…', icon: 'i-lucide-git-branch-minus', disabled: !(gitStats.value[c.cwd]?.merged && gitStats.value[c.cwd]?.files === 0), onSelect: () => askCloseWorktree(c, onDone) }] : []),
     { label: 'Copy id', icon: 'i-lucide-copy', onSelect: () => { void copyId(c) } },
     { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteChat(c, onDone) },
   ]]
 
-  return { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems }
+  return { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems }
 }

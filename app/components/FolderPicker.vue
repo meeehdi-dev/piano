@@ -2,7 +2,7 @@
 import type { DirListing } from '#shared/types/project'
 
 const open = defineModel<boolean>('open', { default: false })
-const props = defineProps<{ exclude: string[]; busy: boolean; folder?: boolean }>()
+const props = defineProps<{ exclude: string[]; busy: boolean }>()
 const emit = defineEmits<{ select: [path: string] }>()
 
 const listing = ref<DirListing | null>(null)
@@ -44,6 +44,9 @@ watch(open, (v) => {
   filter.value = ''
   pressed.value = ''
   listing.value = null
+  creating.value = false
+  newName.value = ''
+  mkError.value = ''
   load()
 })
 watch(() => props.busy, (b) => { if (!b) pressed.value = '' })
@@ -66,6 +69,25 @@ const shown = computed(() => {
   const all = listing.value?.entries ?? []
   return q ? all.filter(e => e.name.toLowerCase().includes(q)) : all
 })
+const creating = ref(false)
+const newName = ref('')
+const mkError = ref('')
+const mkBusy = ref(false)
+async function mkdir() {
+  const parent = listing.value?.path
+  const name = newName.value.trim()
+  if (!parent || !name || mkBusy.value) return
+  mkBusy.value = true
+  mkError.value = ''
+  try {
+    const r = await $fetch<{ path: string }>('/api/fs/mkdir', { method: 'POST', body: { parent, name } })
+    creating.value = false
+    newName.value = ''
+    go(r.path)
+  } catch (e) {
+    mkError.value = apiError(e, 'Could not create the folder.').message
+  } finally { mkBusy.value = false }
+}
 const added = (p: string) => props.exclude.includes(p)
 function add(path: string) {
   pressed.value = path
@@ -74,7 +96,7 @@ function add(path: string) {
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="folder ? 'Choose a folder' : 'Add a repo'" :description="folder ? 'Pick an existing folder on this Mac.' : 'Pick a git repository on this Mac.'">
+  <UModal v-model:open="open" title="Choose a folder" description="Pick a folder on this Mac, or create a new one.">
     <template #body>
       <div class="flex flex-col gap-3">
         <div class="flex items-center gap-2">
@@ -94,7 +116,13 @@ function add(path: string) {
         <div class="flex flex-wrap items-center gap-3">
           <UInput v-model="filter" placeholder="Filter folders" aria-label="Filter folders" icon="i-lucide-search" class="min-w-0 flex-1" />
           <UCheckbox v-model="showHidden" label="Show hidden folders" @update:model-value="load(listing?.path)" />
+          <UButton icon="i-lucide-folder-plus" label="New folder" color="neutral" variant="soft" size="sm" :disabled="!listing" @click="creating = !creating; mkError = ''" />
         </div>
+        <form v-if="creating" class="flex gap-2" @submit.prevent="mkdir">
+          <UInput v-model="newName" placeholder="Folder name" aria-label="New folder name" autofocus class="min-w-0 flex-1" />
+          <UButton type="submit" label="Create" :loading="mkBusy" :disabled="!newName.trim()" />
+        </form>
+        <p v-if="mkError" role="alert" class="text-sm text-error">{{ mkError }}</p>
 
         <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
 
@@ -110,7 +138,6 @@ function add(path: string) {
                 <UIcon :name="e.isRepo ? 'i-lucide-git-branch' : 'i-lucide-folder'" class="size-4 shrink-0" />
                 <span class="truncate">{{ e.name }}</span>
               </button>
-              <template v-if="folder || e.isRepo">
                 <UButton
                   v-if="added(e.path)" label="Added" size="xs" color="neutral" variant="soft" disabled class="mr-2"
                 />
@@ -119,7 +146,6 @@ function add(path: string) {
                   :loading="busy && pressed === e.path" :disabled="busy && pressed !== e.path"
                   @click.stop="add(e.path)"
                 />
-              </template>
             </li>
           </ul>
         </div>
@@ -131,7 +157,7 @@ function add(path: string) {
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancel" color="neutral" variant="soft" @click="open = false" />
         <UButton
-          v-if="(folder || listing?.isRepo) && listing && !added(listing.path)" :label="folder ? 'Use this folder' : 'Add this folder'"
+          v-if="listing && !added(listing.path)" label="Use this folder"
           :loading="busy && pressed === listing.path" :disabled="busy && pressed !== listing.path"
           @click="add(listing.path)"
         />

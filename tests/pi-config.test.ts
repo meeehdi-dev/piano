@@ -1,0 +1,119 @@
+import { Effect } from 'effect'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { makePiConfig, writeFileAtomic } from '../server/services/PiConfig'
+
+const setup = () => {
+  const root = mkdtempSync(join(tmpdir(), 'piano-piconfig-'))
+  const agentDir = join(root, 'agent')
+  mkdirSync(agentDir)
+  const c = makePiConfig({ agentDir, dataDir: join(root, 'data') })
+  const settings = join(agentDir, 'settings.json')
+  return { agentDir, c, settings, run: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(e)).catch(() => undefined), ok: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e) }
+}
+const tag = async <A, E>(e: Effect.Effect<A, E>) => ((await Effect.runPromise(Effect.flip(e))) as { _tag: string })._tag
+
+describe('writeFileAtomic', () => {
+  it('writes through a symlink: the link stays, the real file changes', () => {
+    const s = setup()
+    const real = join(mkdtempSync(join(tmpdir(), 'piano-real-')), 'AGENTS.md')
+    writeFileSync(real, 'old')
+    const link = join(s.agentDir, 'AGENTS.md'); symlinkSync(real, link)
+    writeFileAtomic(link, 'new')
+    expect(lstatSync(link).isSymbolicLink()).toBe(true)
+    expect(readFileSync(real, 'utf8')).toBe('new')
+    writeFileAtomic(join(s.agentDir, 'fresh.md'), 'x') // missing file: plain create
+    expect(readFileSync(join(s.agentDir, 'fresh.md'), 'utf8')).toBe('x')
+  })
+})
+
+describe('settings', () => {
+  it('patches allow-listed keys, keeps unknown and nested keys, null deletes', async () => {
+    const s = setup()
+    writeFileSync(s.settings, JSON.stringify({ packages: ['a'], retry: { provider: { maxRetries: 0 }, maxRetries: 5 }, modelOverrides: { x: 1 } }))
+    const r = await s.ok(s.c.settings.patch({ defaultModel: 'm', retry: { enabled: false, maxRetries: null } }))
+    expect(r.settings).toMatchObject({ defaultModel: 'm', retry: { enabled: false, maxRetries: null } })
+    expect(JSON.parse(readFileSync(s.settings, 'utf8'))).toEqual({ packages: ['a'], retry: { provider: { maxRetries: 0 }, enabled: false }, modelOverrides: { x: 1 }, defaultModel: 'm' })
+    expect(readFileSync(s.settings, 'utf8').endsWith('}\n')).toBe(true)
+    await s.ok(s.c.settings.patch({ defaultModel: null }))
+    expect(JSON.parse(readFileSync(s.settings, 'utf8')).defaultModel).toBeUndefined()
+    expect(existsSync(`${s.settings}.lock`)).toBe(false)
+  })
+  it('rejects non-allow-listed keys and bad values (400)', async () => {
+    const s = setup()
+    expect(await tag(s.c.settings.patch({ packages: [] }))).toBe('BadRequest')
+    expect(await tag(s.c.settings.patch({ retry: { provider: 1 } }))).toBe('BadRequest')
+    expect(await tag(s.c.settings.patch({ steeringMode: 'x' }))).toBe('BadRequest')
+    expect(existsSync(s.settings)).toBe(false)
+  })
+  it('broken JSON → 409 and the file is untouched', async () => {
+    const s = setup()
+    writeFileSync(s.settings, '{ nope')
+    expect(await tag(s.c.settings.patch({ defaultModel: 'm' }))).toBe('Conflict')
+    expect(readFileSync(s.settings, 'utf8')).toBe('{ nope')
+    expect(s.c.settings.get().error).toBeTruthy()
+  })
+  it('busy lock → 409; stale lock is removed', async () => {
+    const s = setup()
+    const lock = `${s.settings}.lock`
+    mkdirSync(lock)
+    expect(await tag(s.c.settings.patch({ defaultModel: 'm' }))).toBe('Conflict')
+    const old = new Date(Date.now() - 20_000)
+    utimesSync(lock, old, old)
+    await s.ok(s.c.settings.patch({ defaultModel: 'm' }))
+    expect(JSON.parse(readFileSync(s.settings, 'utf8')).defaultModel).toBe('m')
+  })
+})
+
+describe('files', () => {
+  it('AGENTS.md round-trips and bumps generation', async () => {
+    const s = setup()
+    expect(s.c.instructions.get().text).toBe('')
+    const g = s.c.generation()
+    await s.ok(s.c.instructions.put('hi'))
+    expect(s.c.instructions.get().text).toBe('hi')
+    expect(s.c.generation()).toBe(g + 1)
+    expect(await tag(s.c.instructions.put(5))).toBe('BadRequest')
+  })
+  it('skills: create, validate, update, delete the folder', async () => {
+    const s = setup()
+    const text = '---\nname: my-skill\ndescription: Does it\n---\n\nSteps\n'
+    expect((await s.ok(s.c.skills.create({ name: 'my-skill', text }))).body).toBe('Steps')
+    expect(await tag(s.c.skills.create({ name: 'my-skill', text }))).toBe('BadRequest')
+    expect(await tag(s.c.skills.create({ name: '../x', text }))).toBe('BadRequest')
+    expect(await tag(s.c.skills.update('my-skill', { text: '---\nname: other\ndescription: d\n---\n' }))).toBe('BadRequest')
+    await s.ok(s.c.skills.update('my-skill', { text: text + 'more\n' }))
+    expect(existsSync(join(s.agentDir, 'skills/my-skill/SKILL.md'))).toBe(true)
+    await s.ok(s.c.skills.remove('my-skill'))
+    expect(existsSync(join(s.agentDir, 'skills/my-skill'))).toBe(false)
+    expect(await tag(s.c.skills.get('my-skill'))).toBe('NotFound')
+  })
+  it('prompts: update splices description and keeps other keys', async () => {
+    const s = setup()
+    mkdirSync(join(s.agentDir, 'prompts'))
+    writeFileSync(join(s.agentDir, 'prompts/p.md'), '---\ndescription: old\nargument-hint: <x>\n---\n\nbody\n')
+    await s.ok(s.c.prompts.update('p', { description: 'new', body: 'b2' }))
+    expect(readFileSync(join(s.agentDir, 'prompts/p.md'), 'utf8')).toBe('---\ndescription: new\nargument-hint: <x>\n---\n\nb2\n')
+    await s.ok(s.c.prompts.create({ name: 'q', description: 'd', body: 'x' }))
+    expect((await s.ok(s.c.prompts.list())).map((p) => p.name)).toEqual(['p', 'q'])
+  })
+  it('agents: parse, error listing, update keeps unknown keys, rename, delete', async () => {
+    const s = setup()
+    mkdirSync(join(s.agentDir, 'agents'))
+    writeFileSync(join(s.agentDir, 'agents/bad.md'), '---\nname: bad\n---\nx\n')
+    writeFileSync(join(s.agentDir, 'agents/sub.md'), '---\nname: sub\ndescription: D\nmode: subagent\ntools: read, bash\nextra: keep\n---\n\nHello\n')
+    const list = await s.ok(s.c.agents.list())
+    expect(list.find((a) => a.id === 'bad')?.error).toBeTruthy()
+    expect(list.find((a) => a.id === 'sub')).toMatchObject({ mode: 'subagent', tools: ['read', 'bash'], instructions: 'Hello', cwd: null })
+    const u = await s.ok(s.c.agents.update('sub', { name: 'sub2', description: 'D2', mode: 'primary', cwd: '/x', instructions: 'Bye' }))
+    expect(u).toMatchObject({ id: 'sub2', mode: 'primary', cwd: '/x', folder: '/x', tools: null, instructions: 'Bye' })
+    const t = readFileSync(join(s.agentDir, 'agents/sub2.md'), 'utf8')
+    expect(t).toContain('extra: keep')
+    expect(existsSync(join(s.agentDir, 'agents/sub.md'))).toBe(false)
+    expect(await tag(s.c.agents.create({ name: 'sub2', description: 'x' }))).toBe('BadRequest')
+    await s.ok(s.c.agents.remove('sub2'))
+    expect(existsSync(join(s.agentDir, 'agents/sub2.md'))).toBe(false)
+  })
+})

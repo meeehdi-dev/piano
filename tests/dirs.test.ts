@@ -1,9 +1,9 @@
 import { Effect } from 'effect'
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listDirs } from '../server/utils/dirs'
+import { listDirs, makeDir } from '../server/utils/dirs'
 
 let root: string
 let outside: string
@@ -76,5 +76,30 @@ describe('listDirs', () => {
   it.skipIf(process.getuid?.() === 0)('permission denied', async () => {
     mkdirSync(join(root, 'locked')); chmodSync(join(root, 'locked'), 0)
     expect((await bad(join(root, 'locked'))).message).toBe('Permission denied')
+  })
+})
+
+describe('makeDir', () => {
+  const mk = (parent: unknown, name: unknown) => Effect.runPromise(makeDir(parent, name, { root }))
+  const mkBad = async (parent: unknown, name: unknown) => (await Effect.runPromise(Effect.flip(makeDir(parent, name, { root })))) as any
+
+  it('creates a subfolder (0755) and returns its path', async () => {
+    expect(await mk(root, ' new ')).toEqual({ path: join(root, 'new') })
+    expect(statSync(join(root, 'new')).mode & 0o777).toBe(0o755)
+  })
+
+  it('refuses bad names, existing folders, relative parents and parents outside the root', async () => {
+    mkdirSync(join(root, 'a'))
+    for (const n of ['', '  ', '.', '..', 'x/y', 'a\0b', 'a'.repeat(256), 'a', 5])
+      expect((await mkBad(root, n))._tag).toBe('BadRequest')
+    expect((await mkBad('rel', 'x'))._tag).toBe('BadRequest')
+    expect((await mkBad(outside, 'x'))._tag).toBe('BadRequest')
+    expect((await mkBad(join(root, '..'), 'x'))._tag).toBe('BadRequest')
+    expect(existsSync(join(outside, 'x'))).toBe(false)
+  })
+
+  it('refuses a file as parent', async () => {
+    writeFileSync(join(root, 'f'), '')
+    expect((await mkBad(join(root, 'f'), 'x'))._tag).toBe('BadRequest')
   })
 })

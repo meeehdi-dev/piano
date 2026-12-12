@@ -2,10 +2,7 @@ import { Effect } from 'effect'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { makeDb, migrate } from '../server/services/Db'
-import { makeProjects } from '../server/services/Projects'
 import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isMerged, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees } from '../server/utils/git'
 import { fakeGit } from './fake-git'
 
@@ -67,28 +64,6 @@ describe('addWorktree', () => {
     g.on('worktree add', fail('fatal: nope')); g.on('worktree list', fail(''))
     expect((await bad(addWorktree('/r', join(tmp(), 'x'), 'b'))).message).toBe('fatal: nope')
     expect((await bad(listWorktrees('/r'))).message).toBe('git worktree list failed')
-  })
-})
-
-describe('Projects worktrees', () => {
-  it('byCwd resolves worktrees; removed ones stay listed as missing', async () => {
-    const dir = tmp(); const repo = join(dir, 'repo'); const wt = join(dir, 'wt')
-    const { g, go } = fake()
-    mkdirSync(repo); g.repos.add(repo)
-    const raw = new DatabaseSync(':memory:'); migrate(raw); migrate(raw)
-    const p = makeProjects(makeDb(raw), dir, g.exec)
-    const proj = await go(p.create('x')); await go(p.addRepo(proj.id, repo))
-    await go(addWorktree(repo, wt, 'feat'))
-    const h = await go(p.byCwd(wt))
-    expect([h?.project.id, h?.repo, h?.branch]).toEqual([proj.id, repo, 'feat'])
-    await go(Effect.sync(() => { g.worktrees.length = 0; rmSync(wt, { recursive: true }) }))
-    const p2 = makeProjects(makeDb(raw), dir, g.exec) // fresh cache
-    expect((await go(p2.cwds())).filter((c) => c.repo)).toEqual([
-      { cwd: repo, repo, head: 'main', projectId: proj.id },
-      { cwd: wt, repo, branch: 'feat', missing: true, projectId: proj.id },
-    ])
-    await go(p2.removeRepo(proj.id, repo))
-    expect(raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 0 })
   })
 })
 

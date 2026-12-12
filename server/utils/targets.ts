@@ -1,11 +1,11 @@
 import { Effect } from 'effect'
 import { resolve } from 'node:path'
 import type { ChatTarget } from '../../shared/types/chat'
-import type { Agent } from '../../shared/types/agent'
+import { isSidebarAgent, type Agent } from '../../shared/types/agent'
 import type { Project } from '../../shared/types/project'
 
 /**
- * Where the `new_chat` tool may start a chat: agents, then per project its folder and its repos.
+ * Where the `new_chat` tool may start a chat: agents, then projects.
  * No worktrees (each holds exactly one chat) and no git calls.
  */
 export const listTargets = <E1, E2>(
@@ -16,11 +16,8 @@ export const listTargets = <E1, E2>(
     const as = yield* agents.list()
     const ps = yield* projects.list()
     return [
-      ...as.map((a): ChatTarget => ({ id: `agent:${a.id}`, label: a.name, kind: 'agent', cwd: a.cwd })),
-      ...ps.flatMap((p): ChatTarget[] => [
-        { id: `project:${p.id}`, label: `${p.name} (folder)`, kind: 'project', cwd: p.cwd },
-        ...p.repos.map((r): ChatTarget => ({ id: `repo:${p.id}:${r.name}`, label: `${p.name}/${r.name}`, kind: 'repo', cwd: r.path })),
-      ]),
+      ...as.filter(isSidebarAgent).map((a): ChatTarget => ({ id: `agent:${a.id}`, label: a.name, kind: 'agent', cwd: a.folder })),
+      ...ps.map((p): ChatTarget => ({ id: `project:${p.path}`, label: p.name, kind: 'project', cwd: p.path })),
     ]
   })
 

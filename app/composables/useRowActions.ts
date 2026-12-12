@@ -8,7 +8,7 @@ export const useRowActions = () => {
   const route = useRoute()
   const { remove: removeChat, moveToWorktree, closeWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
   const { guard } = useTrust()
-  const { projects, refresh: refreshProjects, refreshGit, reorder: reorderProjects, reorderRepos } = useProjects()
+  const { projects, refresh: refreshProjects, refreshGit, reorder: reorderProjects } = useProjects()
   const { agents, remove: removeAgent, reorder: reorderAgents } = useAgents()
   /** Move up / down items for `key` within `keys`. */
   const moveItems = (keys: string[], key: string, reorder: (k: string[]) => unknown) => [
@@ -16,22 +16,15 @@ export const useRowActions = () => {
     { label: 'Move down', icon: 'i-lucide-arrow-down', disabled: keys.at(-1) === key, onSelect: () => { const n = shiftKey(keys, key, 1); if (n) void reorder(n) } },
   ]
 
-  const { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, chatsCwd, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
+  const { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
   const chatDeleting = useState('ra-chat-deleting', () => false)
   const projectPending = useState<Project | undefined>('ra-project-delete')
   const projectDeleting = useState('ra-project-deleting', () => false)
-  const formOpen = useState('ra-form-open', () => false)
-  const formToken = useState('ra-form-token', () => 0) // bumps on each open
-  const formProject = useState<Project | undefined>('ra-form-project')
-  const pickerProject = useState<Project | undefined>('ra-picker-project')
-  const pickerOpen = useState('ra-picker-open', () => false)
-  const pickerBusy = useState('ra-picker-busy', () => false)
+  const { projectAddOpen, projectEdit } = useAddDialogs()
+  const settingsModal = useSettingsModal()
 
   const agentPending = useState<Agent | undefined>('ra-agent-delete')
   const agentDeleting = useState('ra-agent-deleting', () => false)
-  const agentFormOpen = useState('ra-agent-form-open', () => false)
-  const agentFormToken = useState('ra-agent-form-token', () => 0)
-  const formAgent = useState<Agent | undefined>('ra-agent-form-agent')
 
   const moveBusy = useState('ra-move-busy', () => false)
   const editSaving = useState('ra-edit-saving', () => false)
@@ -45,10 +38,9 @@ export const useRowActions = () => {
   }
 
   const askDeleteProject = (p: Project) => { projectPending.value = p }
-  const openProjectForm = (p?: Project) => { formProject.value = p; formToken.value++; formOpen.value = true }
+  const openProjectForm = (p?: Project) => { if (p) projectEdit.value = p; else projectAddOpen.value = true }
   const askDeleteAgent = (a: Agent) => { agentPending.value = a }
-  const openAgentForm = (a?: Agent) => { formAgent.value = a; agentFormToken.value++; agentFormOpen.value = true }
-  const openRepoPicker = (p: Project) => { pickerProject.value = p; pickerOpen.value = true }
+  const openAgentForm = (a?: Agent) => settingsModal.open('agents', a?.id ?? 'new')
 
   const deleteChat = async (chat: ChatSummary, onDone?: () => unknown) => {
     if (chatDeleting.value) return
@@ -172,8 +164,8 @@ export const useRowActions = () => {
     if (!p || projectDeleting.value) return
     projectDeleting.value = true
     try {
-      await $fetch(`/api/projects/${p.id}`, { method: 'DELETE' })
-      if (projectPending.value?.id === p.id) projectPending.value = undefined
+      await $fetch(`/api/projects/${encodeURIComponent(p.path)}`, { method: 'DELETE' })
+      if (projectPending.value?.path === p.path) projectPending.value = undefined
       await refreshProjects()
     } catch (e) { fail(e, 'Could not delete the project.') } finally { projectDeleting.value = false }
   }
@@ -189,54 +181,25 @@ export const useRowActions = () => {
     } catch (e) { fail(e, 'Could not delete the agent.') } finally { agentDeleting.value = false }
   }
 
-  const addPickedRepo = async (path: string) => {
-    const p = pickerProject.value
-    if (!p || pickerBusy.value) return
-    pickerBusy.value = true
-    try {
-      await $fetch(`/api/projects/${p.id}/repos`, { method: 'POST', body: { path } })
-      await refreshProjects()
-      if (pickerProject.value?.id === p.id) pickerOpen.value = false
-    } catch (e) { fail(e, 'Could not add the repo.') } finally { pickerBusy.value = false }
-  }
-
-  const repoPending = useState<{ project: Project, path: string } | undefined>('ra-repo-remove')
-  const repoRemoving = useState('ra-repo-removing', () => false)
-  const confirmRemoveRepo = async () => {
-    const r = repoPending.value
-    if (!r || repoRemoving.value) return
-    repoRemoving.value = true
-    try {
-      await $fetch(`/api/projects/${r.project.id}/repos`, { method: 'DELETE', query: { path: r.path } })
-      if (repoPending.value === r) repoPending.value = undefined
-      await refreshProjects()
-    } catch (e) { fail(e, 'Could not remove the repo.') } finally { repoRemoving.value = false }
-  }
-  const repoItems = (p: Project, path: string) => [[
-    ...moveItems(p.repos.map(r => r.path), path, k => reorderRepos(p.id, k)),
-    { label: 'Remove repo', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => { repoPending.value = { project: p, path } } },
-  ]]
-
   const projectItems = (p: Project) => [[
-    ...moveItems(projects.value.map(x => x.id), p.id, reorderProjects),
+    ...moveItems(projects.value.map(x => x.path), p.path, reorderProjects),
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
-    { label: 'Add repo…', icon: 'i-lucide-folder-plus', onSelect: () => openRepoPicker(p) },
     { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },
   ]]
 
   const agentItems = (a: Agent) => [[
-    ...moveItems(agents.value.map(x => x.id), a.id, reorderAgents),
+    ...moveItems(agents.value.filter(isSidebarAgent).map(x => x.id), a.id, reorderAgents),
     { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
     { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
   ]]
 
   return {
-    agentItems, openAgentForm, confirmDeleteAgent, agentPending, agentDeleting, agentFormOpen, agentFormToken, formAgent,
+    agentItems, openAgentForm, confirmDeleteAgent, agentPending, agentDeleting, 
     editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
-    moveToChat, moveToTarget, moveToError, moveToBusy, chatsCwd, askMoveTo, confirmMoveTo,
+    moveToChat, moveToTarget, moveToError, moveToBusy, askMoveTo, confirmMoveTo,
     closeWtChat, closeWtError, closeWtBusy, askCloseWorktree, confirmCloseWorktree,
-    chatItems, projectItems, repoItems, repoPending, repoRemoving, confirmRemoveRepo, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm, openRepoPicker, addPickedRepo,
+    chatItems, projectItems, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm,
     confirmDeleteChat, deleteChat, confirmDeleteProject,
-    chatPending, chatDeleting, projectPending, projectDeleting, formOpen, formToken, formProject, pickerProject, pickerOpen, pickerBusy,
+    chatPending, chatDeleting, projectPending, projectDeleting,
   }
 }

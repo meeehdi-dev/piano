@@ -74,6 +74,7 @@ export default defineAppConfig({
     // Fields have no border and use the panel color, or --ui-bg-field (sidebar color) inside cards.
     // Focus lightens the background instead of drawing a ring.
     input: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },
+    inputTags: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },
     inputMenu: {
       slots: { content: floating },
       variants: { variant: { outline: field } },

@@ -59,6 +59,8 @@ export interface MakePiOptions {
   modelsTtlMs?: number
   /** piano's own extension tools (`new_chat`, `send_chat`): `-e <extension>` and `PIANO_TARGETS` for pooled spawns; the marked extension-UI requests are answered here. */
   ext?: { extension: string; targets(): Promise<ChatTarget[]> }
+  /** Extra args for a pooled spawn in `cwd` (a sidebar agent's `--append-system-prompt` / `--tools`). pi ignores `--tools` names it has not registered, so piano's own tools are harmless without the extension. */
+  agentArgs?(cwd: string): Promise<string[]>
   trust: {
     check(cwd: string): Promise<{ required: boolean; cwd: string }>
     approveFlag(cwd: string): '--approve' | '--no-approve' | undefined
@@ -323,11 +325,12 @@ export const makePi = (o: MakePiOptions) => {
 
   /** Spawns `pi --mode rpc [--session file] [...extra]` in `cwd`, after the trust check. Not yet in the pool. */
   const spawnProc = async (cwd: string, file?: string, extra: string[] = [], direct = false): Promise<Proc> => {
+    const agent = !direct && o.agentArgs ? await o.agentArgs(cwd) : [] // may create an agent's default folder
     if (!existsSync(cwd)) throw new PiError({ message: 'folder missing' })
     const trust = await o.trust.check(cwd)
     if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
     const nc = !direct ? o.ext : undefined
-    const args = ['--mode', 'rpc', ...(nc ? ['-e', nc.extension] : []), ...(file ? ['--session', file] : []), ...extra]
+    const args = ['--mode', 'rpc', ...(nc ? ['-e', nc.extension] : []), ...(file ? ['--session', file] : []), ...agent, ...extra]
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
     const targets = nc ? await nc.targets().catch(() => [] as ChatTarget[]) : undefined
@@ -725,6 +728,7 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
         ...(existsSync(script) ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } } : {}),
         ...(existsSync(extension) ? { ext: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
         agentDir: defaultAgentDir(),
+        agentArgs: (cwd) => Effect.runPromise(agents.spawnArgs(cwd)),
         trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
       })
       const ok = yield* Effect.promise(() => Promise.race([pi.ready, new Promise<undefined>((r) => setTimeout(r, 3000, undefined))]))

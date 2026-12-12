@@ -36,7 +36,7 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
             <template #content>
               <div class="flex max-w-xs flex-col gap-2 p-3 text-sm" @click.stop>
                 <p class="text-muted">The worktree folder is gone.</p>
-                <UButton color="neutral" variant="soft" size="sm" icon="i-lucide-undo-2" @click="askCloseWorktree(chat, onDone)">Move back to repo…</UButton>
+                <UButton color="neutral" variant="soft" size="sm" icon="i-lucide-undo-2" @click="askCloseWorktree(chat, onDone)">Move back to project…</UButton>
               </div>
             </template>
           </UPopover>
