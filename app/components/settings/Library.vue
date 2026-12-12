@@ -50,6 +50,7 @@ const del = async () => {
             <span class="shrink-0 font-medium">{{ kind === 'prompts' ? '/' : '' }}{{ i.name }}</span>
             <UBadge v-if="i.error" label="Broken" color="error" variant="soft" size="sm" />
             <span class="min-w-0 truncate text-xs" :class="i.error ? 'text-error' : 'text-muted'">{{ i.error || i.description }}</span>
+            <span v-if="i.dir" class="ml-auto shrink-0 pl-2 font-mono text-xs text-dimmed">{{ i.dir.replace(/^\/(Users|home)\/[^/]+/, '~') }}</span>
           </button>
         </li>
       </ul>

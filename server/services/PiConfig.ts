@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from 'effect'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, realpathSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Agent, AgentInput, AgentMode } from '../../shared/types/agent'
 import type { LibraryInput, LibraryItem, SkillInput } from '../../shared/types/library'
@@ -70,18 +71,19 @@ const str = (a: FmAttrs, k: string): string | undefined => {
   return v === '' ? undefined : v
 }
 
-export const makePiConfig = (opts: { agentDir: string; dataDir: string }) => {
+export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?: string }) => {
   const { agentDir, dataDir } = opts
   const P = {
     settings: join(agentDir, 'settings.json'), lock: join(agentDir, 'settings.json.lock'), instructions: join(agentDir, 'AGENTS.md'),
-    skills: join(agentDir, 'skills'), prompts: join(agentDir, 'prompts'), agents: join(agentDir, 'agents'),
+    skills: join(agentDir, 'skills'), agentsSkills: join(opts.homeDir ?? homedir(), '.agents', 'skills'), prompts: join(agentDir, 'prompts'), agents: join(agentDir, 'agents'),
   }
   let generation = 0
   /** Every piano write to a pi config file bumps this; pooled processes spawned with an older value are released when idle. */
   const write = (file: string, t: string) => { writeFileAtomic(file, t); generation++ }
   const tryWrite = <A>(what: string, f: () => A) => Effect.try({ try: f, catch: () => new BadRequest({ message: `Could not write ${what}` }) })
   const read = (file: string): string | undefined => { try { return readFileSync(file, 'utf8') } catch { return undefined } }
-  const dirs = (root: string) => { try { return readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && validId(d.name)).map((d) => d.name).sort() } catch { return [] } }
+  // statSync follows symlinks: skill folders may be links into dotfiles
+  const dirs = (root: string) => { try { return readdirSync(root).filter((n) => validId(n) && statSync(join(root, n), { throwIfNoEntry: false })?.isDirectory()).sort() } catch { return [] } }
   const mds = (root: string) => { try { return readdirSync(root).filter((f) => f.endsWith('.md') && validId(f.slice(0, -3))).map((f) => f.slice(0, -3)).sort() } catch { return [] } }
 
   // ---- settings.json
@@ -139,15 +141,19 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string }) => {
   const textOk = (t: unknown): t is string => typeof t === 'string' && t.length <= MAX_TEXT
 
   // ---- skills and prompts
-  const skillFile = (n: string) => join(P.skills, n, 'SKILL.md')
+  // pi's order (package-manager.js): `<agentDir>/skills` first, then `~/.agents/skills`; on a name collision the first wins.
+  // shortcut: one level deep (`<dir>/<name>/SKILL.md`), pi discovers recursively; upgrade if nested skills matter.
+  const SKILL_DIRS = [P.skills, P.agentsSkills]
+  const skillDir = (n: string) => SKILL_DIRS.find((d) => existsSync(join(d, n, 'SKILL.md'))) ?? P.skills
+  const skillFile = (n: string) => join(skillDir(n), n, 'SKILL.md')
   const promptFile = (n: string) => join(P.prompts, `${n}.md`)
   const parseSkill = (name: string, t: string): LibraryItem => {
     try {
       const { attrs, body } = parseFrontmatter(t, { keys: ['name', 'description'] })
       const description = str(attrs, 'description') ?? ''
       if (!description) throw new Error('A skill needs a description')
-      return { name, description, body, text: t }
-    } catch (e) { return { name, description: '', body: '', text: t, error: frontmatterErrorText(e) } }
+      return { name, description, body, text: t, dir: skillDir(name) }
+    } catch (e) { return { name, description: '', body: '', text: t, dir: skillDir(name), error: frontmatterErrorText(e) } }
   }
   const parsePrompt = (name: string, t: string): LibraryItem => {
     try {
@@ -182,13 +188,13 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string }) => {
   }
 
   const skills = {
-    list: () => Effect.sync(() => dirs(P.skills).flatMap((n) => { const i = getSkill(n); return i ? [i] : [] })),
+    list: () => Effect.sync(() => [...new Set(SKILL_DIRS.flatMap(dirs))].sort().flatMap((n) => { const i = getSkill(n); return i ? [i] : [] })),
     get: (n: string) => found('Skill', getSkill(n)),
     create: (b: Partial<SkillInput>) => Effect.gen(function*() {
       const name = yield* nameOk(b.name)
       const t = yield* checkSkill(name, b)
-      if (existsSync(join(P.skills, name))) return yield* new BadRequest({ message: 'Skill already exists' })
-      yield* tryWrite('skill', () => write(skillFile(name), t))
+      if (SKILL_DIRS.some((d) => existsSync(join(d, name)))) return yield* new BadRequest({ message: 'Skill already exists' })
+      yield* tryWrite('skill', () => write(join(P.skills, name, 'SKILL.md'), t))
       return getSkill(name)!
     }),
     update: (name: string, b: Partial<SkillInput>) => Effect.gen(function*() {
@@ -199,7 +205,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string }) => {
     }),
     remove: (name: string) => Effect.gen(function*() {
       yield* found('Skill', getSkill(name))
-      yield* Effect.try({ try: () => { rmSync(join(P.skills, name), { recursive: true, force: true }); generation++ }, catch: () => new BadRequest({ message: 'Could not delete skill' }) })
+      yield* Effect.try({ try: () => { const d = join(skillDir(name), name); if (lstatSync(d).isSymbolicLink()) unlinkSync(d); else rmSync(d, { recursive: true, force: true }); generation++ }, catch: () => new BadRequest({ message: 'Could not delete skill' }) })
       return { ok: true as const }
     }),
   }

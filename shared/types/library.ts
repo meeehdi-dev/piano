@@ -7,6 +7,8 @@ export interface LibraryItem {
   body: string
   /** Raw SKILL.md (skills only, also when broken). */
   text?: string
+  /** Skills only: the folder holding `<name>/SKILL.md` (`<agentDir>/skills` or `~/.agents/skills`). */
+  dir?: string
   /** The file is broken: listed here, skipped at runtime. */
   error?: string
 }

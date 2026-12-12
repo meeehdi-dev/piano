@@ -9,7 +9,7 @@ const setup = () => {
   const root = mkdtempSync(join(tmpdir(), 'piano-piconfig-'))
   const agentDir = join(root, 'agent')
   mkdirSync(agentDir)
-  const c = makePiConfig({ agentDir, dataDir: join(root, 'data') })
+  const c = makePiConfig({ agentDir, dataDir: join(root, 'data'), homeDir: join(root, 'home') })
   const settings = join(agentDir, 'settings.json')
   return { agentDir, c, settings, run: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(e)).catch(() => undefined), ok: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e) }
 }
@@ -76,6 +76,24 @@ describe('files', () => {
     expect(s.c.instructions.get().text).toBe('hi')
     expect(s.c.generation()).toBe(g + 1)
     expect(await tag(s.c.instructions.put(5))).toBe('BadRequest')
+  })
+  it('skills: both dirs, pi precedence, symlinks', async () => {
+    const s = setup()
+    const sk = (d: string) => `---\nname: ${d}\ndescription: from ${d}\n---\n`
+    const home = join(s.agentDir, '..', 'home', '.agents', 'skills')
+    mkdirSync(join(s.agentDir, 'skills/dup'), { recursive: true }); writeFileSync(join(s.agentDir, 'skills/dup/SKILL.md'), sk('dup').replace('from dup', 'pi'))
+    mkdirSync(join(home, 'dup'), { recursive: true }); writeFileSync(join(home, 'dup/SKILL.md'), sk('dup').replace('from dup', 'agents'))
+    const real = join(s.agentDir, '..', 'dotfiles', 'linked'); mkdirSync(real, { recursive: true }); writeFileSync(join(real, 'SKILL.md'), sk('linked'))
+    symlinkSync(real, join(home, 'linked'))
+    const list = await s.ok(s.c.skills.list())
+    expect(list.map((i) => [i.name, i.description, i.dir])).toEqual([['dup', 'pi', join(s.agentDir, 'skills')], ['linked', 'from linked', home]])
+    await s.ok(s.c.skills.update('linked', { text: sk('linked') + 'more\n' }))
+    expect(lstatSync(join(home, 'linked')).isSymbolicLink()).toBe(true)
+    expect(readFileSync(join(real, 'SKILL.md'), 'utf8')).toContain('more')
+    expect(await tag(s.c.skills.create({ name: 'linked', text: sk('linked') }))).toBe('BadRequest')
+    await s.ok(s.c.skills.remove('linked'))
+    expect(existsSync(join(home, 'linked'))).toBe(false)
+    expect(existsSync(join(real, 'SKILL.md'))).toBe(true)
   })
   it('skills: create, validate, update, delete the folder', async () => {
     const s = setup()
