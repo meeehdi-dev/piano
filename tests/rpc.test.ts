@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -10,9 +11,9 @@ import { thinkingLevels } from '../server/utils/thinking'
 
 const FAKE = join(__dirname, 'fixtures/fake-pi.mjs')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const until = async (f: () => boolean, ms = 3000) => {
+const until = async (f: () => boolean | Promise<boolean>, ms = 3000) => {
   const t = Date.now()
-  while (!f()) {
+  while (!(await f())) {
     if (Date.now() - t > ms) throw new Error('timeout')
     await sleep(10)
   }
@@ -875,6 +876,166 @@ describe('pi host', () => {
       await until(() => !c.pi.has(file)) // idle close; the retired old host then exits
       await until(() => readFileSync(oldH.log, 'utf8').includes(' exit\n'), 5000)
       await until(() => !existsSync(oldH.socket), 5000)
+    } finally {
+      spawnSync('pkill', ['-f', dir])
+    }
+  })
+
+  const twoHosts = () => {
+    const dir = realpathSync(mkdtempSync(join('/tmp', 'ph-')))
+    const src = readFileSync(join(__dirname, '../pi-host/host.mjs'), 'utf8')
+    writeFileSync(join(dir, 'old.mjs'), src)
+    writeFileSync(join(dir, 'new.mjs'), `${src}\n// changed\n`)
+    const mk = (n: string, id: string) => ({
+      socket: join(dir, `pi-host-${id}.sock`),
+      piBin: FAKE,
+      log: join(dir, `${n}.log`),
+      script: join(dir, `${n}.mjs`),
+    })
+    return { dir, oldH: mk('old', 'aaaa'), newH: mk('new', 'bbbb') }
+  }
+  const idleChild = async (h: typeof hostOpts, cwd: string, key: string) =>
+    (await (await ensureHost(h)).spawn({ args: ['--mode', 'rpc'], cwd, env: process.env, meta: { key, cwd } })).detach()
+
+  it('duplicate key across hosts: keeps the running child and closes the idle one', async () => {
+    for (const runningOld of [false, true]) {
+      const { dir, oldH, newH } = twoHosts()
+      try {
+        const [runH, idleH] = runningOld ? [oldH, newH] : [newH, oldH]
+        const file = '/tmp/hh/dup.jsonl'
+        const a = rig({ host: runH })
+        expect(await a.pi.ready).toBe(true)
+        await a.pi.send(file, a.cwd, 'hold')
+        await until(() => a.pi.live(file).text !== '')
+        a.pi.detachAll()
+        await idleChild(idleH, a.cwd, file)
+
+        const b = rig({ host: newH })
+        expect(await b.pi.ready).toBe(true)
+        expect(b.pi.has(file)).toBe(true)
+        expect(b.pi.live(file).status).toBe('running')
+        await until(
+          async () =>
+            (
+              await hostClient(idleH.socket)
+                .hello()
+                .catch(() => ({ children: [] }))
+            ).children.length === 0,
+        )
+        expect((await hostClient(runH.socket).hello()).children).toHaveLength(1)
+        b.pi.detachAll()
+      } finally {
+        spawnSync('pkill', ['-f', dir])
+      }
+    }
+  })
+
+  it('keeps the pooled child when both duplicates run and leaves the other alone', async () => {
+    const { dir, oldH, newH } = twoHosts()
+    try {
+      const file = '/tmp/hh/both.jsonl'
+      const start = async (h: typeof oldH) => {
+        const a = rig({ host: h })
+        expect(await a.pi.ready).toBe(true)
+        await a.pi.send(file, a.cwd, 'hold')
+        await until(() => a.pi.live(file).text !== '')
+        a.pi.detachAll()
+      }
+      await start(newH)
+      // hold the new host's child as another live process so the old-host piano doesn't adopt it
+      const id = (await hostClient(newH.socket).hello()).children[0]!.id
+      const raw = connect(newH.socket)
+      await new Promise((r) => raw.once('connect', r))
+      raw.write(`${JSON.stringify({ type: '__host', op: 'attach', id, owner: process.ppid })}\n`)
+      await until(async () => (await hostClient(newH.socket).hello()).children[0]?.owner === process.ppid)
+      await start(oldH)
+      raw.destroy()
+      await until(async () => (await hostClient(newH.socket).hello()).children[0]?.owner === undefined)
+      const b = rig({ host: newH })
+      expect(await b.pi.ready).toBe(true)
+      expect(b.pi.live(file).status).toBe('running')
+      expect((await hostClient(oldH.socket).hello()).children).toHaveLength(1) // not closed
+      expect((await hostClient(newH.socket).hello()).children).toHaveLength(1)
+      b.pi.detachAll()
+    } finally {
+      spawnSync('pkill', ['-f', dir])
+    }
+  })
+
+  it('does not adopt a current-host child attached by another live piano', async () => {
+    const a = rig({ host: hostOpts })
+    expect(await a.pi.ready).toBe(true)
+    const file = '/tmp/hh/cur-foreign.jsonl'
+    await a.pi.send(file, a.cwd, 'hold')
+    await until(() => a.pi.live(file).text !== '')
+    a.pi.detachAll()
+    const id = (await hostClient(hostOpts.socket).hello()).children.find((c: any) => c.meta?.key === file)!.id
+    const raw = connect(hostOpts.socket)
+    await new Promise((r) => raw.once('connect', r))
+    raw.write(`${JSON.stringify({ type: '__host', op: 'attach', id, owner: process.ppid })}\n`)
+    await until(
+      async () =>
+        (await hostClient(hostOpts.socket).hello()).children.find((c: any) => c.id === id)?.owner === process.ppid,
+    )
+    const b = rig({ host: hostOpts })
+    expect(await b.pi.ready).toBe(true)
+    expect(b.pi.has(file)).toBe(false)
+    raw.destroy()
+    await until(
+      async () =>
+        (await hostClient(hostOpts.socket).hello()).children.find((c: any) => c.id === id)?.owner === undefined,
+    )
+    const c = rig({ host: hostOpts })
+    expect(await c.pi.ready).toBe(true)
+    expect(c.pi.has(file)).toBe(true)
+    await c.pi.abort(file)
+  })
+
+  it('leaves an old host alone while a live foreign piano holds a chat', async () => {
+    const { dir, oldH, newH } = twoHosts()
+    try {
+      const a = rig({ host: oldH })
+      expect(await a.pi.ready).toBe(true)
+      const file = '/tmp/hh/foreign.jsonl'
+      await a.pi.send(file, a.cwd, 'hold')
+      await until(() => a.pi.live(file).text !== '')
+      a.pi.detachAll()
+      const id = (await hostClient(oldH.socket).hello()).children[0]!.id
+      // a raw client attached as another live process (the test runner's parent)
+      const raw = connect(oldH.socket)
+      await new Promise((r) => raw.once('connect', r))
+      raw.write(`${JSON.stringify({ type: '__host', op: 'attach', id, owner: process.ppid })}\n`)
+      await until(async () => (await hostClient(oldH.socket).hello()).children[0]?.owner === process.ppid)
+
+      const b = rig({ host: newH })
+      expect(await b.pi.ready).toBe(true)
+      expect(b.pi.has(file)).toBe(false)
+      const hello = await hostClient(oldH.socket).hello() // not retired, still owned
+      expect(hello.children).toHaveLength(1)
+      expect(hello.children[0]!.owner).toBe(process.ppid)
+      raw.destroy()
+      await until(async () => (await hostClient(oldH.socket).hello()).children[0]?.owner === undefined)
+      const c = rig({ host: newH }) // owner gone: adopted as before
+      expect(await c.pi.ready).toBe(true)
+      expect(c.pi.has(file)).toBe(true)
+      c.pi.detachAll()
+    } finally {
+      spawnSync('pkill', ['-f', dir])
+    }
+  })
+
+  it('restarts the host on the socket of the current script', async () => {
+    const { dir, oldH, newH } = twoHosts()
+    try {
+      let cur = oldH.socket
+      const r = rig({ host: { ...oldH, socketFor: () => cur } })
+      expect(await r.pi.ready).toBe(true)
+      await (await ensureHost(oldH)).retire()
+      await sleep(300)
+      cur = newH.socket // the script changed meanwhile
+      await r.pi.send('/tmp/hh/sock.jsonl', r.cwd, 'hi')
+      expect(r.pi.hostActive()).toBe(true)
+      expect((await hostClient(newH.socket).hello()).children).toHaveLength(1)
     } finally {
       spawnSync('pkill', ['-f', dir])
     }

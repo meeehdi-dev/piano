@@ -79,6 +79,14 @@ export interface MakePiOptions {
   }
 }
 
+const pidAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ESRCH' // EPERM: alive, not ours
+  }
+}
 const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle', dialogs: [], statuses: {}, widgets: {} })
 
 /** Strips CSI and OSC escape sequences (extensions colour text via the theme). */
@@ -525,7 +533,7 @@ export const makePi = (o: MakePiOptions) => {
   const restartHost = () =>
     (restarting ??= (async () => {
       try {
-        const h = await ensureHost(o.host!)
+        const h = await ensureHost({ ...o.host!, socket: o.host!.socketFor?.() ?? o.host!.socket })
         if ((await h.hello()).version !== hostVersion(o.host!.script)) {
           await h.retire()
           throw new Error('pi host is outdated; retired it')
@@ -572,13 +580,32 @@ export const makePi = (o: MakePiOptions) => {
         const adoptFrom = async (h: HostClient, children: Awaited<ReturnType<HostClient['hello']>>['children']) => {
           for (const c of children) {
             const key = c.meta?.key
-            if (!key || procs.has(key)) continue
+            if (!key) continue
+            if (c.owner && c.owner !== process.pid && pidAlive(c.owner)) {
+              console.error('[piano] pi host: child', c.id, 'is in use by piano pid', c.owner, '; leaving it alone')
+              continue
+            }
+            const pooled = procs.get(key)
+            // Duplicate key (two hosts, one session file): keep the running child, never close a running one for an idle one.
+            if (pooled && c.running && pooled.live.status === 'running') {
+              console.error('[piano] pi host: two running children for', key, '; leaving', c.id, 'alone')
+              continue
+            }
             try {
               const child = await h.attach(c.id)
-              const p = newProc(child, String(c.meta?.cwd ?? ''), key)
+              const dup = !!pooled && !c.running
+              const p = newProc(child, String(c.meta?.cwd ?? ''), dup ? undefined : key) // a throwaway must not touch the chat's live view
+              if (dup) {
+                void closeProc(p)
+                continue
+              }
               await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
               if (c.running && p.live.status === 'idle' && !p.live.dialogs.length) p.live.status = 'running'
               adopt(p)
+              if (pooled) {
+                pooled.key = undefined // incoming runs, pooled is idle: its exit must not push to the chat
+                void closeProc(pooled)
+              }
             } catch (e) {
               console.error('[piano] pi host: could not attach', c.id, e)
             }
@@ -602,6 +629,11 @@ export const makePi = (o: MakePiOptions) => {
           try {
             const old = hostClient(s)
             const oh = await old.hello()
+            const foreign = oh.children.find((c) => c.owner && c.owner !== process.pid && pidAlive(c.owner))
+            if (foreign) {
+              console.error('[piano] old pi host', f, 'is in use by piano pid', foreign.owner, '; leaving it alone')
+              continue
+            }
             await adoptFrom(old, oh.children)
             await old.retire()
           } catch (e) {
@@ -1013,12 +1045,14 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
       const agents = yield* Agents
       const extension = join(process.cwd(), 'pi-ext', 'piano.ts')
       const script = join(process.cwd(), 'pi-host', 'host.mjs')
+      const sock = () => join(dataDir, `pi-host-${hostVersion(script).slice(0, 12)}.sock`)
       const pi = makePi({
         piBin,
         ...(existsSync(script)
           ? {
               host: {
-                socket: join(dataDir, `pi-host-${hostVersion(script).slice(0, 12)}.sock`),
+                socket: sock(),
+                socketFor: sock,
                 script,
                 piBin,
                 log: join(dataDir, 'pi-host.log'),

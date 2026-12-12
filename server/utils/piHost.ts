@@ -8,6 +8,8 @@ import { LineSplitter, type RpcChild } from './rpc'
 /** Client of pi-host/host.mjs: a detached process owning the pooled pi children, so a server reload doesn't EOF them. JSONL over a unix socket. */
 export interface HostOptions {
   socket: string
+  /** Socket for the script as it is now (a host started later runs the current script); defaults to `socket`. */
+  socketFor?: () => string
   script: string
   piBin: string
   log: string
@@ -17,6 +19,8 @@ interface HostChildInfo {
   pid: number
   meta?: { key?: string; cwd?: string } & Record<string, unknown>
   running?: boolean
+  /** pid of the piano process attached to it (absent while unattached or from older hosts). */
+  owner?: number
 }
 interface HostHello {
   proto: number
@@ -217,11 +221,11 @@ export const hostClient = (socket: string): HostClient => ({
     sock.destroy()
   },
   async spawn(a, termMs = 5000) {
-    const { sock, reply, em, early } = await talk(socket, { op: 'spawn', ...a }, 'spawned')
+    const { sock, reply, em, early } = await talk(socket, { op: 'spawn', ...a, owner: process.pid }, 'spawned')
     return new HostChild(sock, reply.id, reply.pid, termMs, em, early) as HostChild & RpcChild
   },
   async attach(id, termMs = 5000) {
-    const { sock, reply, em, early } = await talk(socket, { op: 'attach', id }, 'attached')
+    const { sock, reply, em, early } = await talk(socket, { op: 'attach', id, owner: process.pid }, 'attached')
     return new HostChild(sock, reply.id ?? id, reply.pid, termMs, em, early) as HostChild & RpcChild
   },
 })

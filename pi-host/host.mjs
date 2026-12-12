@@ -186,8 +186,9 @@ function main() {
     return c
   }
 
-  const relay = (s, c) => {
+  const relay = (s, c, owner) => {
     c.client = s
+    c.owner = Number.isInteger(owner) ? owner : undefined
     s.on('close', () => {
       if (c.client === s) {
         c.client = null
@@ -232,7 +233,13 @@ function main() {
             op: 'hello',
             proto: 1,
             version,
-            children: [...children.values()].map((c) => ({ id: c.id, pid: c.pid, meta: c.meta, running: c.running })),
+            children: [...children.values()].map((c) => ({
+              id: c.id,
+              pid: c.pid,
+              meta: c.meta,
+              running: c.running,
+              owner: c.client ? c.owner : undefined,
+            })),
           })
           handler = (x) => {
             if (parse(x)?.op === 'retire') {
@@ -244,7 +251,7 @@ function main() {
         } else if (m.op === 'spawn') {
           const c = startChild(m)
           send(s, { type: H, op: 'spawned', id: c.id, pid: c.pid })
-          handler = relay(s, c)
+          handler = relay(s, c, m.owner)
         } else if (m.op === 'attach') {
           const c = children.get(m.id)
           if (!c) {
@@ -254,7 +261,7 @@ function main() {
           detach(c)
           send(s, { type: H, op: 'attached', id: c.id, pid: c.pid })
           for (const b of c.buffer) s.write(JSON.stringify(b) + '\n')
-          handler = relay(s, c)
+          handler = relay(s, c, m.owner)
         } else s.destroy()
       }),
     )
