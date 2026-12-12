@@ -86,13 +86,7 @@ const chatsBadge = (list: ChatSummary[], name: string) => {
     label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}${note && `, ${note}`}`,
   }
 }
-const projectBadge = (p: { path: string, name: string }) => {
-  const b = chatsBadge(projectChats(p.path), p.name)
-  const w = worktreesOf(p.path).length
-  if (b.n || !w) return b
-  const what = `${w} ${w === 1 ? 'worktree' : 'worktrees'}`
-  return { ...b, tip: what, label: `Show ${what} of ${p.name}` }
-}
+const projectBadge = (p: { path: string; name: string }) => chatsBadge(projectChats(p.path), p.name)
 // A collapsed branch holding the open chat opens again (only when the open chat or its place changes, so collapsing it by hand sticks).
 const openChat = computed(() => chats.value.find(x => x.id === openId.value))
 const logoTo = computed(() => openChat.value ? newChatPath(openChat.value) : '/')
@@ -223,7 +217,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       ><UIcon :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <GitStat v-if="p.git && gitStats[p.path]" :branch="gitStats[p.path]?.branch" :stat="gitStats[p.path]" :cwd="p.path" />
                         <TreeBadge
-                          v-if="isCollapsed(`project:${p.path}`) && (projectBadge(p).n || worktreesOf(p.path).length)" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
+                          v-if="isCollapsed(`project:${p.path}`) && projectBadge(p).n" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
                           :count="projectBadge(p).n" :tip="projectBadge(p).tip" :label="projectBadge(p).label"
                           @click.stop.prevent="toggle(`project:${p.path}`, `pr-${p.path}-strip`)"
                         />
