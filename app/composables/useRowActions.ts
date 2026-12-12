@@ -51,6 +51,8 @@ export const useRowActions = () => {
   const { projectAddOpen, projectEdit } = useAddDialogs()
   const settingsModal = useSettingsModal()
 
+  /** Chat search modal (ChatSearch.vue) over an agent's or a project's chats, including inactive ones the sidebar hides. */
+  const chatSearch = useState<{ label: string; agent?: string; project?: string } | undefined>('ra-chat-search')
   const agentPending = useState<Agent | undefined>('ra-agent-delete')
   const agentDeleting = useState('ra-agent-deleting', () => false)
 
@@ -261,6 +263,11 @@ export const useRowActions = () => {
 
   const projectItems = (p: Project) => [
     [
+      {
+        label: 'Search chats',
+        icon: 'i-lucide-search',
+        onSelect: () => (chatSearch.value = { label: p.name, project: p.path }),
+      },
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
       {
         label: 'Delete project',
@@ -273,12 +280,18 @@ export const useRowActions = () => {
 
   const agentItems = (a: Agent) => [
     [
+      {
+        label: 'Search chats',
+        icon: 'i-lucide-search',
+        onSelect: () => (chatSearch.value = { label: a.name, agent: a.id }),
+      },
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
       { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
     ],
   ]
 
   return {
+    chatSearch,
     agentItems,
     openAgentForm,
     confirmDeleteAgent,

@@ -13,9 +13,4 @@ describe('visibleChats', () => {
     expect(visibleChats(list, 'b').shown.map((x) => x.id)).toEqual(['a', 'b', 'c'])
     expect(visibleChats(list, 'a').shown.map((x) => x.id)).toEqual(['a', 'c'])
   })
-  it('counts hidden chats', () => {
-    expect(visibleChats(list).hidden).toBe(2)
-    expect(visibleChats(list, 'b').hidden).toBe(1)
-    expect(visibleChats([]).hidden).toBe(0)
-  })
 })

@@ -281,7 +281,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     </div>
                   </UContextMenu>
                   <TreeBranch
-                    v-if="agentChats(a).length && !isCollapsed(`agent:${a.id}`)"
+                    v-if="shownOf(agentChats(a)) && !isCollapsed(`agent:${a.id}`)"
                     :dom-id="`ag-${a.id}`"
                     what="chats"
                     :name="a.name"
@@ -331,12 +331,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         ><UIcon
                           :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`"
                           class="size-4 shrink-0 text-primary"
-                          :class="(projectChats(p.path).length || worktreesOf(p.path).length) && 'cursor-pointer'"
+                          :class="(shownOf(folderChats(p.path)) || worktreesOf(p.path).length) && 'cursor-pointer'"
                           aria-hidden="true"
                           @click="
                             (e: MouseEvent) => {
                               // mouse shortcut for the strip/badge, which stay the keyboard path
-                              if (!projectChats(p.path).length && !worktreesOf(p.path).length) return
+                              if (!shownOf(folderChats(p.path)) && !worktreesOf(p.path).length) return
                               e.preventDefault()
                               e.stopPropagation()
                               toggle(`project:${p.path}`)
@@ -376,7 +376,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   </UContextMenu>
                   <TreeBranch
                     v-if="
-                      (projectChats(p.path).length || worktreesOf(p.path).length) && !isCollapsed(`project:${p.path}`)
+                      (shownOf(folderChats(p.path)) || worktreesOf(p.path).length) && !isCollapsed(`project:${p.path}`)
                     "
                     :dom-id="`pr-${p.path}`"
                     what="chats"
@@ -466,7 +466,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         </div>
                       </UContextMenu>
                       <TreeBranch
-                        v-if="worktreeChats(w.cwd).length && !isCollapsed(`worktree:${w.cwd}`)"
+                        v-if="shownOf(worktreeChats(w.cwd)) && !isCollapsed(`worktree:${w.cwd}`)"
                         :dom-id="`wt-${w.cwd}`"
                         what="chats"
                         :name="wtName(w)"
@@ -575,6 +575,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
     <TrustDialog />
     <AddDialogs />
     <RowActionDialogs />
+    <ChatSearch />
     <SettingsModal />
   </UDashboardGroup>
 </template>
