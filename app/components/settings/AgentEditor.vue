@@ -87,7 +87,7 @@ const del = async () => {
 
 <template>
   <form class="flex flex-col gap-3" @submit.prevent="submit">
-    <p v-if="agent?.error" role="alert" class="rounded-lg bg-(--ui-bg-panel) p-3 text-sm text-error">
+    <p v-if="agent?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-error">
       This file is broken: {{ agent.error }}. Saving rewrites its managed keys.
     </p>
     <div class="flex items-center gap-2">

@@ -53,26 +53,29 @@ const title = computed(() => sections.find((s) => s.value === state.value.sectio
     v-model:open="state.open"
     title="Settings"
     description="Edits pi's own config files."
-    :ui="{ content: 'sm:max-w-4xl', body: 'p-0 sm:p-0' }"
+    :ui="{
+      content: 'sm:h-[85dvh] sm:max-w-6xl',
+      body: 'flex min-h-0 flex-col p-0 sm:p-0 md:flex-row',
+    }"
   >
     <template #body>
-      <div class="flex min-h-96 flex-col sm:h-[70vh] sm:flex-row">
-        <!-- Mobile: a scrollable horizontal strip; desktop: a vertical sidebar. -->
-        <nav
-          aria-label="Settings sections"
-          class="shrink-0 overflow-x-auto bg-(--ui-bg-panel) p-2 sm:w-48 sm:overflow-y-auto"
+      <!-- Sidebar on desktop; on mobile the same menu is a compact grid above the content. -->
+      <nav aria-label="Settings sections" class="shrink-0 overflow-y-auto p-3 md:w-52">
+        <UNavigationMenu
+          :items="items"
+          orientation="vertical"
+          highlight
+          :ui="{ list: 'max-md:grid max-md:grid-cols-2' }"
+        />
+      </nav>
+      <div class="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        <UCard
+          variant="soft"
+          :ui="{ header: 'title-divider [--divider-inset:--spacing(4)] sm:[--divider-inset:--spacing(6)]' }"
         >
-          <UNavigationMenu :items="items" orientation="vertical" color="neutral" class="hidden sm:block" />
-          <UNavigationMenu
-            :items="items"
-            orientation="horizontal"
-            color="neutral"
-            class="sm:hidden"
-            :ui="{ link: 'whitespace-nowrap' }"
-          />
-        </nav>
-        <div class="min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          <h2 class="mb-4 text-lg font-semibold">{{ title }}</h2>
+          <template #header>
+            <h2 class="font-bold">{{ title }}</h2>
+          </template>
           <p v-if="loadError" role="alert" class="text-sm text-error">{{ loadError }}</p>
           <p v-else-if="!ready" class="text-sm text-muted">Loading…</p>
           <template v-else>
@@ -85,7 +88,7 @@ const title = computed(() => sections.find((s) => s.value === state.value.sectio
             <SettingsAgents v-else-if="state.section === 'agents'" />
             <SettingsLibrary v-else :key="state.section" :kind="state.section as 'skills'" />
           </template>
-        </div>
+        </UCard>
       </div>
     </template>
   </UModal>

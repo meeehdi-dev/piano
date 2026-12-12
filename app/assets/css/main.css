@@ -29,6 +29,19 @@
 }
 
 /* Tailwind v4 dropped the pointer cursor on buttons; every clickable control gets it back. */
+/* Inset divider under a card title (`--divider-inset` = the card's side padding). */
+@utility title-divider {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    inset-inline: var(--divider-inset, 0.5rem);
+    bottom: 0;
+    height: 1px;
+    background: color-mix(in oklab, var(--ui-primary) 20%, transparent);
+  }
+}
+
 @layer base {
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']),

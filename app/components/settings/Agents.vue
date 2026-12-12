@@ -20,7 +20,7 @@ const close = () => {
 <template>
   <div class="flex flex-col gap-3">
     <template v-if="sel === null">
-      <ul v-if="agents.length" class="flex flex-col gap-1 rounded-lg bg-(--ui-bg-panel) p-1">
+      <ul v-if="agents.length" class="flex flex-col gap-1 rounded-lg bg-(--ui-bg-base) p-1">
         <li v-for="a in agents" :key="a.id">
           <button
             type="button"

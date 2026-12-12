@@ -225,7 +225,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       <template #default="{ collapsed }">
         <template v-if="!collapsed">
           <section aria-labelledby="agents-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
-            <div class="flex h-8 items-center justify-between ps-2">
+            <div class="title-divider flex h-8 items-center justify-between ps-2">
               <h2 id="agents-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted">
                 <UIcon name="i-lucide-bot" class="size-4" aria-hidden="true" />Agents
               </h2>
@@ -300,7 +300,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             </nav>
           </section>
           <section aria-labelledby="projects-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
-            <div class="flex h-8 items-center justify-between ps-2">
+            <div class="title-divider flex h-8 items-center justify-between ps-2">
               <h2 id="projects-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted">
                 <UIcon name="i-lucide-folder" class="size-4" aria-hidden="true" />Projects
               </h2>

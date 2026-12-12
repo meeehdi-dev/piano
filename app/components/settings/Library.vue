@@ -67,7 +67,7 @@ const del = async () => {
   <div class="flex flex-col gap-3">
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ loadError }}</p>
     <template v-if="editing === null">
-      <ul v-if="items.length" class="flex flex-col gap-1 rounded-lg bg-(--ui-bg-panel) p-1">
+      <ul v-if="items.length" class="flex flex-col gap-1 rounded-lg bg-(--ui-bg-base) p-1">
         <li v-for="i in items" :key="i.name">
           <button
             type="button"
