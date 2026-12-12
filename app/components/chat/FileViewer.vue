@@ -10,7 +10,12 @@ const name = computed(() => view.value?.path.split('/').pop() ?? '')
 const isMd = computed(() => /\.(md|markdown)$/i.test(name.value))
 const raw = ref(false)
 const media = computed(() => (view.value ? mediaOf(view.value.path) : null))
-const rawUrl = computed(() => view.value && rawFileUrl(view.value.path, view.value.cwd))
+// Uploads live in the OS temp dir (outside home on macOS), which only the uploads endpoint serves.
+const rawUrl = computed(
+  () =>
+    view.value &&
+    (parseAttachmentPath(view.value.path) ? uploadUrl(view.value.path) : rawFileUrl(view.value.path, view.value.cwd)),
+)
 
 interface FileRes {
   path: string
