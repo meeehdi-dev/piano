@@ -174,7 +174,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       :default-size="288"
       :collapsed-size="64"
       class="bg-(--ui-bg-base)"
-      :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center px-2', content: 'bg-(--ui-bg-base)' }"
+      :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center px-2', footer: 'px-2', content: 'bg-(--ui-bg-base)' }"
     >
       <template #resize-handle="{ onMouseDown, onTouchStart, onDoubleClick, ui }">
         <UDashboardResizeHandle
