@@ -2,16 +2,6 @@
 const from = ref<{ scope: string; key: string }>()
 const over = ref<{ scope: string; key: string; after: boolean }>()
 
-/** `keys` with `key` moved one step (-1 up, 1 down); undefined at the ends. */
-export const shiftKey = (keys: string[], key: string, d: -1 | 1) => {
-  const i = keys.indexOf(key)
-  if (i < 0 || i + d < 0 || i + d >= keys.length) return undefined
-  const out = [...keys]
-  out.splice(i, 1)
-  out.splice(i + d, 0, key)
-  return out
-}
-
 export const useDragSort = () => {
   const clear = () => {
     from.value = undefined

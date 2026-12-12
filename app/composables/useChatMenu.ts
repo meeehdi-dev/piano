@@ -56,7 +56,7 @@ export const useChatMenu = () => {
     closeWtToken.value++
   }
   const { projects } = useProjects()
-  const { chats, reorder: reorderChats } = useChats()
+  const { chats } = useChats()
   const toast = useToast()
   const copyId = (c: ChatSummary) => {
     return navigator.clipboard.writeText(c.id).then(
@@ -64,30 +64,8 @@ export const useChatMenu = () => {
       () => toast.add({ title: 'Could not copy the id', color: 'error' }),
     )
   }
-  const chatItems = (c: ChatSummary, onDone?: () => unknown, siblings?: string[]) => [
+  const chatItems = (c: ChatSummary, onDone?: () => unknown) => [
     [
-      ...(siblings?.includes(c.id)
-        ? [
-            {
-              label: 'Move up',
-              icon: 'i-lucide-arrow-up',
-              disabled: siblings[0] === c.id,
-              onSelect: () => {
-                const n = shiftKey(siblings, c.id, -1)
-                if (n) void reorderChats(n)
-              },
-            },
-            {
-              label: 'Move down',
-              icon: 'i-lucide-arrow-down',
-              disabled: siblings.at(-1) === c.id,
-              onSelect: () => {
-                const n = shiftKey(siblings, c.id, 1)
-                if (n) void reorderChats(n)
-              },
-            },
-          ]
-        : []),
       { label: 'Edit…', icon: 'i-lucide-pencil', onSelect: () => askEditChat(c, onDone) },
       { label: 'Move to…', icon: 'i-lucide-folder-input', onSelect: () => askMoveTo(c, onDone) },
       ...(c.project && !c.branch && c.cwd === c.project && projects.value.find((p) => p.path === c.project)?.git

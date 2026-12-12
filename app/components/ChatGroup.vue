@@ -36,7 +36,7 @@ const groups = computed(() => [
 
 <template>
   <li v-for="c in vis.shown" :key="c.id" :class="levelClass" v-bind="c.active ? attrs(scope, c.id, keys, reorder) : {}">
-    <ChatRow :chat="c" :siblings="keys" /><DropBar :at="bar(scope, c.id)" />
+    <ChatRow :chat="c" /><DropBar :at="bar(scope, c.id)" />
   </li>
   <li v-if="vis.hidden > 0" :class="levelClass">
     <button

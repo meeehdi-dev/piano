@@ -16,36 +16,8 @@ export const useRowActions = () => {
     refresh: refreshChats,
   } = useChats()
   const { guard } = useTrust()
-  const {
-    projects,
-    gitStats,
-    refresh: refreshProjects,
-    refreshGit,
-    refreshWorktrees,
-    reorder: reorderProjects,
-  } = useProjects()
-  const { agents, remove: removeAgent, reorder: reorderAgents } = useAgents()
-  /** Move up / down items for `key` within `keys`. */
-  const moveItems = (keys: string[], key: string, reorder: (k: string[]) => unknown) => [
-    {
-      label: 'Move up',
-      icon: 'i-lucide-arrow-up',
-      disabled: keys[0] === key,
-      onSelect: () => {
-        const n = shiftKey(keys, key, -1)
-        if (n) void reorder(n)
-      },
-    },
-    {
-      label: 'Move down',
-      icon: 'i-lucide-arrow-down',
-      disabled: keys.at(-1) === key,
-      onSelect: () => {
-        const n = shiftKey(keys, key, 1)
-        if (n) void reorder(n)
-      },
-    },
-  ]
+  const { gitStats, refresh: refreshProjects, refreshGit, refreshWorktrees } = useProjects()
+  const { remove: removeAgent } = useAgents()
 
   const {
     closeWtChat,
@@ -289,11 +261,6 @@ export const useRowActions = () => {
 
   const projectItems = (p: Project) => [
     [
-      ...moveItems(
-        projects.value.map((x) => x.path),
-        p.path,
-        reorderProjects,
-      ),
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
       {
         label: 'Delete project',
@@ -306,11 +273,6 @@ export const useRowActions = () => {
 
   const agentItems = (a: Agent) => [
     [
-      ...moveItems(
-        agents.value.filter(isSidebarAgent).map((x) => x.id),
-        a.id,
-        reorderAgents,
-      ),
       { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
       { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
     ],
