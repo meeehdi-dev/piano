@@ -159,11 +159,6 @@ const allTools = computed(() =>
 )
 
 const textOf = (m: ChatMessage) => m.parts.flatMap((x) => (x.type === 'text' ? [x.text] : [])).join('\n')
-const stamp = (t: number) => {
-  const d = new Date(t)
-  return { datetime: d.toISOString(), title: d.toLocaleString() }
-}
-const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const lastTextIndex = (id: string) =>
   rowById.value.get(id)?.parts.findLastIndex((p) => p.type === 'text' && p.text.trim()) ?? -1
 const copiedId = ref<string>()
@@ -542,12 +537,11 @@ watch(
                     <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live" />
                     <!-- After the last text part, not below trailing tools: copy only covers text. -->
                     <div v-if="i === lastTextIndex(message.id)" class="flex gap-1">
-                      <time
+                      <ChatTime
                         v-if="rowById.get(message.id)?.createdAt"
-                        class="self-center text-xs text-muted tabular-nums"
-                        v-bind="stamp(rowById.get(message.id)!.createdAt!)"
-                        >{{ hhmm(rowById.get(message.id)!.createdAt!) }}</time
-                      >
+                        class="self-center"
+                        :at="rowById.get(message.id)!.createdAt!"
+                      />
                       <UTooltip text="Copy message">
                         <UButton
                           size="sm"
@@ -611,17 +605,26 @@ watch(
                     @click="copyMessage(message.id)"
                   />
                 </UTooltip>
-                <time
+                <ChatTime
                   v-if="message.role === 'user' && rowById.get(message.id)?.createdAt"
-                  class="text-xs text-muted tabular-nums"
-                  v-bind="stamp(rowById.get(message.id)!.createdAt!)"
-                  >{{ hhmm(rowById.get(message.id)!.createdAt!) }}</time
-                >
+                  :at="rowById.get(message.id)!.createdAt!"
+                />
               </template>
             </UChatMessages>
             <p v-if="live.status === 'error' && live.error" class="mt-2 text-sm text-error" role="alert">
               {{ live.error }}
             </p>
+            <!-- Dialogs scroll with the chat, after the last message, so you can scroll up and come back. -->
+            <div v-if="live.dialogs.length" class="mt-4 space-y-2">
+              <ChatDialogCard
+                v-for="(d, i) in live.dialogs"
+                :key="d.requestId"
+                :dialog="d"
+                :first="i === 0"
+                :busy="answering.has(d.requestId)"
+                @answer="answer(d.requestId, $event)"
+              />
+            </div>
           </div>
         </UContainer>
       </template>
@@ -643,14 +646,6 @@ watch(
               :key="key"
               class="font-mono text-xs text-muted whitespace-pre overflow-x-auto"
               >{{ w.lines.join('\n') }}</pre>
-            <ChatDialogCard
-              v-for="(d, i) in live.dialogs"
-              :key="d.requestId"
-              :dialog="d"
-              :first="i === 0"
-              :busy="answering.has(d.requestId)"
-              @answer="answer(d.requestId, $event)"
-            />
             <ChatComposer
               v-model="input"
               :history="history"
