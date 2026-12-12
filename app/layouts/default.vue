@@ -225,9 +225,9 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       <template #default="{ collapsed }">
         <template v-if="!collapsed">
           <section aria-labelledby="agents-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
-            <div class="title-divider flex h-8 items-center justify-between ps-2">
-              <h2 id="agents-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted">
-                <UIcon name="i-lucide-bot" class="size-4" aria-hidden="true" />Agents
+            <div class="title-divider mb-1 flex h-9 items-center justify-center pb-1">
+              <h2 id="agents-h" class="flex items-center gap-1.5 text-base font-semibold text-muted">
+                <UIcon name="i-lucide-bot" class="size-5 text-primary" aria-hidden="true" />Agents
               </h2>
               <UTooltip text="New agent">
                 <UButton
@@ -235,6 +235,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   color="neutral"
                   variant="ghost"
                   aria-label="New agent"
+                  class="absolute end-0"
                   @click="openAgentForm()"
                 />
               </UTooltip>
@@ -255,10 +256,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated"
                         :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                         :aria-current="agentActive(a) ? 'page' : undefined"
-                        ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span
-                          class="truncate"
-                          >{{ a.name }}</span
-                        >
+                        ><UIcon
+                          :name="`i-lucide-${a.icon ?? 'bot'}`"
+                          class="size-4 shrink-0 text-primary"
+                          aria-hidden="true"
+                        /><span class="truncate">{{ a.name }}</span>
                         <TreeBadge
                           v-if="isCollapsed(`agent:${a.id}`) && chatsBadge(agentChats(a), a.name).n"
                           :id="`ag-${a.id}-badge`"
@@ -300,9 +302,9 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             </nav>
           </section>
           <section aria-labelledby="projects-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
-            <div class="title-divider flex h-8 items-center justify-between ps-2">
-              <h2 id="projects-h" class="flex items-center gap-1.5 text-sm font-semibold text-muted">
-                <UIcon name="i-lucide-folder" class="size-4" aria-hidden="true" />Projects
+            <div class="title-divider mb-1 flex h-9 items-center justify-center pb-1">
+              <h2 id="projects-h" class="flex items-center gap-1.5 text-base font-semibold text-muted">
+                <UIcon name="i-lucide-folder" class="size-5 text-primary" aria-hidden="true" />Projects
               </h2>
               <UTooltip text="New project">
                 <UButton
@@ -310,6 +312,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   color="neutral"
                   variant="ghost"
                   aria-label="New project"
+                  class="absolute end-0"
                   @click="openProjectForm()"
                 />
               </UTooltip>
@@ -333,7 +336,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         :aria-current="newIn('project', p.path) ? 'page' : undefined"
                         ><UIcon
                           :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`"
-                          class="size-4 shrink-0"
+                          class="size-4 shrink-0 text-primary"
                           :class="(projectChats(p.path).length || worktreesOf(p.path).length) && 'cursor-pointer'"
                           aria-hidden="true"
                           @click="
@@ -509,7 +512,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     :class="[railLink, agentActive(a) && 'bg-primary/10 text-highlighted']"
                     :aria-current="agentActive(a) ? 'page' : undefined"
                   >
-                    <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4" aria-hidden="true" /><span
+                    <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 text-primary" aria-hidden="true" /><span
                       class="sr-only"
                       >{{ a.name }}</span
                     >
@@ -538,7 +541,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   >
                     <UIcon
                       :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`"
-                      class="size-4"
+                      class="size-4 text-primary"
                       aria-hidden="true"
                     /><span class="sr-only">{{ p.name }}</span>
                   </NuxtLink>
