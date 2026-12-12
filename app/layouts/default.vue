@@ -115,21 +115,22 @@ const tree1 = `${treeBase} last:after:hidden`
 const { isCollapsed, toggle, expand } = useTreeCollapse()
 const openId = computed(() => (route.path.startsWith('/chat/') ? String(route.params.id) : undefined))
 const shownOf = (list: ChatSummary[]) => visibleChats(list, openId.value).shown.length
-const live = (list: ChatSummary[]) => list.filter((c) => c.status !== 'idle')
-// Running, waiting or unread chats hidden by a collapse, shown on the nearest visible row.
-const projectLive = (path: string) => (isCollapsed(`project:${path}`) ? live(projectChats(path)) : [])
-const worktreeLive = (cwd: string) => (isCollapsed(`worktree:${cwd}`) ? live(worktreeChats(cwd)) : [])
-const agentLive = (a: { id: string }) => (isCollapsed(`agent:${a.id}`) ? live(agentChats(a)) : [])
+const order = ['blocked', 'running', 'done', 'idle'] as const
+const words = { blocked: 'waiting', running: 'running', done: 'unread', idle: 'idle' }
+// Shown chats plus any live (running, waiting, unread) one, one section per status.
 const chatsBadge = (list: ChatSummary[], name: string) => {
-  const n = shownOf(list)
-  const blocked = list.filter((c) => c.status === 'blocked').length
-  const running = list.filter((c) => c.status === 'running').length
-  const note = [blocked && `${blocked} waiting`, running && `${running} running`].filter(Boolean).join(', ')
+  const shown = new Set(visibleChats(list, openId.value).shown)
+  const counted = list.filter((c) => shown.has(c) || c.status !== 'idle')
+  const n = counted.length
+  const parts = order
+    .map((status) => ({ status, count: counted.filter((c) => c.status === status).length }))
+    .filter((x) => x.count)
+  const note = parts.map((x) => `${x.count} ${words[x.status]}`).join(', ')
   return {
     n,
-    status: blocked ? ('blocked' as const) : running ? ('running' as const) : undefined,
-    tip: `${n} active ${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
-    label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}${note && `, ${note}`}`,
+    parts,
+    tip: `${n} ${n === 1 ? 'chat' : 'chats'} (${note})`,
+    label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}, ${note}`,
   }
 }
 const projectBadge = (p: { path: string; name: string }) => chatsBadge(projectChats(p.path), p.name)
@@ -258,13 +259,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         <TreeBadge
                           v-if="isCollapsed(`agent:${a.id}`) && chatsBadge(agentChats(a), a.name).n"
                           :id="`ag-${a.id}-badge`"
-                          icon="i-lucide-message-square"
-                          :count="chatsBadge(agentChats(a), a.name).n"
+                          :parts="chatsBadge(agentChats(a), a.name).parts"
                           :tip="chatsBadge(agentChats(a), a.name).tip"
                           :label="chatsBadge(agentChats(a), a.name).label"
                           @click.stop.prevent="toggle(`agent:${a.id}`, `ag-${a.id}-strip`)"
                         />
-                        <ChatBadge v-for="c in agentLive(a)" :key="c.id" :chat="c" />
                       </NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="agentItems(a)" :content="{ align: 'end' }">
@@ -352,13 +351,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         <TreeBadge
                           v-if="isCollapsed(`project:${p.path}`) && projectBadge(p).n"
                           :id="`pr-${p.path}-badge`"
-                          icon="i-lucide-message-square"
-                          :count="projectBadge(p).n"
+                          :parts="projectBadge(p).parts"
                           :tip="projectBadge(p).tip"
                           :label="projectBadge(p).label"
                           @click.stop.prevent="toggle(`project:${p.path}`, `pr-${p.path}-strip`)"
                         />
-                        <ChatBadge v-for="c in projectLive(p.path)" :key="c.id" :chat="c" />
                       </NuxtLink>
                       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center">
                         <UDropdownMenu :items="projectItems(p)" :content="{ align: 'end' }">
@@ -406,13 +403,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             <TreeBadge
                               v-if="isCollapsed(`worktree:${w.cwd}`) && chatsBadge(worktreeChats(w.cwd), wtName(w)).n"
                               :id="`wt-${w.cwd}-badge`"
-                              icon="i-lucide-message-square"
-                              :count="chatsBadge(worktreeChats(w.cwd), wtName(w)).n"
+                              :parts="chatsBadge(worktreeChats(w.cwd), wtName(w)).parts"
                               :tip="chatsBadge(worktreeChats(w.cwd), wtName(w)).tip"
                               :label="chatsBadge(worktreeChats(w.cwd), wtName(w)).label"
                               @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
                             />
-                            <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
                           </NuxtLink>
                           <div v-else class="flex items-center gap-2 rounded-md py-1.5 ps-2 pe-9 text-sm text-dimmed">
                             <UIcon name="i-lucide-git-branch-minus" class="size-4 shrink-0" aria-hidden="true" /><span
@@ -444,13 +439,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             <TreeBadge
                               v-if="isCollapsed(`worktree:${w.cwd}`) && chatsBadge(worktreeChats(w.cwd), wtName(w)).n"
                               :id="`wt-${w.cwd}-badge`"
-                              icon="i-lucide-message-square"
-                              :count="chatsBadge(worktreeChats(w.cwd), wtName(w)).n"
+                              :parts="chatsBadge(worktreeChats(w.cwd), wtName(w)).parts"
                               :tip="chatsBadge(worktreeChats(w.cwd), wtName(w)).tip"
                               :label="chatsBadge(worktreeChats(w.cwd), wtName(w)).label"
                               @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
                             />
-                            <ChatBadge v-for="c in worktreeLive(w.cwd)" :key="c.id" :chat="c" />
                           </div>
                           <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
                             <UDropdownMenu :items="worktreeItems(w)" :content="{ align: 'end' }">
