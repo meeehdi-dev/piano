@@ -435,7 +435,7 @@ watch(
       <template #header>
         <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
           <template #leading>
-            <UIcon :name="chatIcon" class="size-5 shrink-0 text-toned" aria-hidden="true" />
+            <UIcon :name="chatIcon" class="size-5 shrink-0 text-secondary" aria-hidden="true" />
           </template>
           <template v-if="found" #right>
             <UTooltip :text="`Context usage ${usage.text}`">

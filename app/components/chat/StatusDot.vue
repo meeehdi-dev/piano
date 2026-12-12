@@ -19,7 +19,7 @@ defineProps<{ status: ChatStatus; icon?: string }>()
       aria-hidden="true"
     />
     <span v-else class="relative grid place-items-center">
-      <UIcon :name="`i-lucide-${icon ?? 'message-square'}`" class="size-4 text-muted" aria-hidden="true" />
+      <UIcon :name="`i-lucide-${icon ?? 'message-square'}`" class="size-4 text-secondary" aria-hidden="true" />
       <span
         v-if="status === 'done'"
         class="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary"
