@@ -10,6 +10,8 @@ const props = withDefaults(
     error?: string
     history?: string[]
     dequeue?: boolean
+    /** Context usage, drawn as the composer's top edge. */
+    context?: ReturnType<typeof contextLabel>
   }>(),
   { status: 'ready', history: () => [] },
 )
@@ -393,6 +395,24 @@ onBeforeUnmount(() => {
         />
       </template>
     </UChatPrompt>
+    <!-- Clipped to the prompt's rounded shape so the bar follows its top edge. -->
+    <div
+      v-if="props.context?.pct !== undefined"
+      class="pointer-events-none absolute inset-x-0 top-0 z-10 h-4 overflow-hidden rounded-t-lg"
+      role="progressbar"
+      :aria-valuenow="Math.round(props.context.pct)"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-label="`Context usage ${props.context.text}`"
+    >
+      <div
+        class="h-0.5 transition-[width] duration-500 motion-reduce:transition-none"
+        :class="
+          props.context.color === 'error' ? 'bg-error' : props.context.color === 'warning' ? 'bg-warning' : 'bg-primary'
+        "
+        :style="{ width: `${props.context.pct}%` }"
+      />
+    </div>
     <p v-if="error" class="mt-2 text-sm text-error" role="alert">{{ error }}</p>
   </div>
 </template>

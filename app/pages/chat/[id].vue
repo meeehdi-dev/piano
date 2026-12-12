@@ -432,39 +432,6 @@ watch(
           <template #leading>
             <UIcon :name="chatIcon" class="size-5 shrink-0 text-secondary" aria-hidden="true" />
           </template>
-          <template v-if="found" #right>
-            <UTooltip :text="`Context usage ${usage.text}`">
-              <span
-                class="flex items-center gap-1 px-2 text-muted"
-                role="group"
-                :aria-label="`Context usage ${usage.text}`"
-              >
-                <UIcon name="i-lucide-book-open-text" class="size-5 shrink-0" aria-hidden="true" />
-                <span class="flex min-w-28 flex-col items-center gap-0.5">
-                  <span
-                    :class="[
-                      'whitespace-nowrap text-xs tabular-nums',
-                      usage.color === 'error'
-                        ? 'text-error'
-                        : usage.color === 'warning'
-                          ? 'text-warning'
-                          : 'text-muted',
-                    ]"
-                    >{{ usage.text }}</span
-                  >
-                  <UProgress
-                    v-if="usage.pct !== undefined"
-                    class="w-full"
-                    size="xs"
-                    :model-value="usage.pct"
-                    :color="usage.color ?? 'primary'"
-                    :ui="{ base: 'bg-accented' }"
-                    aria-hidden="true"
-                  />
-                </span>
-              </span>
-            </UTooltip>
-          </template>
         </UDashboardNavbar>
       </template>
 
@@ -651,6 +618,7 @@ watch(
               :history="history"
               v-model:model="model"
               :status="chatStatus"
+              :context="usage"
               dequeue
               @submit="send"
               @command="newChat"
