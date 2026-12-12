@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ChatSummary } from '#shared/types/chat'
 
-const props = defineProps<{ chat: ChatSummary, onDone?: () => unknown, indent?: string, siblings?: string[] }>()
+const props = defineProps<{ chat: ChatSummary; onDone?: () => unknown; indent?: string; siblings?: string[] }>()
 const { chatItems } = useChatMenu()
 const { closeChat } = useChats()
 const route = useRoute()
@@ -13,7 +13,8 @@ const close = async () => {
   if (here) await navigateTo(newChatPath(props.chat))
 }
 // hover-only on desktop; always visible on touch
-const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+const revealed =
+  'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
 </script>
 
 <template>
@@ -21,7 +22,8 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
     <div class="group relative" :class="indent">
       <NuxtLink
         :to="`/chat/${chat.id}`"
-        class="flex items-center rounded-md py-1.5 ps-2 text-sm text-toned hover:bg-elevated" :class="chat.active ? 'pe-16' : 'pe-9'"
+        class="flex items-center rounded-md py-1.5 ps-2 text-sm text-toned hover:bg-elevated"
+        :class="chat.active ? 'pe-16' : 'pe-9'"
         active-class="bg-primary/10 font-medium text-highlighted"
       >
         <span class="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-0.5">
@@ -32,12 +34,22 @@ const revealed = 'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:
       <div class="absolute end-1 top-1/2 flex -translate-y-1/2 items-center" :class="revealed">
         <UTooltip v-if="chat.active" text="Close">
           <UButton
-            icon="i-lucide-archive" color="neutral" variant="ghost" size="xs" :aria-label="`Close ${title}`"
+            icon="i-lucide-archive"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="`Close ${title}`"
             @click="close"
           />
         </UTooltip>
         <UDropdownMenu :items="items" :content="{ align: 'end' }">
-          <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" size="xs" :aria-label="`Options for ${title}`" />
+          <UButton
+            icon="i-lucide-ellipsis"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :aria-label="`Options for ${title}`"
+          />
         </UDropdownMenu>
       </div>
     </div>

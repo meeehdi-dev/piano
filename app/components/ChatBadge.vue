@@ -16,7 +16,8 @@ const open = () => {
   <UTooltip :text="title" ignore-non-keyboard-focus>
     <!-- A button, not a link: it sits inside the row's link. -->
     <button
-      type="button" :aria-label="`Open ${title}`"
+      type="button"
+      :aria-label="`Open ${title}`"
       class="flex h-6 shrink-0 items-center rounded-md bg-(--ui-bg-base) px-1.5 hover:bg-elevated"
       @click.stop.prevent="open"
     >

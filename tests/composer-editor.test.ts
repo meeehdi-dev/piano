@@ -1,7 +1,19 @@
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
-import { canonTable, codeDecorations, composerExtensions, composerProps, fenceLanguage, loadLang, pasteText, shiftEnterKeydown, tableFromLines, toDoc, toMarkdown } from '../app/utils/composer-editor'
+import {
+  canonTable,
+  codeDecorations,
+  composerExtensions,
+  composerProps,
+  fenceLanguage,
+  loadLang,
+  pasteText,
+  shiftEnterKeydown,
+  tableFromLines,
+  toDoc,
+  toMarkdown,
+} from '../app/utils/composer-editor'
 
 // @tiptap/markdown and starter-kit aren't direct deps: resolve them through @nuxt/ui, like the editor does
 const req = createRequire(realpathSync(`${process.cwd()}/node_modules/@nuxt/ui/package.json`))
@@ -16,7 +28,7 @@ const make = (md = '', onDequeue?: () => boolean) => {
     extensions: [
       Markdown.configure({ markedOptions: composerProps.markdown.markedOptions }),
       StarterKit.configure(composerProps.starterKit),
-      ...composerExtensions({ onSubmit: () => calls.push('submit'), onHistory: d => calls.push(d), onDequeue }),
+      ...composerExtensions({ onSubmit: () => calls.push('submit'), onHistory: (d) => calls.push(d), onDequeue }),
     ],
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
   })
@@ -95,7 +107,7 @@ describe('literal fallback round trips', () => {
   it('uses one paragraph with hard breaks', () => {
     const doc = toDoc('    indented\nx', m)
     expect(doc.content).toHaveLength(1)
-    expect(doc.content![0]!.content!.map(n => n.type)).toEqual(['text', 'hardBreak', 'text'])
+    expect(doc.content![0]!.content!.map((n) => n.type)).toEqual(['text', 'hardBreak', 'text'])
   })
 })
 
@@ -135,14 +147,17 @@ describe('tableFromLines', () => {
     bad(['| a | b |', '| - | - |', '| 1 |'])
   })
   it('a prose line with a pipe before the table is kept as prose', () => {
-    expect(tableFromLines(['compare a | b:', '| h | i |', '| - | - |'], m)).toMatchObject({ before: ['compare a | b:'], table: { type: 'table' } })
+    expect(tableFromLines(['compare a | b:', '| h | i |', '| - | - |'], m)).toMatchObject({
+      before: ['compare a | b:'],
+      table: { type: 'table' },
+    })
   })
 })
 
 describe('keys', () => {
   const e0 = make()
   const key = (e: InstanceType<typeof Editor>, k: string) => {
-    const exts = e.extensionManager.extensions.find(x => x.name === 'composerKeys')!
+    const exts = e.extensionManager.extensions.find((x) => x.name === 'composerKeys')!
     const sc = (exts.config as any).addKeyboardShortcuts.call({ ...exts, editor: e, options: exts.options })
     return sc[k]({ editor: e })
   }
@@ -158,13 +173,25 @@ describe('keys', () => {
   it('Enter at the end of table lines makes a table with an empty body row', () => {
     calls.length = 0
     const e = make()
-    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [
-      { type: 'text', text: 'intro' }, { type: 'hardBreak' }, { type: 'text', text: '| a | b |' }, { type: 'hardBreak' }, { type: 'text', text: '| - | - |' },
-    ] }] })
+    e.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'intro' },
+            { type: 'hardBreak' },
+            { type: 'text', text: '| a | b |' },
+            { type: 'hardBreak' },
+            { type: 'text', text: '| - | - |' },
+          ],
+        },
+      ],
+    })
     e.commands.selectTextblockEnd()
     key(e, 'Enter')
     expect(calls).toEqual([])
-    const types = e.getJSON().content!.map(n => n.type)
+    const types = e.getJSON().content!.map((n) => n.type)
     expect(types).toEqual(['paragraph', 'table'])
     expect(e.getJSON().content![1]!.content).toHaveLength(2)
     expect(e.state.selection.$from.parent.type.name).toBe('paragraph')
@@ -174,9 +201,21 @@ describe('keys', () => {
   it('Enter on a malformed table inserts a break instead of submitting', () => {
     calls.length = 0
     const e = make()
-    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [
-      { type: 'text', text: '| a | b |' }, { type: 'hardBreak' }, { type: 'text', text: '| - | - |' }, { type: 'hardBreak' }, { type: 'text', text: '| 1 | 2 | 3 |' },
-    ] }] })
+    e.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: '| a | b |' },
+            { type: 'hardBreak' },
+            { type: 'text', text: '| - | - |' },
+            { type: 'hardBreak' },
+            { type: 'text', text: '| 1 | 2 | 3 |' },
+          ],
+        },
+      ],
+    })
     e.commands.selectTextblockEnd()
     key(e, 'Enter')
     expect(calls).toEqual([])
@@ -206,14 +245,26 @@ describe('keys', () => {
 
   it('Alt-ArrowUp is handled only when onDequeue returns true', () => {
     expect(key(make(), 'Alt-ArrowUp')).toBe(false)
-    expect(key(make('', () => false), 'Alt-ArrowUp')).toBe(false)
-    expect(key(make('', () => true), 'Alt-ArrowUp')).toBe(true)
+    expect(
+      key(
+        make('', () => false),
+        'Alt-ArrowUp',
+      ),
+    ).toBe(false)
+    expect(
+      key(
+        make('', () => true),
+        'Alt-ArrowUp',
+      ),
+    ).toBe(true)
   })
 
   it('Ctrl+C (not Cmd) is bound to clear', () => {
     // clearContent needs a DOM to run; here only the binding is checked
-    const chat = e0.extensionManager.extensions.find(x => x.name === 'composerKeys')!
-    const keys = Object.keys((chat.config as any).addKeyboardShortcuts.call({ ...chat, editor: e0, options: chat.options }))
+    const chat = e0.extensionManager.extensions.find((x) => x.name === 'composerKeys')!
+    const keys = Object.keys(
+      (chat.config as any).addKeyboardShortcuts.call({ ...chat, editor: e0, options: chat.options }),
+    )
     expect(keys).toContain('Ctrl-c')
     expect(keys).not.toContain('Mod-c')
   })
@@ -234,7 +285,8 @@ describe('Shift+Enter DOM keydown (iOS)', () => {
   it('Shift+Enter adds a hard break; plain Enter is left alone', () => {
     const e = make('x')
     e.commands.selectTextblockEnd()
-    const run = (shiftKey: boolean) => shiftEnterKeydown(e)(null, { key: 'Enter', shiftKey, preventDefault() {} } as KeyboardEvent)
+    const run = (shiftKey: boolean) =>
+      shiftEnterKeydown(e)(null, { key: 'Enter', shiftKey, preventDefault() {} } as KeyboardEvent)
     expect(run(false)).toBe(false)
     expect(JSON.stringify(e.getJSON())).not.toContain('hardBreak')
     expect(run(true)).toBe(true)
@@ -245,7 +297,10 @@ describe('Shift+Enter DOM keydown (iOS)', () => {
 describe('escaping patch', () => {
   it('serializes text unescaped through the live editor', () => {
     const e = make()
-    e.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'my_file.png <div> & *x* [y] \\' }] }] })
+    e.commands.setContent({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'my_file.png <div> & *x* [y] \\' }] }],
+    })
     expect((e as any).getMarkdown().trim()).toBe('my_file.png <div> & *x* [y] \\')
   })
 })
@@ -256,7 +311,10 @@ describe('autolink', () => {
     e.commands.insertContent({ type: 'text', text: 'see https://example.com ' })
     expect(JSON.stringify(e.getJSON())).not.toContain('"link"')
     expect((e as any).getMarkdown().trim()).toBe('see https://example.com')
-    expect(e.extensionManager.extensions.find(x => x.name === 'link')!.options).toMatchObject({ autolink: false, linkOnPaste: false })
+    expect(e.extensionManager.extensions.find((x) => x.name === 'link')!.options).toMatchObject({
+      autolink: false,
+      linkOnPaste: false,
+    })
   })
 })
 
@@ -299,13 +357,13 @@ describe('code highlighting', () => {
   it('colors a ```json block once its grammar loads, and leaves plain blocks alone', async () => {
     const e = make('```json\n{"a": 1}\n```\n\n```\nplain\n```')
     const asked: string[] = []
-    expect(codeDecorations(e.state.doc, l => asked.push(l))).toEqual([])
+    expect(codeDecorations(e.state.doc, (l) => asked.push(l))).toEqual([])
     expect(asked).toEqual(['json'])
     expect(await loadLang('json')).toBe(true)
     expect(await loadLang('nope-lang')).toBe(false)
     const d = codeDecorations(e.state.doc) as any[]
-    expect(d.map(x => e.state.doc.textBetween(x.from, x.to)).join('')).toBe('{"a": 1}')
-    expect(d.every(x => x.to < e.state.doc.child(0).nodeSize)).toBe(true)
+    expect(d.map((x) => e.state.doc.textBetween(x.from, x.to)).join('')).toBe('{"a": 1}')
+    expect(d.every((x) => x.to < e.state.doc.child(0).nodeSize)).toBe(true)
     expect(d[0].attrs.style).toContain('--shiki-dark')
   })
 })

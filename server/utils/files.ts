@@ -5,12 +5,21 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { BadRequest, NotFound } from '../services/Errors'
 import { resolveUnderRoot } from './dirs'
 
-export const MAX_BYTES = 1024 * 1024
+const MAX_BYTES = 1024 * 1024
 const MAX_PATHS = 200
 const MAX_PATH_LEN = 4096
 
-export interface FileText { path: string; size: number; text?: string; binary?: boolean; truncated?: boolean }
-interface Opts { roots?: string[]; home?: string }
+export interface FileText {
+  path: string
+  size: number
+  text?: string
+  binary?: boolean
+  truncated?: boolean
+}
+interface Opts {
+  roots?: string[]
+  home?: string
+}
 
 const notFound = () => new NotFound({ message: 'File not found' })
 
@@ -28,7 +37,11 @@ export const resolveFile = (path: unknown, cwd?: unknown, opts: Opts = {}): Effe
       }
       const real = (opts.roots ?? [home, '/tmp']).reduce<string | undefined>((hit, r) => {
         if (hit) return hit
-        try { return resolveUnderRoot(p, r) } catch { return undefined }
+        try {
+          return resolveUnderRoot(p, r)
+        } catch {
+          return undefined
+        }
       }, undefined)
       if (!real) throw 0
       if (!statSync(real).isFile()) throw 0
@@ -51,10 +64,17 @@ export const readText = (real: string, cap = MAX_BYTES): Effect.Effect<FileText,
           if (!r) break
           n += r
         }
-      } finally { closeSync(fd) }
+      } finally {
+        closeSync(fd)
+      }
       const data = buf.subarray(0, n)
       if (data.subarray(0, 8192).includes(0)) return { path: real, size, binary: true }
-      return { path: real, size, text: new TextDecoder('utf-8', { fatal: false }).decode(data), ...(size > cap ? { truncated: true } : {}) }
+      return {
+        path: real,
+        size,
+        text: new TextDecoder('utf-8', { fatal: false }).decode(data),
+        ...(size > cap ? { truncated: true } : {}),
+      }
     },
     catch: notFound,
   })
@@ -65,7 +85,12 @@ export const crossSite = (site?: string) => !!site && site !== 'same-origin'
 export const checkFiles = (paths: string[], cwd?: unknown, opts: Opts = {}): Effect.Effect<boolean[], BadRequest> =>
   paths.length > MAX_PATHS || paths.some((p) => typeof p !== 'string' || p.length > MAX_PATH_LEN)
     ? Effect.fail(new BadRequest({ message: 'Too many or too long paths' }))
-    : Effect.forEach(paths, (p) => resolveFile(p, cwd, opts).pipe(Effect.as(true), Effect.orElseSucceed(() => false)))
+    : Effect.forEach(paths, (p) =>
+        resolveFile(p, cwd, opts).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        ),
+      )
 
 /** Single `bytes=` range → inclusive offsets; null = whole file, 'bad' = 416. Multi-range is served whole. */
 export const parseRange = (h: string | undefined, size: number): { start: number; end: number } | null | 'bad' => {

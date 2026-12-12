@@ -22,7 +22,7 @@ const Agent = Agents.layer.pipe(Layer.provideMerge(Proj))
 const Mid = Pi.layer.pipe(Layer.provideMerge(Agent))
 const Top = Chats.layer.pipe(Layer.provideMerge(Mid))
 
-export const AppLayer = Top
+const AppLayer = Top
 export type AppServices = Layer.Success<typeof AppLayer>
 
 const g = globalThis as { __pianoRuntime?: ManagedRuntime.ManagedRuntime<AppServices, unknown> }
@@ -37,14 +37,22 @@ export const disposeRuntime = async () => {
 }
 
 // Messages of these reach the client (our own short strings; TrustRequired is the `trust_required` code).
-const STATUS: Record<string, number> = { NotFound: 404, BadRequest: 400, TrustRequired: 409, Conflict: 409, PiError: 502 }
+const STATUS: Record<string, number> = {
+  NotFound: 404,
+  BadRequest: 400,
+  TrustRequired: 409,
+  Conflict: 409,
+  PiError: 502,
+}
 
 /** Typed errors → HTTP. Only the `STATUS` errors' messages reach the client. */
-export const toHttpError = (cause: Cause.Cause<unknown>, where = '') => {
+const toHttpError = (cause: Cause.Cause<unknown>, where = '') => {
   // Routes may throw h3 errors inside Effect.sync (a defect): pass them through untouched.
   const thrown = Cause.squash(cause) as { constructor?: { __h3_error__?: boolean } } | undefined
   if (thrown?.constructor?.__h3_error__ === true) return thrown
-  const err = Option.getOrUndefined(Cause.findErrorOption(cause)) as { _tag?: string; message?: string; cwd?: string } | undefined
+  const err = Option.getOrUndefined(Cause.findErrorOption(cause)) as
+    | { _tag?: string; message?: string; cwd?: string }
+    | undefined
   const statusCode = (err?._tag && STATUS[err._tag]) || 500
   if (statusCode === 500) console.error(`[piano] ${where} ${Cause.pretty(cause)}`)
   return createError({

@@ -13,7 +13,9 @@ const intra = (oldText: string, newText: string): [DiffPart[], DiffPart[]] => {
   const indent = oldText.slice(0, n)
   const removed: DiffPart[] = []
   const added: DiffPart[] = []
-  const push = (to: DiffPart[], text: string, changed: boolean) => { if (text) to.push({ text, changed }) }
+  const push = (to: DiffPart[], text: string, changed: boolean) => {
+    if (text) to.push({ text, changed })
+  }
   push(removed, indent, false)
   push(added, indent, false)
   let firstR = true
@@ -69,7 +71,10 @@ export const diffRows = (text: string): DiffRow[] => {
     }
     const take = (sign: string) => {
       const out: Line[] = []
-      while (i < lines.length && lines[i]!.sign === sign) { const x = lines[i++]!; out.push(x) }
+      while (i < lines.length && lines[i]!.sign === sign) {
+        const x = lines[i++]!
+        out.push(x)
+      }
       return out
     }
     const removed = take('-')
@@ -82,7 +87,10 @@ export const diffRows = (text: string): DiffRow[] => {
 export const editRows = (edits: { oldText: string; newText: string }[]): DiffRow[] =>
   edits.flatMap((e, i) => [
     ...(i ? [{ sign: ' ' as const, parts: plain('...') }] : []),
-    ...run(e.oldText.split('\n').map(text => ({ text })), e.newText.split('\n').map(text => ({ text }))),
+    ...run(
+      e.oldText.split('\n').map((text) => ({ text })),
+      e.newText.split('\n').map((text) => ({ text })),
+    ),
   ])
 
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
@@ -97,10 +105,15 @@ export const unifiedRows = (text: string): DiffRow[] => {
     const h = HUNK.exec(l)
     if (h) {
       if (inHunk) out.push('  ...')
-      o = Number(h[1]); n = Number(h[2]); inHunk = true
+      o = Number(h[1])
+      n = Number(h[2])
+      inHunk = true
     } else if (inHunk && l[0] === '+') out.push(`+${n++} ${l.slice(1)}`)
     else if (inHunk && l[0] === '-') out.push(`-${o++} ${l.slice(1)}`)
-    else if (inHunk && l[0] === ' ') { out.push(` ${n++} ${l.slice(1)}`); o++ }
+    else if (inHunk && l[0] === ' ') {
+      out.push(` ${n++} ${l.slice(1)}`)
+      o++
+    }
   }
   return out.length ? diffRows(out.join('\n')) : []
 }

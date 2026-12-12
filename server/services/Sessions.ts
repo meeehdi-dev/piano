@@ -3,8 +3,15 @@ import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { NotFound } from './Errors'
 import {
-  defaultSessionsRoot, diffViews, listFiles, refreshIndex, sessionDirName, viewOf,
-  type SessionInfo, type SessionIndex, type SessionView,
+  defaultSessionsRoot,
+  diffViews,
+  listFiles,
+  refreshIndex,
+  sessionDirName,
+  viewOf,
+  type SessionInfo,
+  type SessionIndex,
+  type SessionView,
 } from '../utils/sessionFile'
 
 const MAX_CACHED = 20
@@ -22,9 +29,10 @@ export interface SessionsShape {
    * Follow a file: pass the previously returned `view` (or none). `reset` = replace client state;
    * `changed` = messages to send (all of them on reset).
    */
-  readonly follow: (file: string, prev?: SessionView) => Effect.Effect<
-    { view: SessionView; changed: SessionView['messages']; reset: boolean }, NotFound
-  >
+  readonly follow: (
+    file: string,
+    prev?: SessionView,
+  ) => Effect.Effect<{ view: SessionView; changed: SessionView['messages']; reset: boolean }, NotFound>
 }
 
 export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/services/Sessions') {
@@ -39,8 +47,10 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
         if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!)
       }
       const load = (file: string) =>
-        Effect.tryPromise({ try: () => refreshIndex(file, cache.get(file)), catch: () => new NotFound({ message: 'Session not found' }) })
-          .pipe(Effect.tap((r) => Effect.sync(() => remember(file, r.index))))
+        Effect.tryPromise({
+          try: () => refreshIndex(file, cache.get(file)),
+          catch: () => new NotFound({ message: 'Session not found' }),
+        }).pipe(Effect.tap((r) => Effect.sync(() => remember(file, r.index))))
       /** Unbounded: one small info per session file, reparsed only when (size, mtime) changed. */
       const infos = new Map<string, { size: number; mtimeMs: number; info: Omit<SessionInfo, 'file'> | null }>()
       const infoOf = async (file: string) => {
@@ -58,11 +68,17 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
       const list: SessionsShape['list'] = (cwd) =>
         Effect.promise(() => listFiles(dirFor(cwd))).pipe(
           Effect.catch(() => Effect.succeed([] as string[])),
-          Effect.flatMap((files) => Effect.forEach(files, (file) =>
-            Effect.tryPromise(() => infoOf(file)).pipe(
-              Effect.map((info): SessionInfo[] => (info && info.cwd === cwd ? [{ ...info, file }] : [])),
-              Effect.catch(() => Effect.succeed([] as SessionInfo[])),
-            ), { concurrency: 8 })),
+          Effect.flatMap((files) =>
+            Effect.forEach(
+              files,
+              (file) =>
+                Effect.tryPromise(() => infoOf(file)).pipe(
+                  Effect.map((info): SessionInfo[] => (info && info.cwd === cwd ? [{ ...info, file }] : [])),
+                  Effect.catch(() => Effect.succeed([] as SessionInfo[])),
+                ),
+              { concurrency: 8 },
+            ),
+          ),
           Effect.map((all) => all.flat().sort((a, b) => b.updatedAt - a.updatedAt)),
         )
 
@@ -79,11 +95,13 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
           ),
         read: (file) => load(file).pipe(Effect.map((r) => ({ ...viewOf(r.index), index: r.index }))),
         follow: (file, prev) =>
-          load(file).pipe(Effect.map((r) => {
-            const view = viewOf(r.index)
-            const d = diffViews(prev, view, r.shrunk)
-            return { view, changed: d.changed, reset: d.reset }
-          })),
+          load(file).pipe(
+            Effect.map((r) => {
+              const view = viewOf(r.index)
+              const d = diffViews(prev, view, r.shrunk)
+              return { view, changed: d.changed, reset: d.reset }
+            }),
+          ),
       }
     })
 

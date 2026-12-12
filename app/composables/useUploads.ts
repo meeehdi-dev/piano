@@ -1,11 +1,11 @@
 export const uploadUrl = (path: string) => `/api/uploads?path=${encodeURIComponent(path)}`
 
 export const uploadFile = (file: File) =>
-  $fetch<{ path: string, name: string }>('/api/uploads', {
+  $fetch<{ path: string; name: string }>('/api/uploads', {
     method: 'POST',
     query: { name: file.name || 'image.png' },
     headers: { 'Content-Type': 'application/octet-stream' },
-    body: file
+    body: file,
   })
 
 type FileState = 'unknown' | 'ok' | 'missing'
@@ -19,8 +19,12 @@ export function useFileState(path: MaybeRefOrGetter<string>): ComputedRef<FileSt
     if (!import.meta.client || !k || states.value[k]) return
     states.value[k] = 'unknown'
     $fetch<{ exists: boolean }>('/api/uploads', { query: { path: k, check: 1 } })
-      .then(r => { if (states.value[k] !== 'missing') states.value[k] = r.exists ? 'ok' : 'missing' })
-      .catch(() => { /* stay unknown */ })
+      .then((r) => {
+        if (states.value[k] !== 'missing') states.value[k] = r.exists ? 'ok' : 'missing'
+      })
+      .catch(() => {
+        /* stay unknown */
+      })
   })
   return computed(() => states.value[p.value] ?? 'unknown')
 }

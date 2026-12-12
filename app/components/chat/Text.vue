@@ -26,19 +26,33 @@ async function parse() {
       const id = ++seq
       const text = props.text
       let next: MarkdownDocument
-      try { next = props.streaming ? await parseLiveMarkdown(live, text) : await parseMarkdown(text) }
-      catch { continue } // keep the last tree (raw text if none)
+      try {
+        next = props.streaming ? await parseLiveMarkdown(live, text) : await parseMarkdown(text)
+      } catch {
+        continue
+      } // keep the last tree (raw text if none)
       if (!dead && id === seq) tree.value = next
     } while (dirty && !dead)
-  } finally { busy = false }
+  } finally {
+    busy = false
+  }
 }
 
 watch(() => [props.text, props.streaming] as const, parse)
 if (!tree.value && props.text) parse()
-onBeforeUnmount(() => { dead = true })
+onBeforeUnmount(() => {
+  dead = true
+})
 </script>
 
 <template>
-  <MarkdownDocument v-if="tree" :value="tree" :streaming="streaming" :effects="effects" :components="streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge }" class="min-w-0 space-y-2 break-words" />
+  <MarkdownDocument
+    v-if="tree"
+    :value="tree"
+    :streaming="streaming"
+    :effects="effects"
+    :components="streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge }"
+    class="min-w-0 space-y-2 break-words"
+  />
   <p v-else class="min-w-0 whitespace-pre-wrap break-words">{{ text }}</p>
 </template>

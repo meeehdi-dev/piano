@@ -27,7 +27,12 @@ afterEach(() => delete process.env.PIANO_TARGETS)
 
 describe('new_chat extension', () => {
   it('lists env labels in the description', async () => {
-    const t = await load(JSON.stringify([{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }]))
+    const t = await load(
+      JSON.stringify([
+        { id: 'a', label: 'Alpha' },
+        { id: 'b', label: 'Beta' },
+      ]),
+    )
     expect(t.name).toBe('new_chat')
     expect(t.description).toContain('Alpha, Beta')
   })
@@ -52,8 +57,13 @@ describe('new_chat extension', () => {
   it('creates a chat', async () => {
     const t = await load('[]')
     const input = vi.fn().mockResolvedValue('{"id":"c1"}')
-    expect(out(await run(t, { target: 'General', prompt: 'hi' }, input))).toBe('Started chat <#chat:c1> in General. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="c1" to talk to it.')
-    expect(input.mock.calls[0].slice(0, 2)).toEqual(['piano:new_chat', JSON.stringify({ target: 'General', prompt: 'hi' })])
+    expect(out(await run(t, { target: 'General', prompt: 'hi' }, input))).toBe(
+      'Started chat <#chat:c1> in General. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="c1" to talk to it.',
+    )
+    expect(input.mock.calls[0].slice(0, 2)).toEqual([
+      'piano:new_chat',
+      JSON.stringify({ target: 'General', prompt: 'hi' }),
+    ])
   })
   it('requires a prompt without asking', async () => {
     const t = await load('[]')
@@ -72,7 +82,9 @@ describe('new_chat extension', () => {
   })
   it('reports errors with targets', async () => {
     const t = await load('[]')
-    const input = vi.fn().mockResolvedValue(JSON.stringify({ error: 'unknown target', targets: [{ label: 'General' }] }))
+    const input = vi
+      .fn()
+      .mockResolvedValue(JSON.stringify({ error: 'unknown target', targets: [{ label: 'General' }] }))
     const r = await run(t, { target: 'zz', prompt: 'p' }, input)
     expect(r.isError).toBe(true)
     expect(out(r)).toBe('unknown target. Targets: General')
@@ -81,7 +93,9 @@ describe('new_chat extension', () => {
     const t = await load('[]')
     expect((await run(t, { target: 'g', prompt: 'p' }, vi.fn().mockResolvedValue('x'))).isError).toBe(true)
     const input = vi.fn()
-    expect(out(await run(t, { target: 'g', prompt: 'p' }, input, undefined, false))).toContain('only available in piano')
+    expect(out(await run(t, { target: 'g', prompt: 'p' }, input, undefined, false))).toContain(
+      'only available in piano',
+    )
     expect(input).not.toHaveBeenCalled()
   })
 })
@@ -101,7 +115,9 @@ describe('send_chat extension', () => {
         { id: 'b', title: 'Two', place: 'repo', status: 'done', active: false, updatedAt: 2 },
       ]),
     )
-    expect(out(await run(t, { list: true }, input))).toBe('- <#chat:a> "One" in General [idle]\n- <#chat:b> "Two" in repo [done, closed]')
+    expect(out(await run(t, { list: true }, input))).toBe(
+      '- <#chat:a> "One" in General [idle]\n- <#chat:b> "Two" in repo [done, closed]',
+    )
     expect(input.mock.calls[0][0]).toBe('piano:chats')
     await run(t, { text: 'x' }, input)
     expect(input.mock.calls[1][0]).toBe('piano:chats')

@@ -1,7 +1,7 @@
 import type { Editor, JSONContent } from '@tiptap/core'
 
 import { Decoration, Extension, mergeAttributes, Node } from '@tiptap/core'
-import HardBreak from '@tiptap/extension-hard-break'
+import { HardBreak } from '@tiptap/extension-hard-break'
 import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Table, TableKit, renderTableToMarkdown } from '@tiptap/extension-table'
 import { watchEffect } from 'vue'
@@ -10,7 +10,10 @@ import { leadingPath, parseAttachmentPath, pathRe, tokenFor } from '../../shared
 import { chatToken, findChatRefs } from '../../shared/utils/chatRefs'
 
 /** The two things of TipTap's MarkdownManager the composer uses. */
-export interface MarkdownLike { parse: (md: string) => JSONContent; serialize: (doc: JSONContent) => string }
+export interface MarkdownLike {
+  parse: (md: string) => JSONContent
+  serialize: (doc: JSONContent) => string
+}
 
 /** Props for `<UEditor content-type="markdown">`: hard breaks are ours, single newlines are breaks. */
 export const composerProps = {
@@ -23,7 +26,10 @@ export const composerProps = {
 /** The markdown string for a doc. Empty paragraphs serialize as `&nbsp;` lines; those are blank lines for us. */
 // shortcut: a hand-typed line that is exactly `&nbsp;` is stripped too, upgrade when TipTap has an option for empty paragraphs.
 export const toMarkdown = (m: MarkdownLike, doc: JSONContent): string =>
-  m.serialize(doc).replace(/^&nbsp;$/gm, '').trimEnd()
+  m
+    .serialize(doc)
+    .replace(/^&nbsp;$/gm, '')
+    .trimEnd()
 
 const SEPARATOR = /^[ \t|:]*-[ \t|:-]*$/
 const isSeparator = (l: string) => SEPARATOR.test(l) && l.includes('|')
@@ -37,16 +43,26 @@ function splitCells(line: string): string[] {
   let cur = ''
   for (let i = 0; i < s.length;) {
     const c = s[i]!
-    if (c === '\\' && i + 1 < s.length) { cur += c + s[i + 1]; i += 2; continue }
+    if (c === '\\' && i + 1 < s.length) {
+      cur += c + s[i + 1]
+      i += 2
+      continue
+    }
     if (c === '`') {
       let n = 1
       while (s[i + n] === '`') n++
       let close = -1
       for (let j = i + n; j < s.length;) {
-        if (s[j] !== '`') { j++; continue }
+        if (s[j] !== '`') {
+          j++
+          continue
+        }
         let k = 1
         while (s[j + k] === '`') k++
-        if (k === n) { close = j; break }
+        if (k === n) {
+          close = j
+          break
+        }
         j += k
       }
       const end = close >= 0 ? close + n : i + n
@@ -54,12 +70,17 @@ function splitCells(line: string): string[] {
       i = end
       continue
     }
-    if (c === '|') { cells.push(cur); cur = ''; i++; continue }
+    if (c === '|') {
+      cells.push(cur)
+      cur = ''
+      i++
+      continue
+    }
     cur += c
     i++
   }
   cells.push(cur)
-  return cells.map(x => x.trim().replaceAll('\\|', '|'))
+  return cells.map((x) => x.trim().replaceAll('\\|', '|'))
 }
 
 /** Markdown with every table reduced to cells + alignments, so padding, dash counts and outer pipes don't matter. */
@@ -67,19 +88,28 @@ export function canonTable(md: string): string {
   const lines = md.split('\n')
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i]!.includes('|') || !isSeparator(lines[i + 1] ?? '')) { out.push(lines[i]!); continue }
+    if (!lines[i]!.includes('|') || !isSeparator(lines[i + 1] ?? '')) {
+      out.push(lines[i]!)
+      continue
+    }
     out.push(splitCells(lines[i]!).join('|'))
-    out.push(splitCells(lines[++i]!).map(c => `${c.startsWith(':') ? ':' : ''}-${c.endsWith(':') ? ':' : ''}`).join('|'))
+    out.push(
+      splitCells(lines[++i]!)
+        .map((c) => `${c.startsWith(':') ? ':' : ''}-${c.endsWith(':') ? ':' : ''}`)
+        .join('|'),
+    )
     while (i + 1 < lines.length && lines[i + 1]!.includes('|')) out.push(splitCells(lines[++i]!).join('|'))
   }
   return out.join('\n').trimEnd()
 }
 
 /** True when parsing `md` and writing it back gives `md` (up to table layout), i.e. nothing is lost or rewritten. */
-export function loadable(md: string, m: MarkdownLike): boolean {
+function loadable(md: string, m: MarkdownLike): boolean {
   try {
     return canonTable(toMarkdown(m, m.parse(md))) === canonTable(md.trimEnd())
-  } catch { return false }
+  } catch {
+    return false
+  }
 }
 
 const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] }
@@ -123,7 +153,10 @@ export function toDoc(md: string, m: MarkdownLike): JSONContent {
  * `lines` is the paragraph's text split on newlines. Returns the lines before the table plus the table node,
  * null when the trailing lines aren't table shaped, or 'invalid' when they are but a table can't hold them as typed.
  */
-export function tableFromLines(lines: string[], m: MarkdownLike): { before: string[]; table: JSONContent } | 'invalid' | null {
+export function tableFromLines(
+  lines: string[],
+  m: MarkdownLike,
+): { before: string[]; table: JSONContent } | 'invalid' | null {
   let s = lines.length
   while (s > 0 && lines[s - 1]!.includes('|')) s--
   // a prose line with a pipe may sit above the table: the header is the line right before the first separator
@@ -133,9 +166,16 @@ export function tableFromLines(lines: string[], m: MarkdownLike): { before: stri
   try {
     const parsed = m.parse(block).content ?? []
     // The parser silently drops extra body cells, so compare what comes back with what was typed.
-    if (parsed.length !== 1 || parsed[0]!.type !== 'table' || canonTable(toMarkdown(m, m.parse(block))) !== canonTable(block)) return 'invalid'
+    if (
+      parsed.length !== 1 ||
+      parsed[0]!.type !== 'table' ||
+      canonTable(toMarkdown(m, m.parse(block))) !== canonTable(block)
+    )
+      return 'invalid'
     return { before: lines.slice(0, s), table: parsed[0]! }
-  } catch { return 'invalid' }
+  } catch {
+    return 'invalid'
+  }
 }
 
 const cellText = (cell: JSONContent): boolean => {
@@ -152,11 +192,18 @@ const ComposerTable = Table.extend({
 })
 
 /** Enter at the end of a top-level paragraph: turn trailing table-shaped lines into a table. Handled when the shape matches. */
-export function tableEnter(editor: Editor): boolean {
+function tableEnter(editor: Editor): boolean {
   const m = (editor as unknown as { markdown?: MarkdownLike }).markdown
   const { selection, doc } = editor.state
   const { $from } = selection
-  if (!m || !selection.empty || $from.depth !== 1 || $from.parent.type.name !== 'paragraph' || $from.parentOffset !== $from.parent.content.size) return false
+  if (
+    !m ||
+    !selection.empty ||
+    $from.depth !== 1 ||
+    $from.parent.type.name !== 'paragraph' ||
+    $from.parentOffset !== $from.parent.content.size
+  )
+    return false
   const lines = toMarkdown(m, { type: 'doc', content: [$from.parent.toJSON()] }).split('\n')
   const found = tableFromLines(lines, m)
   if (!found) return false
@@ -166,56 +213,71 @@ export function tableEnter(editor: Editor): boolean {
   const rows = table.content ?? []
   if (rows.length < 2) {
     const cols = rows[0]?.content?.length ?? 1
-    rows.push({ type: 'tableRow', content: Array.from({ length: cols }, () => ({ type: 'tableCell', content: [{ type: 'paragraph' }] })) })
+    rows.push({
+      type: 'tableRow',
+      content: Array.from({ length: cols }, () => ({ type: 'tableCell', content: [{ type: 'paragraph' }] })),
+    })
     table.content = rows
   }
   const emptyBody = rows.length === 2 && !(rows[1]!.content ?? []).some(cellText)
   const before = found.before.length ? (toDoc(found.before.join('\n'), m).content ?? []) : []
   const from = $from.before(1)
   let tablePos = from
-  return editor.chain().command(({ tr, state }) => {
-    const nodes = [...before, table].map(n => state.schema.nodeFromJSON(n))
-    tr.replaceWith(from, from + doc.child($from.index(0)).nodeSize, nodes)
-    for (const n of nodes.slice(0, -1)) tablePos += n.nodeSize
-    return true
-  }).command(({ tr }) => {
-    const t = tr.doc.nodeAt(tablePos)!
-    const lastRow = t.child(t.childCount - 1)
-    let rowPos = tablePos + 1
-    for (let i = 0; i < t.childCount - 1; i++) rowPos += t.child(i).nodeSize
-    const cellPos = emptyBody ? rowPos + 1 : rowPos + 1 + lastRow.nodeSize - lastRow.child(lastRow.childCount - 1).nodeSize
-    const cell = tr.doc.nodeAt(cellPos)!
-    return !!editor.commands.setTextSelection(emptyBody ? cellPos + 2 : cellPos + cell.nodeSize - 2)
-  }).run()
+  return editor
+    .chain()
+    .command(({ tr, state }) => {
+      const nodes = [...before, table].map((n) => state.schema.nodeFromJSON(n))
+      tr.replaceWith(from, from + doc.child($from.index(0)).nodeSize, nodes)
+      for (const n of nodes.slice(0, -1)) tablePos += n.nodeSize
+      return true
+    })
+    .command(({ tr }) => {
+      const t = tr.doc.nodeAt(tablePos)!
+      const lastRow = t.child(t.childCount - 1)
+      let rowPos = tablePos + 1
+      for (let i = 0; i < t.childCount - 1; i++) rowPos += t.child(i).nodeSize
+      const cellPos = emptyBody
+        ? rowPos + 1
+        : rowPos + 1 + lastRow.nodeSize - lastRow.child(lastRow.childCount - 1).nodeSize
+      const cell = tr.doc.nodeAt(cellPos)!
+      return !!editor.commands.setTextSelection(emptyBody ? cellPos + 2 : cellPos + cell.nodeSize - 2)
+    })
+    .run()
 }
 
 // ---------- extensions ----------
 
 /** Text goes out exactly as typed: the stock serializer backslash-escapes `\`*_[]~` and HTML entities. */
 // shortcut: private TipTap API, upgrade when an option exists
-const patchRaw = (m: unknown) => { if (m) (m as { encodeTextForMarkdown: (t: string) => string }).encodeTextForMarkdown = t => t }
+const patchRaw = (m: unknown) => {
+  if (m) (m as { encodeTextForMarkdown: (t: string) => string }).encodeTextForMarkdown = (t) => t
+}
 
 const RawText = Extension.create({
   name: 'rawText',
   priority: 1, // after the Markdown extension, which creates the manager in onBeforeCreate
-  onBeforeCreate() { patchRaw((this.editor as unknown as { markdown?: unknown }).markdown) },
+  onBeforeCreate() {
+    patchRaw((this.editor as unknown as { markdown?: unknown }).markdown)
+  },
 })
 
-type Highlighter = Awaited<ReturnType<typeof import('shiki')['getSingletonHighlighter']>>
+type Highlighter = Awaited<ReturnType<(typeof import('shiki'))['getSingletonHighlighter']>>
 let highlighter: Highlighter | undefined
 const langLoads = new Map<string, Promise<boolean>>()
 /** Loads shiki and `lang` once; resolves false for a language shiki doesn't know. */
 export const loadLang = (lang: string) => {
   let p = langLoads.get(lang)
   if (!p) {
-    p = import('shiki').then(async (s) => {
-      if (!(lang in s.bundledLanguages || lang in s.bundledLanguagesAlias)) return false
-      // same themes as the rendered messages (useMarkdown)
-      const h = await s.getSingletonHighlighter({ themes: ['github-light-default', 'github-dark-default'] })
-      await h.loadLanguage(lang as never)
-      highlighter = h
-      return true
-    }).catch(() => false)
+    p = import('shiki')
+      .then(async (s) => {
+        if (!(lang in s.bundledLanguages || lang in s.bundledLanguagesAlias)) return false
+        // same themes as the rendered messages (useMarkdown)
+        const h = await s.getSingletonHighlighter({ themes: ['github-light-default', 'github-dark-default'] })
+        await h.loadLanguage(lang as never)
+        highlighter = h
+        return true
+      })
+      .catch(() => false)
     langLoads.set(lang, p)
   }
   return p
@@ -228,15 +290,25 @@ export function codeDecorations(doc: Editor['state']['doc'], missing?: (lang: st
     if (node.type.name !== 'codeBlock') return
     const lang = String(node.attrs.language ?? '').toLowerCase()
     if (!lang) return false
-    if (!highlighter?.getLoadedLanguages().includes(lang)) return void missing?.(lang), false
+    if (!highlighter?.getLoadedLanguages().includes(lang)) return (void missing?.(lang), false)
     try {
-      const { tokens } = highlighter.codeToTokens(node.textContent, { lang: lang as never, themes: { light: 'github-light-default', dark: 'github-dark-default' }, defaultColor: false })
+      const { tokens } = highlighter.codeToTokens(node.textContent, {
+        lang: lang as never,
+        themes: { light: 'github-light-default', dark: 'github-dark-default' },
+        defaultColor: false,
+      })
       for (const t of tokens.flat()) {
         if (!t.htmlStyle || !t.content.trim()) continue
-        const style = Object.entries(t.htmlStyle).map(([k, v]) => `${k}:${v}`).join(';')
-        out.push(Decoration.Inline(pos + 1 + t.offset, pos + 1 + t.offset + t.content.length, { class: 'code-tok', style }))
+        const style = Object.entries(t.htmlStyle)
+          .map(([k, v]) => `${k}:${v}`)
+          .join(';')
+        out.push(
+          Decoration.Inline(pos + 1 + t.offset, pos + 1 + t.offset + t.content.length, { class: 'code-tok', style }),
+        )
       }
-    } catch { /* decorations must not throw: leave the block plain */ }
+    } catch {
+      /* decorations must not throw: leave the block plain */
+    }
     return false
   })
   return out
@@ -251,14 +323,16 @@ const CodeHighlight = Extension.create({
     const missing = (lang: string) => {
       if (asked.has(lang)) return
       asked.add(lang)
-      void loadLang(lang).then(ok => { if (ok && !editor.isDestroyed) editor.commands.updateDecorations('codeHighlight') })
+      void loadLang(lang).then((ok) => {
+        if (ok && !editor.isDestroyed) editor.commands.updateDecorations('codeHighlight')
+      })
     }
     return { shouldUpdate: ({ tr }) => tr.docChanged, create: ({ state }) => codeDecorations(state.doc, missing) }
   },
 })
 
 /** A pasted/uploaded file's path, shown as a `[name.ext]` chip and written as the bare path. */
-export const Attachment = Node.create<{ isMissing?: (path: string) => boolean }, { labels: Map<string, string> }>({
+const Attachment = Node.create<{ isMissing?: (path: string) => boolean }, { labels: Map<string, string> }>({
   name: 'attachment',
   group: 'inline',
   inline: true,
@@ -266,8 +340,14 @@ export const Attachment = Node.create<{ isMissing?: (path: string) => boolean },
   addOptions: () => ({}),
   addStorage: () => ({ labels: new Map() }),
   addAttributes: () => ({ path: { default: '' } }),
-  parseHTML: () => [{ tag: 'span[data-type="attachment"]', getAttrs: el => ({ path: (el as HTMLElement).dataset.path ?? '' }) }],
-  renderHTML: ({ node, HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'attachment', 'data-path': node.attrs.path }, HTMLAttributes), node.attrs.path],
+  parseHTML: () => [
+    { tag: 'span[data-type="attachment"]', getAttrs: (el) => ({ path: (el as HTMLElement).dataset.path ?? '' }) },
+  ],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    'span',
+    mergeAttributes({ 'data-type': 'attachment', 'data-path': node.attrs.path }, HTMLAttributes),
+    node.attrs.path,
+  ],
   renderText: ({ node }) => node.attrs.path,
   markdownTokenName: 'attachment',
   markdownTokenizer: {
@@ -284,7 +364,7 @@ export const Attachment = Node.create<{ isMissing?: (path: string) => boolean },
     },
   },
   parseMarkdown: (token, h) => h.createNode('attachment', { path: token.path }),
-  renderMarkdown: node => node.attrs?.path ?? '',
+  renderMarkdown: (node) => node.attrs?.path ?? '',
   addNodeView() {
     const { isMissing } = this.options
     const { labels } = this.storage
@@ -304,15 +384,21 @@ export const Attachment = Node.create<{ isMissing?: (path: string) => boolean },
 })
 
 /** A `<#chat:ID>` token, shown as a chip with the chat's title and written back as the token. */
-export const ChatRefNode = Node.create<{ chatTitle?: (id: string) => string | undefined }>({
+const ChatRefNode = Node.create<{ chatTitle?: (id: string) => string | undefined }>({
   name: 'chatRef',
   group: 'inline',
   inline: true,
   atom: true,
   addOptions: () => ({}),
   addAttributes: () => ({ id: { default: '' } }),
-  parseHTML: () => [{ tag: 'span[data-type="chat-ref"]', getAttrs: el => ({ id: (el as HTMLElement).dataset.id ?? '' }) }],
-  renderHTML: ({ node, HTMLAttributes }) => ['span', mergeAttributes({ 'data-type': 'chat-ref', 'data-id': node.attrs.id }, HTMLAttributes), chatToken(node.attrs.id)],
+  parseHTML: () => [
+    { tag: 'span[data-type="chat-ref"]', getAttrs: (el) => ({ id: (el as HTMLElement).dataset.id ?? '' }) },
+  ],
+  renderHTML: ({ node, HTMLAttributes }) => [
+    'span',
+    mergeAttributes({ 'data-type': 'chat-ref', 'data-id': node.attrs.id }, HTMLAttributes),
+    chatToken(node.attrs.id),
+  ],
   renderText: ({ node }) => chatToken(node.attrs.id),
   markdownTokenName: 'chatRef',
   markdownTokenizer: {
@@ -325,7 +411,7 @@ export const ChatRefNode = Node.create<{ chatTitle?: (id: string) => string | un
     },
   },
   parseMarkdown: (token, h) => h.createNode('chatRef', { id: token.id }),
-  renderMarkdown: node => chatToken(node.attrs?.id ?? ''),
+  renderMarkdown: (node) => chatToken(node.attrs?.id ?? ''),
   addNodeView() {
     const { chatTitle } = this.options
     return ({ node }) => {
@@ -353,7 +439,10 @@ function docBounds(doc: Editor['state']['doc']): [number, number] {
   let found = false
   doc.descendants((n, pos) => {
     if (!n.isTextblock) return
-    if (!found) { start = pos + 1; found = true }
+    if (!found) {
+      start = pos + 1
+      found = true
+    }
     end = pos + n.nodeSize - 1
   })
   return [start, end]
@@ -377,11 +466,23 @@ const shiftEnter = (editor: Editor): boolean => {
 
 // shortcut: prosemirror-view >=1.43 dropped the gecko range workaround for a caret after a BR (#1073); drop this once upstream fixes it.
 const redrawGeckoCaret = (editor: Editor) => {
-  if (typeof navigator === 'undefined' || !/gecko\/\d/i.test(navigator.userAgent) || /edge?\//i.test(navigator.userAgent)) return
+  if (
+    typeof navigator === 'undefined' ||
+    !/gecko\/\d/i.test(navigator.userAgent) ||
+    /edge?\//i.test(navigator.userAgent)
+  )
+    return
   const sel = window.getSelection()
   if (!sel) return
   const { focusNode: node, focusOffset: offset } = sel
-  if (!node || !sel.anchorNode || sel.anchorNode !== node || sel.anchorOffset !== offset || !editor.view.dom.contains(node)) return
+  if (
+    !node ||
+    !sel.anchorNode ||
+    sel.anchorNode !== node ||
+    sel.anchorOffset !== offset ||
+    !editor.view.dom.contains(node)
+  )
+    return
   const range = document.createRange()
   range.setEnd(node, offset)
   range.setStart(node, offset)
@@ -393,17 +494,19 @@ const redrawGeckoCaret = (editor: Editor) => {
  * For `editor-props.handleDOMEvents.keydown`: iOS ProseMirror re-dispatches Enter without shiftKey (which submits),
  * so Shift+Enter is handled here, before its own keydown handler.
  */
-export const shiftEnterKeydown = (editor: Editor) => (_view: unknown, e: KeyboardEvent): boolean => {
-  if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false
-  e.preventDefault()
-  return shiftEnter(editor)
-}
+export const shiftEnterKeydown =
+  (editor: Editor) =>
+  (_view: unknown, e: KeyboardEvent): boolean => {
+    if (e.key !== 'Enter' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return false
+    e.preventDefault()
+    return shiftEnter(editor)
+  }
 
 /**
  * Enter sends (code blocks and list items keep it; a typed fence line or table opens a block), Shift+Enter is a
  * hard break, Ctrl+C clears like pi, and ArrowUp/Down at the document's ends walk the prompt history.
  */
-export const composerKeys = (o: ComposerKeyOptions) =>
+const composerKeys = (o: ComposerKeyOptions) =>
   Extension.create({
     name: 'composerKeys',
     priority: 1000,
@@ -422,11 +525,15 @@ export const composerKeys = (o: ComposerKeyOptions) =>
           if (tableEnter(editor)) return true
           const { $from, empty } = editor.state.selection
           const submit = () => (o.onSubmit(), true)
-          if (!empty || $from.parent.type.name !== 'paragraph' || $from.parentOffset !== $from.parent.content.size) return submit()
+          if (!empty || $from.parent.type.name !== 'paragraph' || $from.parentOffset !== $from.parent.content.size)
+            return submit()
           let breakAt = -1
           let line = ''
           $from.parent.forEach((n, off) => {
-            if (n.type.name === 'hardBreak') { breakAt = $from.start() + off; line = '' } else line += n.isText ? n.text : '\0'
+            if (n.type.name === 'hardBreak') {
+              breakAt = $from.start() + off
+              line = ''
+            } else line += n.isText ? n.text : '\0'
           })
           const lang = fenceLanguage(line)
           if (lang === null) return submit()
@@ -448,7 +555,9 @@ export const composerKeys = (o: ComposerKeyOptions) =>
   })
 
 /** The extensions the composer adds on top of StarterKit (configured with `composerProps.starterKit`). */
-export const composerExtensions = (o: ComposerKeyOptions & { isMissing?: (path: string) => boolean; chatTitle?: (id: string) => string | undefined }) => [
+export const composerExtensions = (
+  o: ComposerKeyOptions & { isMissing?: (path: string) => boolean; chatTitle?: (id: string) => string | undefined },
+) => [
   RawText,
   HardBreak.extend({ renderMarkdown: () => '\n' }),
   Attachment.configure({ isMissing: o.isMissing }),
@@ -462,17 +571,19 @@ export const composerExtensions = (o: ComposerKeyOptions & { isMissing?: (path: 
 ]
 
 /** Paste handler (for `editor-props`): text/plain goes through `toDoc`, so what was copied is what lands. Files are left to the caller. */
-export const pasteText = (editor: Editor) => (_view: unknown, event: ClipboardEvent): boolean => {
-  const data = event.clipboardData
-  const text = data?.getData('text/plain')
-  const m = (editor as unknown as { markdown?: MarkdownLike }).markdown
-  if (!text || !m || data?.files.length) return false
-  event.preventDefault()
-  if (editor.isActive('codeBlock')) return editor.commands.insertContent({ type: 'text', text })
-  const c = toDoc(text, m).content ?? []
-  // a single paragraph goes in as inline content, so pasting mid-paragraph doesn't split it
-  return editor.commands.insertContent(c.length === 1 && c[0]!.type === 'paragraph' ? (c[0]!.content ?? []) : c)
-}
+export const pasteText =
+  (editor: Editor) =>
+  (_view: unknown, event: ClipboardEvent): boolean => {
+    const data = event.clipboardData
+    const text = data?.getData('text/plain')
+    const m = (editor as unknown as { markdown?: MarkdownLike }).markdown
+    if (!text || !m || data?.files.length) return false
+    event.preventDefault()
+    if (editor.isActive('codeBlock')) return editor.commands.insertContent({ type: 'text', text })
+    const c = toDoc(text, m).content ?? []
+    // a single paragraph goes in as inline content, so pasting mid-paragraph doesn't split it
+    return editor.commands.insertContent(c.length === 1 && c[0]!.type === 'paragraph' ? (c[0]!.content ?? []) : c)
+  }
 
 /** The markdown string to send for the editor's current content. */
 export const editorMarkdown = (editor: Editor): string => {

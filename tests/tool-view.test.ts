@@ -17,22 +17,37 @@ describe('langFromPath', () => {
 })
 
 describe('argBlocks', () => {
-  it('bash', () => expect(argBlocks('bash', { command: 'ls', timeout: 5 })).toEqual([{ kind: 'md', label: undefined, meta: 'timeout 5s', text: '```bash\nls\n```' }]))
-  it('read with range', () => expect(argBlocks('read', { path: '/a.ts', offset: 10, limit: 5 })).toEqual([{ kind: 'text', label: undefined, meta: 'lines 10–14', text: '/a.ts' }]))
+  it('bash', () =>
+    expect(argBlocks('bash', { command: 'ls', timeout: 5 })).toEqual([
+      { kind: 'md', label: undefined, meta: 'timeout 5s', text: '```bash\nls\n```' },
+    ]))
+  it('read with range', () =>
+    expect(argBlocks('read', { path: '/a.ts', offset: 10, limit: 5 })).toEqual([
+      { kind: 'text', label: undefined, meta: 'lines 10–14', text: '/a.ts' },
+    ]))
   it('edit: pi diff wins, else edits', () => {
     expect((argBlocks('edit', { path: '/a', edits: [] }, '+1 x')![0] as any).rows).toHaveLength(1)
     expect((argBlocks('edit', { path: '/a', edits: [{ oldText: 'a', newText: 'b' }] })![0] as any).rows).toHaveLength(2)
     expect((argBlocks('edit', { path: '/a', oldText: 'a', newText: 'b' })![0] as any).rows).toHaveLength(2)
   })
   it('write: code in the file language; file_text is malformed', () => {
-    expect(argBlocks('write', { path: '/a.json', content: '{}' })).toEqual([{ kind: 'md', label: '/a.json', meta: undefined, text: '```json\n{}\n```' }])
+    expect(argBlocks('write', { path: '/a.json', content: '{}' })).toEqual([
+      { kind: 'md', label: '/a.json', meta: undefined, text: '```json\n{}\n```' },
+    ])
     expect(argBlocks('write', { path: '/a', file_text: 'x' })).toBeUndefined()
   })
-  it('grep/ls', () => expect(argBlocks('grep', { pattern: 'x', limit: 3 })!.map((b: any) => [b.label, b.text])).toEqual([['pattern', 'x'], ['limit', '3']]))
+  it('grep/ls', () =>
+    expect(argBlocks('grep', { pattern: 'x', limit: 3 })!.map((b: any) => [b.label, b.text])).toEqual([
+      ['pattern', 'x'],
+      ['limit', '3'],
+    ]))
   it('web_search / fetch_content / get_search_content', () => {
     expect(argBlocks('web_search', { queries: ['a', 'b'] })).toEqual([{ kind: 'list', items: ['a', 'b'] }])
     expect(argBlocks('fetch_content', { url: 'u', prompt: 'p' })).toHaveLength(2)
-    expect(argBlocks('get_search_content', { responseId: 'r', urlIndex: 0, findText: ['x'] })![0]).toMatchObject({ meta: 'response r · url 0', items: ['x'] })
+    expect(argBlocks('get_search_content', { responseId: 'r', urlIndex: 0, findText: ['x'] })![0]).toMatchObject({
+      meta: 'response r · url 0',
+      items: ['x'],
+    })
   })
   it('workflow_check', () => {
     const b = argBlocks('workflow_check', { executable: 'npm', args: ['run', 'my test'], reason: 'why', cwd: 'd' })!
@@ -40,10 +55,11 @@ describe('argBlocks', () => {
     expect(b[1]).toMatchObject({ kind: 'text', label: 'reason', text: 'why' })
     expect((argBlocks('workflow_git', { action: 'status' })![0] as any).text).toBe('```bash\ngit status\n```')
   })
-  it('workflow_question', () => expect(argBlocks('workflow_question', { question: 'Q', options: ['a'] })).toHaveLength(2))
+  it('workflow_question', () =>
+    expect(argBlocks('workflow_question', { question: 'Q', options: ['a'] })).toHaveLength(2))
   it('labelled fields', () => {
     const b = argBlocks('workflow_handoff', { mode: 'x', input: '# md', n: 1 })!
-    expect(b.map(x => x.kind)).toEqual(['text', 'md', 'md'])
+    expect(b.map((x) => x.kind)).toEqual(['text', 'md', 'md'])
   })
   it('unknown tool and bad shapes fall back', () => {
     expect(argBlocks('mystery', { a: 1 })).toBeUndefined()
@@ -58,32 +74,77 @@ describe('resultView', () => {
     expect(r.notice).toBe('[Showing lines 1-2 of 9]')
     expect(r.blocks).toEqual([{ kind: 'md', label: undefined, meta: undefined, text: '```\nout\n```' }])
   })
-  it('read uses the file language', () => expect((resultView('read', 'x', undefined, { path: '/a.py' }).blocks[0] as any).text).toBe('```python\nx\n```'))
-  it('edit with a diff has no result block', () => expect(resultView('edit', 'Successfully replaced', '+1 x').blocks).toEqual([]))
+  it('read uses the file language', () =>
+    expect((resultView('read', 'x', undefined, { path: '/a.py' }).blocks[0] as any).text).toBe('```python\nx\n```'))
+  it('edit with a diff has no result block', () =>
+    expect(resultView('edit', 'Successfully replaced', '+1 x').blocks).toEqual([]))
   it('lifts the exit code into meta', () => {
     const r = resultView('workflow_check', '["npm","test"]\nExit code: 1\n\nboom')
     expect(r.blocks[0]).toMatchObject({ label: '["npm","test"]', meta: 'exit 1', text: '```\nboom\n```' })
   })
-  const args = { questions: [{ id: 'a', prompt: 'A?', options: ['x'] }, { id: 'b', prompt: 'B?' }] }
+  const args = {
+    questions: [
+      { id: 'a', prompt: 'A?', options: ['x'] },
+      { id: 'b', prompt: 'B?' },
+    ],
+  }
   it('questionnaire answered', () => {
-    expect(resultView('questionnaire', 'a: x\nb: free', undefined, args).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x', options: ['x'] }, { q: 'B?', a: 'free' }] })
+    expect(resultView('questionnaire', 'a: x\nb: free', undefined, args).blocks[0]).toEqual({
+      kind: 'qa',
+      items: [
+        { q: 'A?', a: 'x', options: ['x'] },
+        { q: 'B?', a: 'free' },
+      ],
+    })
   })
   it('questionnaire recommended only when in options', () => {
-    const rec = { questions: [{ id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' }, { id: 'b', prompt: 'B?', options: ['x'], recommended: 'z' }, { id: 'c', prompt: 'C?', recommended: 'x' }] }
-    expect(argBlocks('questionnaire', rec)).toEqual([{ kind: 'qa', items: [{ q: 'A?', options: ['x', 'y'], recommended: 'y' }, { q: 'B?', options: ['x'] }, { q: 'C?', options: undefined }] }])
-    expect(resultView('questionnaire', 'a: x\nb: x\nc: t', undefined, rec).blocks[0]).toEqual({ kind: 'qa', items: [{ q: 'A?', a: 'x', options: ['x', 'y'], recommended: 'y' }, { q: 'B?', a: 'x', options: ['x'] }, { q: 'C?', a: 't' }] })
+    const rec = {
+      questions: [
+        { id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' },
+        { id: 'b', prompt: 'B?', options: ['x'], recommended: 'z' },
+        { id: 'c', prompt: 'C?', recommended: 'x' },
+      ],
+    }
+    expect(argBlocks('questionnaire', rec)).toEqual([
+      {
+        kind: 'qa',
+        items: [
+          { q: 'A?', options: ['x', 'y'], recommended: 'y' },
+          { q: 'B?', options: ['x'] },
+          { q: 'C?', options: undefined },
+        ],
+      },
+    ])
+    expect(resultView('questionnaire', 'a: x\nb: x\nc: t', undefined, rec).blocks[0]).toEqual({
+      kind: 'qa',
+      items: [
+        { q: 'A?', a: 'x', options: ['x', 'y'], recommended: 'y' },
+        { q: 'B?', a: 'x', options: ['x'] },
+        { q: 'C?', a: 't' },
+      ],
+    })
   })
   it('questionnaire cancelled falls back to text', () => {
-    expect(resultView('questionnaire', 'User cancelled at question "b" (2/2). Answers so far:\na: x', undefined, args).blocks[0]!.kind).toBe('text')
+    expect(
+      resultView('questionnaire', 'User cancelled at question "b" (2/2). Answers so far:\na: x', undefined, args)
+        .blocks[0]!.kind,
+    ).toBe('text')
   })
 })
 
 describe('chat tools', () => {
   it('send_chat args: token then text', () => {
-    expect(argBlocks('send_chat', { chat: 'abc', text: 'hi' })).toEqual([{ kind: 'md', label: 'to', text: '<#chat:abc>' }, { kind: 'md', text: 'hi' }])
+    expect(argBlocks('send_chat', { chat: 'abc', text: 'hi' })).toEqual([
+      { kind: 'md', label: 'to', text: '<#chat:abc>' },
+      { kind: 'md', text: 'hi' },
+    ])
   })
   it('send_chat token-form chat is not double-wrapped', () => {
-    expect(argBlocks('send_chat', { chat: '<#chat:abc>', text: 'hi' })?.[0]).toEqual({ kind: 'md', label: 'to', text: '<#chat:abc>' })
+    expect(argBlocks('send_chat', { chat: '<#chat:abc>', text: 'hi' })?.[0]).toEqual({
+      kind: 'md',
+      label: 'to',
+      text: '<#chat:abc>',
+    })
   })
   it('send_chat list:false still shows to/text', () => {
     expect(argBlocks('send_chat', { chat: 'abc', text: 'hi', list: false })).toHaveLength(2)
@@ -98,14 +159,33 @@ describe('chat tools', () => {
 describe('toolIcon / visibleAgents', () => {
   it('icons', async () => {
     const { icons } = await import('@iconify-json/lucide')
-    for (const n of ['bash', 'read', 'edit', 'write', 'grep', 'find', 'ls', 'web_search', 'fetch_content', 'get_search_content', 'subagent', 'questionnaire', 'workflow_question', 'send_chat', 'new_chat', 'workflow_git', 'workflow_check', 'nope']) {
+    for (const n of [
+      'bash',
+      'read',
+      'edit',
+      'write',
+      'grep',
+      'find',
+      'ls',
+      'web_search',
+      'fetch_content',
+      'get_search_content',
+      'subagent',
+      'questionnaire',
+      'workflow_question',
+      'send_chat',
+      'new_chat',
+      'workflow_git',
+      'workflow_check',
+      'nope',
+    ]) {
       const i = toolIcon(n).replace('i-lucide-', '')
       expect(icons.icons[i] ?? icons.aliases?.[i], i).toBeTruthy()
     }
     expect(toolIcon('nope')).toBe('i-lucide-wrench')
   })
   it('visibleAgents', () => {
-    const s = (...x: string[]) => x.map(status => ({ status }))
+    const s = (...x: string[]) => x.map((status) => ({ status }))
     expect(visibleAgents(s('completed', 'running'))).toEqual([0, 1])
     expect(visibleAgents(s('completed', 'running', 'completed', 'completed', 'failed'))).toEqual([1, 3, 4])
     expect(visibleAgents(s('running', 'pending', 'running', 'running'))).toEqual([0, 1, 2])
@@ -114,7 +194,8 @@ describe('toolIcon / visibleAgents', () => {
 })
 
 describe('readMedia', () => {
-  const r = (path: string, extra = {}) => readMedia({ name: 'read', args: { path }, result: 'Read image file', ...extra })
+  const r = (path: string, extra = {}) =>
+    readMedia({ name: 'read', args: { path }, result: 'Read image file', ...extra })
   it('finished image/pdf reads', () => {
     expect(r('/a/b.PNG')).toBe('/a/b.PNG')
     expect(r('doc.pdf')).toBe('doc.pdf')

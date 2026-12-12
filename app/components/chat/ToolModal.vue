@@ -7,13 +7,23 @@ const model = defineModel<string>()
 const track = useTrack()
 const cwd = inject<Ref<string | undefined>>('fileCwd', ref(undefined))
 // Image/pdf reads preview the file itself (the text result is just a placeholder); click opens the lightbox.
-const media = computed(() => tool.value ? readMedia(tool.value) : '')
+const media = computed(() => (tool.value ? readMedia(tool.value) : ''))
 const mediaUrl = computed(() => media.value && rawFileUrl(media.value, cwd.value))
 
-const tool = computed(() => props.tools.find(t => t.id === model.value))
-const open = computed({ get: () => !!tool.value, set: (v) => { if (!v) model.value = undefined } })
+const tool = computed(() => props.tools.find((t) => t.id === model.value))
+const open = computed({
+  get: () => !!tool.value,
+  set: (v) => {
+    if (!v) model.value = undefined
+  },
+})
 const nav = computed(() => toolNeighbors(props.navIds, model.value))
-const go = (id?: string, via: 'button' | 'key' = 'button') => { if (id) { model.value = id; track(`tool-modal.nav-${via}`) } }
+const go = (id?: string, via: 'button' | 'key' = 'button') => {
+  if (id) {
+    model.value = id
+    track(`tool-modal.nav-${via}`)
+  }
+}
 const args = computed(() => {
   const a = tool.value?.args
   return typeof a === 'string' ? a : JSON.stringify(a, null, 2)
@@ -44,33 +54,82 @@ defineShortcuts({
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="tool?.name" :description="toolLabel(tool?.args)" :ui="{ overlay: z, content: `${z ?? ''} sm:max-w-5xl` }">
+  <UModal
+    v-model:open="open"
+    :title="tool?.name"
+    :description="toolLabel(tool?.args)"
+    :ui="{ overlay: z, content: `${z ?? ''} sm:max-w-5xl` }"
+  >
     <template #content="{ close }">
       <template v-if="tool">
         <div class="flex items-center gap-1.5 p-4">
           <template v-if="navIds.includes(model!)">
-            <UButton icon="i-lucide-chevron-left" color="neutral" variant="ghost" aria-label="Previous tool call" :disabled="!nav.prev" @click="go(nav.prev)" />
-            <UButton icon="i-lucide-chevron-right" color="neutral" variant="ghost" aria-label="Next tool call" :disabled="!nav.next" @click="go(nav.next)" />
+            <UButton
+              icon="i-lucide-chevron-left"
+              color="neutral"
+              variant="ghost"
+              aria-label="Previous tool call"
+              :disabled="!nav.prev"
+              @click="go(nav.prev)"
+            />
+            <UButton
+              icon="i-lucide-chevron-right"
+              color="neutral"
+              variant="ghost"
+              aria-label="Next tool call"
+              :disabled="!nav.next"
+              @click="go(nav.next)"
+            />
           </template>
           <ChatToolStatus :tool="tool" :running="runningIds.has(tool.id)" />
           <span class="font-semibold text-highlighted">{{ tool.name }}</span>
-          <UButton icon="i-lucide-x" color="neutral" variant="ghost" aria-label="Close" class="ms-auto" @click="close" />
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            aria-label="Close"
+            class="ms-auto"
+            @click="close"
+          />
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
           <div ref="content" class="space-y-2 text-xs">
             <template v-if="hideArgs" />
             <ChatToolBlocks v-else-if="argView" :blocks="argView" />
-            <pre v-else-if="args && args !== '{}'" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted"><ChatPathText :text="args" /></pre>
+            <pre
+              v-else-if="args && args !== '{}'"
+              class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-muted"
+            ><ChatPathText :text="args" /></pre>
             <ChatSubagentCards v-if="tool.agents?.length" :agents="tool.agents" />
-            <button v-else-if="media" type="button" class="flex h-[60vh] w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-md bg-black" :aria-label="`Open ${media.split('/').pop()}`" @click="openFile(media, undefined, cwd)">
-              <img v-if="mediaOf(media)?.kind === 'image'" :src="mediaUrl" :alt="media.split('/').pop()" class="max-h-full max-w-full object-contain">
-              <iframe v-else :src="mediaUrl" :title="media.split('/').pop()" class="pointer-events-none size-full bg-white" />
+            <button
+              v-else-if="media"
+              type="button"
+              class="flex h-[60vh] w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-md bg-black"
+              :aria-label="`Open ${media.split('/').pop()}`"
+              @click="openFile(media, undefined, cwd)"
+            >
+              <img
+                v-if="mediaOf(media)?.kind === 'image'"
+                :src="mediaUrl"
+                :alt="media.split('/').pop()"
+                class="max-h-full max-w-full object-contain"
+              />
+              <iframe
+                v-else
+                :src="mediaUrl"
+                :title="media.split('/').pop()"
+                class="pointer-events-none size-full bg-white"
+              />
             </button>
             <template v-else-if="out">
               <ChatToolBlocks :blocks="out.blocks" />
               <p v-if="out.notice" class="text-muted">{{ out.notice }}</p>
             </template>
-            <pre v-else-if="tool.partial ?? tool.result" class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2" :class="tool.isError ? 'text-error' : 'text-toned'"><template v-if="tool.partial !== undefined">{{ tool.partial }}</template><ChatPathText v-else :text="String(tool.result)" /></pre>
+            <pre
+              v-else-if="tool.partial ?? tool.result"
+              class="whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2"
+              :class="tool.isError ? 'text-error' : 'text-toned'"
+            ><template v-if="tool.partial !== undefined">{{ tool.partial }}</template><ChatPathText v-else :text="String(tool.result)" /></pre>
           </div>
         </div>
       </template>

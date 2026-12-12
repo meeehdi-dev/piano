@@ -4,15 +4,27 @@ import type { GitStat, Project, Worktree, ProjectCreate, ProjectPatch, ProjectRe
 export const useProjects = () => {
   const projects = useState<Project[]>('projects', () => [])
   const refresh = async () => {
-    try { projects.value = await $fetch<Project[]>('/api/projects') } catch { /* keep the stale list */ }
+    try {
+      projects.value = await $fetch<Project[]>('/api/projects')
+    } catch {
+      /* keep the stale list */
+    }
   }
   const worktrees = useState<Worktree[]>('worktrees', () => [])
   const refreshWorktrees = async () => {
-    try { worktrees.value = await $fetch<Worktree[]>('/api/worktrees') } catch { /* keep the stale list */ }
+    try {
+      worktrees.value = await $fetch<Worktree[]>('/api/worktrees')
+    } catch {
+      /* keep the stale list */
+    }
   }
   const gitStats = useState<Record<string, GitStat>>('gitStats', () => ({}))
   const refreshGit = async () => {
-    try { gitStats.value = await $fetch<Record<string, GitStat>>('/api/git-status') } catch { /* keep the stale stats */ }
+    try {
+      gitStats.value = await $fetch<Record<string, GitStat>>('/api/git-status')
+    } catch {
+      /* keep the stale stats */
+    }
   }
   const fetchGit = async () => {
     await $fetch('/api/git-status/fetch', { method: 'POST' }).catch(() => {})
@@ -30,9 +42,13 @@ export const useProjects = () => {
   }
   /** Optimistic reorder; `paths` = every project in the new order. */
   const reorder = async (paths: string[]) => {
-    const by = new Map(projects.value.map(p => [p.path, p]))
-    projects.value = paths.flatMap(path => by.get(path) ?? [])
-    try { await $fetch('/api/projects/order', { method: 'PUT', body: { paths } satisfies ProjectReorder }) } catch { useToast().add({ title: 'Could not reorder projects', color: 'error' }) }
+    const by = new Map(projects.value.map((p) => [p.path, p]))
+    projects.value = paths.flatMap((path) => by.get(path) ?? [])
+    try {
+      await $fetch('/api/projects/order', { method: 'PUT', body: { paths } satisfies ProjectReorder })
+    } catch {
+      useToast().add({ title: 'Could not reorder projects', color: 'error' })
+    }
     await refresh()
   }
   return { projects, refresh, worktrees, refreshWorktrees, gitStats, refreshGit, fetchGit, create, update, reorder }

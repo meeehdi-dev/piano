@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { mergeLiveTools, messageText, toolNeighbors } from '../app/utils/chatRows'
 
-const tool = (id: string, result?: string) => ({ type: 'tool' as const, id, name: 'web_search', args: {}, ...(result ? { result } : {}) })
+const tool = (id: string, result?: string) => ({
+  type: 'tool' as const,
+  id,
+  name: 'web_search',
+  args: {},
+  ...(result ? { result } : {}),
+})
 
 describe('mergeLiveTools', () => {
   it('replaces a persisted tool with its live copy and keeps live-only tools', () => {

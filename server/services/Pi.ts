@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseQuestionnaire } from '../../shared/utils/questionnaire'
 import type { ChatDialog, ChatLive, ChatTarget, ChatModel, ModelOption } from '../../shared/types/chat'
-import { ensureHost, HostChild as HostChildClass, hostVersion, type HostChild, type HostClient, type HostOptions } from '../utils/piHost'
+import {
+  ensureHost,
+  HostChild as HostChildClass,
+  hostVersion,
+  type HostChild,
+  type HostClient,
+  type HostOptions,
+} from '../utils/piHost'
 import { RpcClient, type RpcRecord } from '../utils/rpc'
 import { normIcon } from '../utils/icons'
 import { subagentView } from '../utils/subagent'
@@ -40,7 +47,11 @@ export interface PiState {
 }
 
 /** Answers `piano:chats` / `piano:send_chat`: a reply for pi, or a confirm card for the owner. `caller` is the process that raised it. */
-export type PianoHandler = (caller: { file: string; cwd: string }, title: string, placeholder: string) => Promise<{ reply: unknown } | { confirm: { title: string; sendChat: NonNullable<ChatDialog['sendChat']> } }>
+export type PianoHandler = (
+  caller: { file: string; cwd: string },
+  title: string,
+  placeholder: string,
+) => Promise<{ reply: unknown } | { confirm: { title: string; sendChat: NonNullable<ChatDialog['sendChat']> } }>
 
 export interface MakePiOptions {
   piBin: string
@@ -70,49 +81,71 @@ export interface MakePiOptions {
 const emptyLive = (): ChatLive => ({ text: '', tools: [], status: 'idle', dialogs: [], statuses: {}, widgets: {} })
 
 /** Strips CSI and OSC escape sequences (extensions colour text via the theme). */
-export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+// oxlint-disable-next-line no-control-regex
+export const stripAnsi = (s: string) => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
 
-/** piano's own runtime context must not leak into pi (Nitro/Nuxt config). HERDR_*: hygiene, so a piano started inside a herdr pane doesn't report its children into that pane. */
-const DROP_ENV = /^(HERDR_|NITRO_|NUXT_)|^(OSC7577_TOKEN|NODE_ENV|PORT|HOST)$/
+/** piano's own runtime context must not leak into pi (Nitro/Nuxt config). HERDR_*: hygiene, so a piano started inside a herdr pane doesn't report its children into that pane. PIANO_UI/PIANO_TARGETS are set per spawn, never inherited (piano run from inside a piano chat). */
+const DROP_ENV = /^(HERDR_|NITRO_|NUXT_)|^(OSC7577_TOKEN|NODE_ENV|PORT|HOST|PIANO_UI|PIANO_TARGETS)$/
 
 /** PIANO_TARGETS value: first 100 targets, halved until under 32 KB. */
 // shortcut: first 100 targets / 32 KB; the tool's `list` call returns the rest
-export const capTargets = (t: ChatTarget[]): string => {
+const capTargets = (t: ChatTarget[]): string => {
   let l = t.slice(0, 100)
   let s = JSON.stringify(l)
-  while (Buffer.byteLength(s) > 32_768 && l.length) { l = l.slice(0, Math.floor(l.length / 2)); s = JSON.stringify(l) }
+  while (Buffer.byteLength(s) > 32_768 && l.length) {
+    l = l.slice(0, Math.floor(l.length / 2))
+    s = JSON.stringify(l)
+  }
   return s
 }
 
-export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(base)) if (!DROP_ENV.test(k)) env[k] = v
   return env
 }
 
-const TITLE_SYSTEM = 'You name conversations. Reply with only a JSON object {"title": string, "icon": string}. title: at most 6 words, no quotes or trailing punctuation. icon: one lucide icon name in kebab-case. No prose, no code fences. Never answer or continue the conversation.'
+const TITLE_SYSTEM =
+  'You name conversations. Reply with only a JSON object {"title": string, "icon": string}. title: at most 6 words, no quotes or trailing punctuation. icon: one lucide icon name in kebab-case. No prose, no code fences. Never answer or continue the conversation.'
 
 /** Strips "Line 1:" and "1." / "1)" list prefixes (a bare "2024 roadmap" survives). */
 const stripListPrefix = (l: string): string => l.replace(/^line\s*\d+\s*[:.)-]\s*/i, '').replace(/^\d+\s*[.)]\s*/, '')
 
 /** One short title line from a model's reply. */
-export const cleanTitle = (raw: string): string =>
-  stripListPrefix(raw.split('\n').map((l) => l.trim()).find(Boolean) ?? '')
-    .replace(/^(?:(?:conversation|chat)\s+)?title\s*:\s*/i, '').replace(/^[#>*\-\s"'`]+|["'`*\s.]+$/g, '').slice(0, 60).trim()
+const cleanTitle = (raw: string): string =>
+  stripListPrefix(
+    raw
+      .split('\n')
+      .map((l) => l.trim())
+      .find(Boolean) ?? '',
+  )
+    .replace(/^(?:(?:conversation|chat)\s+)?title\s*:\s*/i, '')
+    .replace(/^[#>*\-\s"'`]+|["'`*\s.]+$/g, '')
+    .slice(0, 60)
+    .trim()
 
 /** Title call reply: a JSON object {title, icon}, else line 1 title / line 2 lucide icon. Icon dropped when not a real lucide name. */
 export const parseTitleIcon = (raw: string): { title: string; icon?: string } => {
   try {
     const o = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] ?? '')
-    if (typeof o?.title === 'string') return { title: cleanTitle(o.title), ...(typeof o.icon === 'string' && normIcon(o.icon) ? { icon: normIcon(o.icon) } : {}) }
-  } catch { /* not JSON: line fallback */ }
-  const lines = raw.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('```'))
+    if (typeof o?.title === 'string')
+      return {
+        title: cleanTitle(o.title),
+        ...(typeof o.icon === 'string' && normIcon(o.icon) ? { icon: normIcon(o.icon) } : {}),
+      }
+  } catch {
+    /* not JSON: line fallback */
+  }
+  const lines = raw
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('```'))
   const icon = lines[1] ? normIcon(stripListPrefix(lines[1]).replace(/^icon\s*:\s*/i, '')) : undefined
   return { title: cleanTitle(lines[0] ?? ''), ...(icon ? { icon } : {}) }
 }
 
 /** Cheapest title model: claude-code/claude-haiku-*, then anthropic/claude-haiku-*, else the session's own. */
-export const pickCheapModel = (models: ReadonlyArray<ModelOption>, current?: ChatModel | null): ChatModel | undefined => {
+const pickCheapModel = (models: ReadonlyArray<ModelOption>, current?: ChatModel | null): ChatModel | undefined => {
   for (const provider of ['claude-code', 'anthropic']) {
     const m = models.find((x) => x.provider === provider && x.modelId.startsWith('claude-haiku'))
     if (m) return { provider: m.provider, modelId: m.modelId }
@@ -153,7 +186,14 @@ export const makePi = (o: MakePiOptions) => {
   let modelCache: { at: number; models: ModelOption[] } | undefined
 
   const emit = (key: string | undefined, e: PiEvent) => {
-    if (key) for (const cb of subs.get(key) ?? []) { try { cb(e) } catch { /* subscriber bug must not break the pool */ } }
+    if (key)
+      for (const cb of subs.get(key) ?? []) {
+        try {
+          cb(e)
+        } catch {
+          /* subscriber bug must not break the pool */
+        }
+      }
   }
   const pushLive = (p: Proc) => emit(p.key, { type: 'live', live: structuredClone(p.live) })
 
@@ -161,7 +201,9 @@ export const makePi = (o: MakePiOptions) => {
   const touch = (p: Proc) => {
     clearTimeout(p.timer)
     if (p.live.status === 'running' || p.live.dialogs.length || p.closing || (p.key && holds.get(p.key))) return
-    p.timer = setTimeout(() => { void closeProc(p) }, idleMs)
+    p.timer = setTimeout(() => {
+      void closeProc(p)
+    }, idleMs)
   }
 
   const dropDialog = (p: Proc, id: string) => {
@@ -169,7 +211,9 @@ export const makePi = (o: MakePiOptions) => {
     p.dialogs.delete(id)
     p.live.dialogs = p.live.dialogs.filter((d) => d.requestId !== id)
   }
-  const clearDialogs = (p: Proc) => { for (const id of [...p.dialogs.keys()]) dropDialog(p, id) }
+  const clearDialogs = (p: Proc) => {
+    for (const id of [...p.dialogs.keys()]) dropDialog(p, id)
+  }
 
   const closeProc = async (p: Proc, termMs?: number) => {
     p.closing = true
@@ -187,16 +231,24 @@ export const makePi = (o: MakePiOptions) => {
     else p.live.tools.push({ type: 'tool', name: '', args: undefined, ...t })
   }
   const text = (r: any): string =>
-    (r?.content ?? []).filter((c: any) => c?.type === 'text').map((c: any) => c.text).join('')
+    (r?.content ?? [])
+      .filter((c: any) => c?.type === 'text')
+      .map((c: any) => c.text)
+      .join('')
 
   const addDialog = (p: Proc, r: RpcRecord, d: ChatDialog) => {
     dropDialog(p, r.id)
     p.live.dialogs.push(d)
     clearTimeout(p.timer)
     // pi auto-resolves on its own timeout; mirror that so the card does not linger.
-    const timer = typeof r.timeout === 'number'
-      ? setTimeout(() => { dropDialog(p, r.id); touch(p); pushLive(p) }, r.timeout)
-      : undefined
+    const timer =
+      typeof r.timeout === 'number'
+        ? setTimeout(() => {
+            dropDialog(p, r.id)
+            touch(p)
+            pushLive(p)
+          }, r.timeout)
+        : undefined
     p.dialogs.set(r.id, { timer, run: p.live.status === 'running' })
   }
 
@@ -204,13 +256,20 @@ export const makePi = (o: MakePiOptions) => {
 
   /** `piano:targets` is answered at once; `piano:chats`, `piano:send_chat` and `piano:new_chat` go to the handler. Never reaches the generic dialog path. */
   const pianoRequest = async (p: Proc, r: RpcRecord) => {
-    const reply = (v: unknown) => p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify(v) }).catch(() => {})
+    const reply = (v: unknown) =>
+      p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify(v) }).catch(() => {})
     if (r.title !== 'piano:targets') {
       const res = pianoHandler
-        ? await pianoHandler({ file: p.key ?? '', cwd: p.cwd }, r.title, String(r.placeholder ?? '')).catch((e) => ({ reply: { error: e instanceof Error ? e.message : 'failed' } }))
+        ? await pianoHandler({ file: p.key ?? '', cwd: p.cwd }, r.title, String(r.placeholder ?? '')).catch((e) => ({
+            reply: { error: e instanceof Error ? e.message : 'failed' },
+          }))
         : { reply: { error: 'unavailable' } }
       if (p.closing || !p.client.alive || p.live.status !== 'running') return // the run ended meanwhile
-      if ('confirm' in res) { addDialog(p, r, { requestId: r.id, method: 'confirm', ...res.confirm }); pushLive(p); return }
+      if ('confirm' in res) {
+        addDialog(p, r, { requestId: r.id, method: 'confirm', ...res.confirm })
+        pushLive(p)
+        return
+      }
       return reply(res.reply)
     }
     const targets = await o.ext!.targets().catch(() => [] as ChatTarget[])
@@ -221,41 +280,67 @@ export const makePi = (o: MakePiOptions) => {
   const onEvent = (p: Proc, r: RpcRecord) => {
     const live = p.live
     switch (r.type) {
-      case 'agent_start': p.agentStarts++; live.status = 'running'; delete live.error; break
+      case 'agent_start':
+        p.agentStarts++
+        live.status = 'running'
+        delete live.error
+        break
       case 'message_start':
-        if (r.message?.role === 'assistant') { live.text = ''; delete live.thinking; live.tools = [] }
+        if (r.message?.role === 'assistant') {
+          live.text = ''
+          delete live.thinking
+          live.tools = []
+        }
         break
       case 'message_update': {
         const e = r.assistantMessageEvent ?? {}
         if (e.type === 'text_delta') live.text += e.delta
         else if (e.type === 'thinking_delta') live.thinking = (live.thinking ?? '') + e.delta
-        else if (e.type === 'toolcall_end' && e.toolCall) upsertTool(p, { id: e.toolCall.id, name: e.toolCall.name, args: e.toolCall.arguments })
+        else if (e.type === 'toolcall_end' && e.toolCall)
+          upsertTool(p, { id: e.toolCall.id, name: e.toolCall.name, args: e.toolCall.arguments })
         else if (e.type === 'toolcall_start') upsertTool(p, { id: e.id, name: e.toolName })
         else return
         break
       }
       case 'message_end':
         if (r.message?.role !== 'assistant') return
-        live.text = ''; delete live.thinking // persisted entry takes over (tail of the session file)
+        live.text = ''
+        delete live.thinking // persisted entry takes over (tail of the session file)
         if (r.message.stopReason === 'error') live.error = String(r.message.errorMessage ?? 'The model request failed')
         break
-      case 'tool_execution_start': upsertTool(p, { id: r.toolCallId, name: r.toolName, args: r.args }); break
+      case 'tool_execution_start':
+        upsertTool(p, { id: r.toolCallId, name: r.toolName, args: r.args })
+        break
       case 'tool_execution_update': {
         // shortcut: keeps the last 4000 chars, raise if real tools need more
         const agents = subagentView(r.toolName, r.partialResult?.details, r.toolCallId)
-        upsertTool(p, { id: r.toolCallId, name: r.toolName, partial: text(r.partialResult).slice(-4000), ...(agents ? { agents } : {}) })
+        upsertTool(p, {
+          id: r.toolCallId,
+          name: r.toolName,
+          partial: text(r.partialResult).slice(-4000),
+          ...(agents ? { agents } : {}),
+        })
         break
       }
       case 'tool_execution_end': {
         const agents = subagentView(r.toolName, r.result?.details, r.toolCallId)
         const diff = toolDiff(r.result?.details)
-        upsertTool(p, { id: r.toolCallId, name: r.toolName, result: text(r.result), isError: !!r.isError, ...(agents ? { agents } : {}), ...(diff ? { diff } : {}) })
+        upsertTool(p, {
+          id: r.toolCallId,
+          name: r.toolName,
+          result: text(r.result),
+          isError: !!r.isError,
+          ...(agents ? { agents } : {}),
+          ...(diff ? { diff } : {}),
+        })
         delete p.live.tools.find((x) => x.id === r.toolCallId)!.partial
         break
       }
       case 'agent_settled':
         live.status = live.error ? 'error' : 'idle'
-        live.text = ''; delete live.thinking; live.tools = []
+        live.text = ''
+        delete live.thinking
+        live.tools = []
         for (const [id, d] of [...p.dialogs]) if (d.run) dropDialog(p, id)
         p.queue = { steering: [], followUp: [] }
         touch(p)
@@ -266,10 +351,14 @@ export const makePi = (o: MakePiOptions) => {
         emit(p.key, { type: 'queue', ...p.queue })
         return
       case 'extension_ui_request': {
-        if (r.method === 'notify') { emit(p.key, { type: 'notify', message: String(r.message ?? ''), level: r.notifyType ?? 'info' }); return }
+        if (r.method === 'notify') {
+          emit(p.key, { type: 'notify', message: String(r.message ?? ''), level: r.notifyType ?? 'info' })
+          return
+        }
         if (r.method === 'setStatus') {
           if (typeof r.statusKey !== 'string') return
-          if (typeof r.statusText === 'string') live.statuses[r.statusKey] = stripAnsi(r.statusText).replace(/[\r\n]+/g, ' ')
+          if (typeof r.statusText === 'string')
+            live.statuses[r.statusKey] = stripAnsi(r.statusText).replace(/[\r\n]+/g, ' ')
           else delete live.statuses[r.statusKey]
           break
         }
@@ -285,21 +374,39 @@ export const makePi = (o: MakePiOptions) => {
         }
         if (r.method === 'input' && r.title === 'piano:questionnaire') {
           const questionnaire = parseQuestionnaire(r.placeholder)
-          if (!questionnaire) { void p.client.send({ type: 'extension_ui_response', id: r.id, value: JSON.stringify({ error: 'invalid questionnaire' }) }).catch(() => {}); return }
+          if (!questionnaire) {
+            void p.client
+              .send({
+                type: 'extension_ui_response',
+                id: r.id,
+                value: JSON.stringify({ error: 'invalid questionnaire' }),
+              })
+              .catch(() => {})
+            return
+          }
           addDialog(p, r, { requestId: r.id, method: 'input', title: 'Questionnaire', questionnaire })
           break
         }
-        if (o.ext && r.method === 'input' && ['piano:targets', 'piano:new_chat', 'piano:chats', 'piano:send_chat'].includes(r.title)) { void pianoRequest(p, r); return }
+        if (
+          o.ext &&
+          r.method === 'input' &&
+          ['piano:targets', 'piano:new_chat', 'piano:chats', 'piano:send_chat'].includes(r.title)
+        ) {
+          void pianoRequest(p, r)
+          return
+        }
         if (!['select', 'confirm', 'input', 'editor'].includes(r.method)) return
         const d: ChatDialog = { requestId: r.id, method: r.method, title: String(r.title ?? '') }
         if (r.message !== undefined) d.message = r.message
-        if (r.options) d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
+        if (r.options)
+          d.options = r.options.map((x: any) => (typeof x === 'string' ? x : String(x?.label ?? x?.value ?? x)))
         if (r.placeholder !== undefined) d.placeholder = r.placeholder
         if (r.prefill !== undefined) d.prefill = r.prefill
         addDialog(p, r, d)
         break
       }
-      default: return
+      default:
+        return
     }
     pushLive(p)
   }
@@ -330,15 +437,34 @@ export const makePi = (o: MakePiOptions) => {
     const trust = await o.trust.check(cwd)
     if (trust.required) throw new TrustRequired({ message: 'trust_required', cwd: trust.cwd })
     const nc = !direct ? o.ext : undefined
-    const args = ['--mode', 'rpc', ...(nc ? ['-e', nc.extension] : []), ...(file ? ['--session', file] : []), ...agent, ...extra]
+    const args = [
+      '--mode',
+      'rpc',
+      ...(nc ? ['-e', nc.extension] : []),
+      ...(file ? ['--session', file] : []),
+      ...agent,
+      ...extra,
+    ]
     const flag = o.trust.approveFlag(cwd)
     if (flag) args.push(flag)
     const targets = nc ? await nc.targets().catch(() => [] as ChatTarget[]) : undefined
-    return startChild(args, cwd, file, direct, { ...(direct ? {} : { PIANO_UI: '1' }), ...(targets ? { PIANO_TARGETS: capTargets(targets) } : {}) })
+    return startChild(args, cwd, file, direct, {
+      ...(direct ? {} : { PIANO_UI: '1' }),
+      ...(targets ? { PIANO_TARGETS: capTargets(targets) } : {}),
+    })
   }
 
   const newProc = (child: ConstructorParameters<typeof RpcClient>[0], cwd: string, key?: string): Proc => {
-    const p: Proc = { client: new RpcClient(child), cwd, key, live: emptyLive(), queue: { steering: [], followUp: [] }, dialogs: new Map(), closing: false, agentStarts: 0 }
+    const p: Proc = {
+      client: new RpcClient(child),
+      cwd,
+      key,
+      live: emptyLive(),
+      queue: { steering: [], followUp: [] },
+      dialogs: new Map(),
+      closing: false,
+      agentStarts: 0,
+    }
     if (child instanceof HostChildClass) p.host = child
     p.client.on((r) => onEvent(p, r))
     void p.client.exited.then(() => onExit(p))
@@ -346,14 +472,22 @@ export const makePi = (o: MakePiOptions) => {
   }
 
   /** `direct`: always a plain child (short-lived helpers: models, fork); else through the host when in use. */
-  const startChild = async (args: string[], cwd: string, key?: string, direct = false, extraEnv: NodeJS.ProcessEnv = {}): Promise<Proc> => {
+  const startChild = async (
+    args: string[],
+    cwd: string,
+    key?: string,
+    direct = false,
+    extraEnv: NodeJS.ProcessEnv = {},
+  ): Promise<Proc> => {
     await ready
     const env = () => ({ ...childEnv(o.env ?? process.env), ...extraEnv }) // after childEnv: PIANO_* must survive its filter
     const hostSpawn = (h: HostClient) => h.spawn({ args, cwd, env: env(), meta: { ...(key ? { key } : {}), cwd } })
     /** A pooled child from the host (restarting it if it exited); undefined = spawn directly. */
     const hostChild = async (): Promise<HostChild | undefined> => {
       if (!host || direct) return undefined
-      try { return await hostSpawn(host) } catch (e: any) {
+      try {
+        return await hostSpawn(host)
+      } catch (e: any) {
         if (e?.code !== 'ENOENT' && e?.code !== 'ECONNREFUSED') throw e
         const h = await restartHost() // the host exited (idle exit): start a new one
         return h ? hostSpawn(h) : undefined
@@ -374,7 +508,7 @@ export const makePi = (o: MakePiOptions) => {
       }
     }
     // pi checks claude-code auth once at startup; a transient failure leaves the placeholder model for the process's life: respawn.
-    const delays = args.includes('--fork') ? [] : o.authRetryMs ?? [500, 1500] // --fork writes a session file at startup: a retry would leave a duplicate
+    const delays = args.includes('--fork') ? [] : (o.authRetryMs ?? [500, 1500]) // --fork writes a session file at startup: a retry would leave a duplicate
     let r = await spawnOnce()
     for (const ms of delays) {
       if (!r.noModel) break
@@ -387,17 +521,23 @@ export const makePi = (o: MakePiOptions) => {
 
   let restarting: Promise<HostClient | undefined> | undefined
   /** The host is gone: start a fresh one (shared by concurrent callers). undefined = spawn directly from now on. */
-  const restartHost = () => restarting ??= (async () => {
-    try {
-      const h = await ensureHost(o.host!)
-      if ((await h.hello()).version !== hostVersion(o.host!.script)) { await h.retire(); throw new Error('pi host is outdated; retired it') }
-      return host = h
-    } catch (e) {
-      host = undefined
-      console.error('[piano] pi host could not restart, spawning directly:', e instanceof Error ? e.message : e)
-      return undefined
-    }
-  })().finally(() => { restarting = undefined })
+  const restartHost = () =>
+    (restarting ??= (async () => {
+      try {
+        const h = await ensureHost(o.host!)
+        if ((await h.hello()).version !== hostVersion(o.host!.script)) {
+          await h.retire()
+          throw new Error('pi host is outdated; retired it')
+        }
+        return (host = h)
+      } catch (e) {
+        host = undefined
+        console.error('[piano] pi host could not restart, spawning directly:', e instanceof Error ? e.message : e)
+        return undefined
+      }
+    })().finally(() => {
+      restarting = undefined
+    }))
 
   const adopt = (p: Proc) => {
     if (!p.key) return
@@ -413,36 +553,50 @@ export const makePi = (o: MakePiOptions) => {
     if (cur) return cur
     let s = spawning.get(file)
     if (!s) {
-      s = spawnProc(cwd, file).then((p) => { p.key = file; adopt(p); return p }).finally(() => spawning.delete(file))
+      s = spawnProc(cwd, file)
+        .then((p) => {
+          p.key = file
+          adopt(p)
+          return p
+        })
+        .finally(() => spawning.delete(file))
       spawning.set(file, s)
     }
     return s
   }
 
   /** Resolves true when pooled processes go through the host (adopting its running children), false when falling back to direct spawns. Never rejects. */
-  const ready: Promise<boolean> = o.host ? (async () => {
-    const h = await ensureHost(o.host!)
-    const hello = await h.hello()
-    // A stale host still owns running chats: adopt them, retire it (it exits once they end), spawn new ones directly.
-    const stale = hello.version !== hostVersion(o.host!.script)
-    if (!stale) host = h
-    for (const c of hello.children) {
-      const key = c.meta?.key
-      if (!key || procs.has(key)) continue
-      try {
-        const child = await h.attach(c.id)
-        const p = newProc(child, String(c.meta?.cwd ?? ''), key)
-        await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
-        if (c.running && p.live.status === 'idle' && !p.live.dialogs.length) p.live.status = 'running'
-        adopt(p)
-      } catch (e) { console.error('[piano] pi host: could not attach', c.id, e) }
-    }
-    if (stale) {
-      await h.retire()
-      console.error('[piano] pi host is outdated; retired it, spawning directly')
-    }
-    return !stale
-  })().catch((e) => { host = undefined; console.error('[piano] pi host unavailable, spawning directly:', e instanceof Error ? e.message : e); return false }) : Promise.resolve(false)
+  const ready: Promise<boolean> = o.host
+    ? (async () => {
+        const h = await ensureHost(o.host!)
+        const hello = await h.hello()
+        // A stale host still owns running chats: adopt them, retire it (it exits once they end), spawn new ones directly.
+        const stale = hello.version !== hostVersion(o.host!.script)
+        if (!stale) host = h
+        for (const c of hello.children) {
+          const key = c.meta?.key
+          if (!key || procs.has(key)) continue
+          try {
+            const child = await h.attach(c.id)
+            const p = newProc(child, String(c.meta?.cwd ?? ''), key)
+            await new Promise((r) => setImmediate(r)) // replay is delivered asynchronously through onEvent
+            if (c.running && p.live.status === 'idle' && !p.live.dialogs.length) p.live.status = 'running'
+            adopt(p)
+          } catch (e) {
+            console.error('[piano] pi host: could not attach', c.id, e)
+          }
+        }
+        if (stale) {
+          await h.retire()
+          console.error('[piano] pi host is outdated; retired it, spawning directly')
+        }
+        return !stale
+      })().catch((e) => {
+        host = undefined
+        console.error('[piano] pi host unavailable, spawning directly:', e instanceof Error ? e.message : e)
+        return false
+      })
+    : Promise.resolve(false)
 
   /** Kills pooled processes whose cwd was deleted (pi freezes there: ignores abort and SIGTERM). */
   // shortcut: a folder deleted then re-created within one sweep is not detected, upgrade by comparing inode
@@ -457,23 +611,40 @@ export const makePi = (o: MakePiOptions) => {
   sweeper.unref()
   void ready.then(sweep) // re-attached host children carry their cwd from host meta
 
-  const prompt = async (p: Proc, message: string, behavior: 'steer' | 'followUp' = 'steer', inOp = false): Promise<Disposition> => {
+  const prompt = async (
+    p: Proc,
+    message: string,
+    behavior: 'steer' | 'followUp' = 'steer',
+    inOp = false,
+  ): Promise<Disposition> => {
     if (!inOp && p.queueOp) await p.queueOp
     clearTimeout(p.timer)
     const running = p.live.status === 'running'
     p.agentStarts = 0
     // Mark running before the (slow) first response, so a second quick send is steered, not rejected.
-    if (!running) { delete p.live.error; p.live.status = 'running'; pushLive(p) }
+    if (!running) {
+      delete p.live.error
+      p.live.status = 'running'
+      pushLive(p)
+    }
     try {
       const d = await p.client.request<{ disposition: Disposition }>({
-        type: 'prompt', message, ...(running ? { streamingBehavior: behavior } : {}),
+        type: 'prompt',
+        message,
+        ...(running ? { streamingBehavior: behavior } : {}),
       })
       const disposition = d?.disposition ?? (running ? 'queued' : 'started')
-      if (!running && disposition !== 'started' && !p.agentStarts) { p.live.status = 'idle'; pushLive(p) } // handled without a run (an agent_start meant a run began)
+      if (!running && disposition !== 'started' && !p.agentStarts) {
+        p.live.status = 'idle'
+        pushLive(p)
+      } // handled without a run (an agent_start meant a run began)
       if (disposition !== 'started') touch(p)
       return disposition
     } catch (e) {
-      if (!running && p.live.status === 'running' && p.client.alive) { p.live.status = 'idle'; pushLive(p) }
+      if (!running && p.live.status === 'running' && p.client.alive) {
+        p.live.status = 'idle'
+        pushLive(p)
+      }
       touch(p)
       throw new PiError({ message: e instanceof Error ? e.message : 'prompt failed' })
     }
@@ -499,7 +670,9 @@ export const makePi = (o: MakePiOptions) => {
         return { sessionFile: st.sessionFile, sessionId: st.sessionId, disposition }
       } catch (e) {
         await closeProc(p)
-        throw e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'could not start chat' })
+        throw e instanceof PiError
+          ? e
+          : new PiError({ message: e instanceof Error ? e.message : 'could not start chat' })
       }
     },
     /** Fork `source` into a new session owned by `cwd` (`pi --fork`; header cwd = `cwd`). The process is closed afterwards, never pooled. */
@@ -510,8 +683,12 @@ export const makePi = (o: MakePiOptions) => {
         if (!st?.sessionFile || !st.sessionId) throw new Error('pi returned no session')
         return { sessionFile: st.sessionFile, sessionId: st.sessionId }
       } catch (e) {
-        throw e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'could not fork session' })
-      } finally { await closeProc(p) }
+        throw e instanceof PiError
+          ? e
+          : new PiError({ message: e instanceof Error ? e.message : 'could not fork session' })
+      } finally {
+        await closeProc(p)
+      }
     },
     /** Idle → `prompt`; running → `prompt` with `streamingBehavior` (default "steer"). */
     async send(file: string, cwd: string, message: string, behavior: 'steer' | 'followUp' = 'steer') {
@@ -519,28 +696,47 @@ export const makePi = (o: MakePiOptions) => {
       return { disposition: await prompt(await ensure(file, cwd), message, behavior) }
     },
     /** Chats registers the handler for `piano:chats` / `piano:send_chat` (Pi sits below Chats). */
-    setPianoHandler(fn: PianoHandler | undefined) { pianoHandler = fn },
+    setPianoHandler(fn: PianoHandler | undefined) {
+      pianoHandler = fn
+    },
     /** Like pi's Esc: `clear_queue` then `abort`; returns the cleared queued texts. `killed`: pi did not answer (or its cwd is gone) and was ended. */
     async abort(file: string): Promise<{ cleared: string[]; killed?: true }> {
       const p = procs.get(file)
       if (!p) return { cleared: [] }
-      if (cwdGone(p)) { const cleared = queuedTexts(p); await closeProc(p, 1000); return { cleared, killed: true } }
+      if (cwdGone(p)) {
+        const cleared = queuedTexts(p)
+        await closeProc(p, 1000)
+        return { cleared, killed: true }
+      }
       let q: { steering?: string[]; followUp?: string[] } | undefined
       try {
         // Wait for an in-flight dequeue so its re-queued items land in our clear_queue; bounded, so a hung one falls into the kill below.
         if (p.queueOp) {
           let t: ReturnType<typeof setTimeout> | undefined
-          try { await Promise.race([p.queueOp, new Promise((_, rej) => { t = setTimeout(() => rej(new Error('dequeue did not finish')), o.abortMs ?? 60_000) })]) } finally { clearTimeout(t) }
+          try {
+            await Promise.race([
+              p.queueOp,
+              new Promise((_, rej) => {
+                t = setTimeout(() => rej(new Error('dequeue did not finish')), o.abortMs ?? 60_000)
+              }),
+            ])
+          } finally {
+            clearTimeout(t)
+          }
         }
         q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
         const aborting = p.client.request({ type: 'abort' }, o.abortMs ?? 60_000)
         // pi never tells us when it drops a dialog; editor() and subagent confirms have no signal, so cancel them or they hang.
-        await Promise.all(p.live.dialogs.map((d) => p.client.send({ type: 'extension_ui_response', id: d.requestId, cancelled: true }).catch(() => {})))
+        await Promise.all(
+          p.live.dialogs.map((d) =>
+            p.client.send({ type: 'extension_ui_response', id: d.requestId, cancelled: true }).catch(() => {}),
+          ),
+        )
         clearDialogs(p)
         touch(p)
         pushLive(p)
         await aborting
-      } catch (e) {
+      } catch {
         if (!p.client.alive) return { cleared: [] }
         const cleared = q ? [...(q.steering ?? []), ...(q.followUp ?? [])] : queuedTexts(p)
         await closeProc(p, 1000)
@@ -554,13 +750,25 @@ export const makePi = (o: MakePiOptions) => {
       if (!p || !p.client.alive) return { cleared: [] }
       const op = async (): Promise<string[]> => {
         let q: { steering?: string[]; followUp?: string[] } | undefined
-        try { q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' }) } catch { return queuedTexts(p) } // like abort: don't lose the texts
-        const all = [...(q?.steering ?? []).map((t) => ({ t, b: 'steer' as const })), ...(q?.followUp ?? []).map((t) => ({ t, b: 'followUp' as const }))]
+        try {
+          q = await p.client.request<{ steering?: string[]; followUp?: string[] }>({ type: 'clear_queue' })
+        } catch {
+          return queuedTexts(p)
+        } // like abort: don't lose the texts
+        const all = [
+          ...(q?.steering ?? []).map((t) => ({ t, b: 'steer' as const })),
+          ...(q?.followUp ?? []).map((t) => ({ t, b: 'followUp' as const })),
+        ]
         const at = !pick ? -1 : all[pick.index]?.t === pick.text ? pick.index : all.findIndex((x) => x.t === pick.text)
         const cleared = pick ? (at >= 0 ? [all[at]!.t] : []) : all.map((x) => x.t)
         const rest = pick ? all.filter((_, i) => i !== at) : []
         for (let i = 0; i < rest.length; i++) {
-          try { await prompt(p, rest[i]!.t, rest[i]!.b, true) } catch { cleared.push(...rest.slice(i).map((x) => x.t)); break }
+          try {
+            await prompt(p, rest[i]!.t, rest[i]!.b, true)
+          } catch {
+            cleared.push(...rest.slice(i).map((x) => x.t))
+            break
+          }
         }
         touch(p)
         return cleared
@@ -586,10 +794,17 @@ export const makePi = (o: MakePiOptions) => {
       touch(p)
     },
     /** Answers the pending dialog (`extension_ui_response`). */
-    async answerDialog(file: string, r: { requestId: string; value?: string; confirmed?: boolean; cancelled?: boolean }) {
+    async answerDialog(
+      file: string,
+      r: { requestId: string; value?: string; confirmed?: boolean; cancelled?: boolean },
+    ) {
       const p = procs.get(file)
       if (!p || !p.dialogs.has(r.requestId)) throw new PiError({ message: 'No such dialog' })
-      const body = r.cancelled ? { cancelled: true } : r.confirmed !== undefined ? { confirmed: r.confirmed } : { value: r.value ?? '' }
+      const body = r.cancelled
+        ? { cancelled: true }
+        : r.confirmed !== undefined
+          ? { confirmed: r.confirmed }
+          : { value: r.value ?? '' }
       await p.client.send({ type: 'extension_ui_response', id: r.requestId, ...body })
       dropDialog(p, r.requestId)
       touch(p)
@@ -608,7 +823,10 @@ export const makePi = (o: MakePiOptions) => {
         if (done) return
         done = true
         const left = (holds.get(file) ?? 1) - 1
-        if (left > 0) { holds.set(file, left); return }
+        if (left > 0) {
+          holds.set(file, left)
+          return
+        }
         holds.delete(file)
         const p = procs.get(file)
         if (p) touch(p)
@@ -616,9 +834,12 @@ export const makePi = (o: MakePiOptions) => {
     },
     subscribe(file: string, cb: (e: PiEvent) => void) {
       let s = subs.get(file)
-      if (!s) subs.set(file, s = new Set())
+      if (!s) subs.set(file, (s = new Set()))
       s.add(cb)
-      return () => { s.delete(cb); if (!s.size) subs.delete(file) }
+      return () => {
+        s.delete(cb)
+        if (!s.size) subs.delete(file)
+      }
     },
     /** Close the process (stdin EOF) so a foreign append is re-read on the next spawn. */
     async release(file: string) {
@@ -634,7 +855,8 @@ export const makePi = (o: MakePiOptions) => {
       for (const p of [...procs.values()]) {
         if (!p.host) continue
         p.detached = true
-        clearTimeout(p.timer); clearDialogs(p)
+        clearTimeout(p.timer)
+        clearDialogs(p)
         procs.delete(p.key!)
         p.host.detach()
       }
@@ -650,37 +872,71 @@ export const makePi = (o: MakePiOptions) => {
       try {
         const d = await p.client.request<{ models: any[] }>({ type: 'get_available_models' })
         const models = (d?.models ?? []).map((m): ModelOption => ({
-          provider: m.provider, modelId: m.id, name: m.name ?? m.id, reasoning: !!m.reasoning, thinkingLevels: thinkingLevels(m),
+          provider: m.provider,
+          modelId: m.id,
+          name: m.name ?? m.id,
+          reasoning: !!m.reasoning,
+          thinkingLevels: thinkingLevels(m),
           ...(typeof m.contextWindow === 'number' ? { contextWindow: m.contextWindow } : {}),
         }))
         modelCache = { at: Date.now(), models }
         return models
-      } finally { await closeProc(p) }
+      } finally {
+        await closeProc(p)
+      }
     },
     /** settings.json defaults (read-only). */
     defaults(): ChatModel | null {
       try {
         const s = JSON.parse(readFileSync(join(o.agentDir, 'settings.json'), 'utf8'))
         if (!s.defaultProvider || !s.defaultModel) return null
-        return { provider: s.defaultProvider, modelId: s.defaultModel, ...(s.defaultThinkingLevel ? { thinkingLevel: s.defaultThinkingLevel } : {}) }
-      } catch { return null }
+        return {
+          provider: s.defaultProvider,
+          modelId: s.defaultModel,
+          ...(s.defaultThinkingLevel ? { thinkingLevel: s.defaultThinkingLevel } : {}),
+        }
+      } catch {
+        return null
+      }
     },
     /** `compaction.enabled` from settings.json (default true). */
     autoCompact(): boolean {
       // shortcut: global settings only, ignores project .pi/settings.json; upgrade if a project overrides it
-      try { return JSON.parse(readFileSync(join(o.agentDir, 'settings.json'), 'utf8')).compaction?.enabled ?? true } catch { return true }
+      try {
+        return JSON.parse(readFileSync(join(o.agentDir, 'settings.json'), 'utf8')).compaction?.enabled ?? true
+      } catch {
+        return true
+      }
     },
     /** Title + icon via `pi -p` (cheapest model). Writes nothing and never spawns an RPC process. */
     async suggestTitle(a: { user: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string }> {
       const model = pickCheapModel(await api.models(), a.current)
       const prompt = `<conversation>\n<user>\n${a.user.slice(0, 2000)}\n</user>\n</conversation>\n\nReply with the JSON object only.`
-      const out = await oneShot(['-p', '--no-session', '--no-tools', '--no-skills', '--no-context-files', '--no-prompt-templates', '--no-mcp',
-        '--system-prompt', TITLE_SYSTEM, '--thinking', 'off', ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []), prompt])
+      const out = await oneShot([
+        '-p',
+        '--no-session',
+        '--no-tools',
+        '--no-skills',
+        '--no-context-files',
+        '--no-prompt-templates',
+        '--no-mcp',
+        '--system-prompt',
+        TITLE_SYSTEM,
+        '--thinking',
+        'off',
+        ...(model ? ['--model', `${model.provider}/${model.modelId}`] : []),
+        prompt,
+      ])
       const { title, icon } = parseTitleIcon(out)
       return { ...(title ? { title } : {}), ...(icon ? { icon } : {}) }
     },
     /** `suggestTitle`, then `set_session_name` only while still unnamed. Uses the live process only; never spawns. */
-    async autoTitle(a: { file: string; cwd: string; user: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string } | undefined> {
+    async autoTitle(a: {
+      file: string
+      cwd: string
+      user: string
+      current?: ChatModel | null
+    }): Promise<{ title?: string; icon?: string } | undefined> {
       const named = async () => {
         const p = procs.get(a.file)
         return p ? !!(await p.client.request<PiState>({ type: 'get_state' })).sessionName : true // gone: give up
@@ -697,16 +953,29 @@ export const makePi = (o: MakePiOptions) => {
   }
 
   /** `pi -p ...` in a throwaway cwd; stdout on success. */
-  const oneShot = (args: string[], timeoutMs = 90_000) => new Promise<string>((resolve, reject) => {
-    const dir = mkdtempSync(join(tmpdir(), 'piano-title-'))
-    const child = spawn(o.piBin, args, { cwd: dir, env: childEnv(o.env ?? process.env), stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = ''
-    child.stdout.on('data', (c) => { out += c })
-    const t = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
-    const done = (f: () => void) => { clearTimeout(t); rmSync(dir, { recursive: true, force: true }); f() }
-    child.once('error', (e) => done(() => reject(new PiError({ message: e.message }))))
-    child.once('close', (code) => done(() => code === 0 ? resolve(out) : reject(new PiError({ message: `title run exited with ${code}` }))))
-  })
+  const oneShot = (args: string[], timeoutMs = 90_000) =>
+    new Promise<string>((resolve, reject) => {
+      const dir = mkdtempSync(join(tmpdir(), 'piano-title-'))
+      const child = spawn(o.piBin, args, {
+        cwd: dir,
+        env: childEnv(o.env ?? process.env),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      let out = ''
+      child.stdout.on('data', (c) => {
+        out += c
+      })
+      const t = setTimeout(() => child.kill('SIGKILL'), timeoutMs)
+      const done = (f: () => void) => {
+        clearTimeout(t)
+        rmSync(dir, { recursive: true, force: true })
+        f()
+      }
+      child.once('error', (e) => done(() => reject(new PiError({ message: e.message }))))
+      child.once('close', (code) =>
+        done(() => (code === 0 ? resolve(out) : reject(new PiError({ message: `title run exited with ${code}` })))),
+      )
+    })
 
   return api
 }
@@ -716,7 +985,7 @@ export type PiApi = ReturnType<typeof makePi>
 export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
   static readonly layer = Layer.effect(
     Pi,
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const { piBin, dataDir } = yield* AppConfig
       const trust = yield* Trust
       const projects = yield* Projects
@@ -725,15 +994,26 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
       const script = join(process.cwd(), 'pi-host', 'host.mjs')
       const pi = makePi({
         piBin,
-        ...(existsSync(script) ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } } : {}),
-        ...(existsSync(extension) ? { ext: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } } : {}),
+        ...(existsSync(script)
+          ? { host: { socket: join(dataDir, 'pi-host.sock'), script, piBin, log: join(dataDir, 'pi-host.log') } }
+          : {}),
+        ...(existsSync(extension)
+          ? { ext: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } }
+          : {}),
         agentDir: defaultAgentDir(),
         agentArgs: (cwd) => Effect.runPromise(agents.spawnArgs(cwd)),
         trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
       })
-      const ok = yield* Effect.promise(() => Promise.race([pi.ready, new Promise<undefined>((r) => setTimeout(r, 3000, undefined))]))
+      const ok = yield* Effect.promise(() =>
+        Promise.race([pi.ready, new Promise<undefined>((r) => setTimeout(r, 3000, undefined))]),
+      )
       if (ok === undefined) console.error('[piano] pi host is slow to start; requests wait for it')
-      yield* Effect.addFinalizer(() => Effect.promise(async () => { pi.detachAll(); await pi.closeAll() }))
+      yield* Effect.addFinalizer(() =>
+        Effect.promise(async () => {
+          pi.detachAll()
+          await pi.closeAll()
+        }),
+      )
       return Pi.of(pi)
     }),
   )
@@ -743,5 +1023,8 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
 export const piEffect = <A>(f: () => Promise<A>): Effect.Effect<A, PiError | TrustRequired> =>
   Effect.tryPromise({
     try: f,
-    catch: (e) => e instanceof TrustRequired || e instanceof PiError ? e : new PiError({ message: e instanceof Error ? e.message : 'pi error' }),
+    catch: (e) =>
+      e instanceof TrustRequired || e instanceof PiError
+        ? e
+        : new PiError({ message: e instanceof Error ? e.message : 'pi error' }),
   })

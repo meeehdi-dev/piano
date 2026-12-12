@@ -16,5 +16,8 @@ const pieces = computed(() => {
 </script>
 
 <template>
-  <template v-for="(p, i) in pieces" :key="i"><ChatFileLink v-if="p.path" :path="p.path" :line="p.line" :line-end="p.lineEnd">{{ p.text }}</ChatFileLink><template v-else>{{ p.text }}</template></template>
+  <template v-for="(p, i) in pieces" :key="i"
+    ><ChatFileLink v-if="p.path" :path="p.path" :line="p.line" :line-end="p.lineEnd">{{ p.text }}</ChatFileLink
+    ><template v-else>{{ p.text }}</template></template
+  >
 </template>

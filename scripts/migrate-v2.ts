@@ -8,7 +8,15 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -16,11 +24,22 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { spliceFrontmatter } from '../server/utils/frontmatter.ts'
 
-export interface Paths { home: string; dataDir: string; sqlite: string; chatsDir: string; agentsDir: string; backupRoot: string }
+export interface Paths {
+  home: string
+  dataDir: string
+  sqlite: string
+  chatsDir: string
+  agentsDir: string
+  backupRoot: string
+}
 
 export const pathsFor = (home: string, dataDir = join(home, '.piano'), agentDir = join(home, '.pi/agent')): Paths => ({
-  home, dataDir, sqlite: join(dataDir, 'piano.sqlite'), chatsDir: join(dataDir, 'chats'),
-  agentsDir: join(agentDir, 'agents'), backupRoot: join(dataDir, 'backups'),
+  home,
+  dataDir,
+  sqlite: join(dataDir, 'piano.sqlite'),
+  chatsDir: join(dataDir, 'chats'),
+  agentsDir: join(agentDir, 'agents'),
+  backupRoot: join(dataDir, 'backups'),
 })
 
 export interface Env {
@@ -35,7 +54,10 @@ export interface Env {
 
 export class Abort extends Error {
   failures: string[]
-  constructor(failures: string[]) { super(failures.join('\n')); this.failures = failures }
+  constructor(failures: string[]) {
+    super(failures.join('\n'))
+    this.failures = failures
+  }
 }
 
 export const SUBAGENTS = ['planner', 'builder', 'explorer', 'reviewer']
@@ -64,15 +86,40 @@ interface Manifest {
 }
 
 const sha = (s: string | Buffer) => createHash('sha256').update(s).digest('hex')
-const exists = (p: string) => { try { lstatSync(p); return true } catch { return false } }
-const isDir = (p: string) => { try { return lstatSync(p).isDirectory() } catch { return false } }
-const writeAtomic = (file: string, data: string) => { const t = `${file}.tmp-${process.pid}`; writeFileSync(t, data); renameSync(t, file) }
+const exists = (p: string) => {
+  try {
+    lstatSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+const isDir = (p: string) => {
+  try {
+    return lstatSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+const writeAtomic = (file: string, data: string) => {
+  const t = `${file}.tmp-${process.pid}`
+  writeFileSync(t, data)
+  renameSync(t, file)
+}
 const short = (p: string, home: string) => (p === home || p.startsWith(home + '/') ? `~${p.slice(home.length)}` : p)
-const readManifest = (dir: string): Manifest | undefined => { try { return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as Manifest } catch { return undefined } }
-const saveManifest = (dir: string, m: Manifest) => writeAtomic(join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n')
+const readManifest = (dir: string): Manifest | undefined => {
+  try {
+    return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')) as Manifest
+  } catch {
+    return undefined
+  }
+}
+const saveManifest = (dir: string, m: Manifest) =>
+  writeAtomic(join(dir, 'manifest.json'), JSON.stringify(m, null, 2) + '\n')
 
 const openRO = (p: Paths) => new DatabaseSync(p.sqlite, { readOnly: true })
-const hasTable = (db: DatabaseSync, t: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)
+const hasTable = (db: DatabaseSync, t: string) =>
+  !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t)
 
 /** Reads the DB and the agent folder; builds everything `apply` would write. Writes nothing. */
 export const plan = (env: Env): Plan => {
@@ -83,44 +130,82 @@ export const plan = (env: Env): Plan => {
     for (const t of ['project', 'project_repo', 'agent', 'general_agent', 'project_folder', 'agent_order']) {
       if (!hasTable(db, t)) throw new Abort([`table ${t} is missing in ${p.sqlite}; start the V2 piano once first`])
     }
-    const have = new Set((db.prepare('SELECT path FROM project_folder').all() as Array<{ path: string }>).map((r) => r.path))
-    const repos = db.prepare(`SELECT p.name AS project, p.icon AS icon, r.path AS path,
+    const have = new Set(
+      (db.prepare('SELECT path FROM project_folder').all() as Array<{ path: string }>).map((r) => r.path),
+    )
+    const repos = db
+      .prepare(`SELECT p.name AS project, p.icon AS icon, r.path AS path,
         (SELECT COUNT(*) FROM project_repo x WHERE x.project_id = p.id) AS n
       FROM project p JOIN project_repo r ON r.project_id = p.id
-      ORDER BY p.position IS NULL, p.position, p.created_at, r.position IS NULL, r.position, r.path`).all() as Array<{ project: string; icon: string | null; path: string; n: number }>
+      ORDER BY p.position IS NULL, p.position, p.created_at, r.position IS NULL, r.position, r.path`)
+      .all() as Array<{ project: string; icon: string | null; path: string; n: number }>
     for (const r of repos) {
-      if (!isDir(r.path)) { out.skippedFolders.push(`${r.path} (folder missing)`); continue }
+      if (!isDir(r.path)) {
+        out.skippedFolders.push(`${r.path} (folder missing)`)
+        continue
+      }
       const path = realpathSync(r.path)
-      if (have.has(path) || out.folders.some((f) => f.path === path)) { out.skippedFolders.push(`${path} (already a project)`); continue }
-      out.folders.push({ path, name: r.n > 1 ? `${r.project}/${basename(path)}` : r.project, icon: r.icon, git: env.isGit(path) ? 1 : 0 })
+      if (have.has(path) || out.folders.some((f) => f.path === path)) {
+        out.skippedFolders.push(`${path} (already a project)`)
+        continue
+      }
+      out.folders.push({
+        path,
+        name: r.n > 1 ? `${r.project}/${basename(path)}` : r.project,
+        icon: r.icon,
+        git: env.isGit(path) ? 1 : 0,
+      })
     }
 
-    const legacy = db.prepare('SELECT name, icon, cwd FROM agent ORDER BY position IS NULL, position, created_at, name').all() as Array<{ name: string; icon: string | null; cwd: string }>
-    const g = db.prepare('SELECT name, icon FROM general_agent WHERE id = 1').get() as { name: string | null; icon: string | null } | undefined
+    const legacy = db
+      .prepare('SELECT name, icon, cwd FROM agent ORDER BY position IS NULL, position, created_at, name')
+      .all() as Array<{ name: string; icon: string | null; cwd: string }>
+    const g = db.prepare('SELECT name, icon FROM general_agent WHERE id = 1').get() as
+      | { name: string | null; icon: string | null }
+      | undefined
     // The Chats folder agent is "general", even if the row says otherwise.
     const rows = legacy.map((a) => (a.cwd === p.chatsDir ? { ...a, name: 'general' } : a))
-    if (!rows.some((a) => a.cwd === p.chatsDir) && g) rows.push({ name: g.name || 'general', icon: g.icon, cwd: p.chatsDir })
-    const orderHave = new Set((db.prepare('SELECT name FROM agent_order').all() as Array<{ name: string }>).map((r) => r.name))
+    if (!rows.some((a) => a.cwd === p.chatsDir) && g)
+      rows.push({ name: g.name || 'general', icon: g.icon, cwd: p.chatsDir })
+    const orderHave = new Set(
+      (db.prepare('SELECT name FROM agent_order').all() as Array<{ name: string }>).map((r) => r.name),
+    )
     for (const a of rows) {
       const name = (a.cwd === p.chatsDir ? 'general' : a.name).trim().toLowerCase()
       if (!NAME.test(name)) throw new Abort([`agent name "${a.name}" is not a valid file name`])
       if (out.agents.some((x) => x.name === name)) continue
       const file = join(p.agentsDir, `${name}.md`)
-      const text = spliceFrontmatter('', {
-        name, description: `Piano agent for ${short(a.cwd, p.home)}`, mode: 'primary', ...(a.icon ? { icon: a.icon } : {}), cwd: a.cwd,
-      }, '')
+      const text = spliceFrontmatter(
+        '',
+        {
+          name,
+          description: `Piano agent for ${short(a.cwd, p.home)}`,
+          mode: 'primary',
+          ...(a.icon ? { icon: a.icon } : {}),
+          cwd: a.cwd,
+        },
+        '',
+      )
       out.agents.push({ name, file, text })
       if (!orderHave.has(name)) out.order.push(name)
     }
     for (const name of SUBAGENTS) {
       const file = join(p.agentsDir, `${name}.md`)
-      if (!exists(file)) { out.notes.push(`${file} not found, skipped`); continue }
+      if (!exists(file)) {
+        out.notes.push(`${file} not found, skipped`)
+        continue
+      }
       const cur = readFileSync(file, 'utf8')
       const text = spliceFrontmatter(cur, { mode: 'subagent' })
-      if (text === cur) { out.notes.push(`${file} already has mode: subagent`); continue }
+      if (text === cur) {
+        out.notes.push(`${file} already has mode: subagent`)
+        continue
+      }
       out.splices.push({ name, file, text })
     }
-  } finally { db.close() }
+  } finally {
+    db.close()
+  }
   return out
 }
 
@@ -154,18 +239,26 @@ export const dryRun = (env: Env): { plan: Plan; failures: string[] } => {
   const failures = preconditions(env, pl)
   env.log(failures.length ? `Preconditions FAILED:\n  ${failures.join('\n  ')}` : 'Preconditions OK')
   describe(env, pl)
-  env.log(`Would back up piano.sqlite and ${pl.splices.length} touched agent file(s) to ${join(env.paths.backupRoot, backupName(env.now()))}`)
+  env.log(
+    `Would back up piano.sqlite and ${pl.splices.length} touched agent file(s) to ${join(env.paths.backupRoot, backupName(env.now()))}`,
+  )
   return { plan: pl, failures }
 }
 
 export const verify = (env: Env, pl: Plan): string[] => {
   const bad: string[] = []
-  for (const a of [...pl.agents, ...pl.splices]) if (readFileSync(a.file, 'utf8') !== a.text) bad.push(`${a.file}: content differs from plan`)
+  for (const a of [...pl.agents, ...pl.splices])
+    if (readFileSync(a.file, 'utf8') !== a.text) bad.push(`${a.file}: content differs from plan`)
   const db = openRO(env.paths)
   try {
-    for (const f of pl.folders) if (!db.prepare('SELECT 1 FROM project_folder WHERE path = ?').get(f.path)) bad.push(`project_folder row missing: ${f.path}`)
-    for (const n of pl.order) if (!db.prepare('SELECT 1 FROM agent_order WHERE name = ?').get(n)) bad.push(`agent_order row missing: ${n}`)
-  } finally { db.close() }
+    for (const f of pl.folders)
+      if (!db.prepare('SELECT 1 FROM project_folder WHERE path = ?').get(f.path))
+        bad.push(`project_folder row missing: ${f.path}`)
+    for (const n of pl.order)
+      if (!db.prepare('SELECT 1 FROM agent_order WHERE name = ?').get(n)) bad.push(`agent_order row missing: ${n}`)
+  } finally {
+    db.close()
+  }
   return bad
 }
 
@@ -177,13 +270,21 @@ export const apply = (env: Env): { dir: string } => {
   const dir = join(p.backupRoot, backupName(env.now()))
   mkdirSync(join(dir, 'agents'), { recursive: true, mode: 0o700 })
   const m: Manifest = {
-    version: 1, createdAt: env.now().toISOString(), paths: p,
-    createdFiles: pl.agents.map((a) => a.file), modifiedFiles: pl.splices.map((s) => s.file),
-    folders: pl.folders.map((f) => f.path), order: pl.order,
+    version: 1,
+    createdAt: env.now().toISOString(),
+    paths: p,
+    createdFiles: pl.agents.map((a) => a.file),
+    modifiedFiles: pl.splices.map((s) => s.file),
+    folders: pl.folders.map((f) => f.path),
+    order: pl.order,
     hashes: Object.fromEntries([...pl.agents, ...pl.splices].map((a) => [a.file, sha(a.text)])),
   }
   const rdb = new DatabaseSync(p.sqlite)
-  try { rdb.prepare('VACUUM INTO ?').run(join(dir, 'piano.sqlite')) } finally { rdb.close() }
+  try {
+    rdb.prepare('VACUUM INTO ?').run(join(dir, 'piano.sqlite'))
+  } finally {
+    rdb.close()
+  }
   for (const s of pl.splices) copyFileSync(s.file, join(dir, 'agents', `${s.name}.md`))
   saveManifest(dir, m) // before the first change, so rollback knows every intended write
   env.log(`backup: ${dir}`)
@@ -194,20 +295,35 @@ export const apply = (env: Env): { dir: string } => {
     db.exec('PRAGMA busy_timeout = 5000')
     db.exec('BEGIN')
     try {
-      const base = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM project_folder').get() as { n: number }).n
+      const base = (
+        db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM project_folder').get() as { n: number }
+      ).n
       const ins = db.prepare('INSERT INTO project_folder (path, name, icon, position, git) VALUES (?, ?, ?, ?, ?)')
       pl.folders.forEach((f, i) => ins.run(f.path, f.name, f.icon, base + i, f.git))
-      const obase = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM agent_order').get() as { n: number }).n
+      const obase = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM agent_order').get() as { n: number })
+        .n
       const oins = db.prepare('INSERT INTO agent_order (name, position) VALUES (?, ?)')
       pl.order.forEach((n, i) => oins.run(n, obase + i))
       db.exec('COMMIT')
-    } catch (e) { db.exec('ROLLBACK'); throw e }
-  } finally { db.close() }
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  } finally {
+    db.close()
+  }
   env.log(`done: ${pl.folders.length} project_folder, ${pl.order.length} agent_order rows`)
-  for (const a of pl.agents) { writeAtomic(a.file, a.text); env.log(`created ${a.file}`) }
-  for (const s of pl.splices) { writeAtomic(s.file, s.text); env.log(`spliced ${s.file}`) }
+  for (const a of pl.agents) {
+    writeAtomic(a.file, a.text)
+    env.log(`created ${a.file}`)
+  }
+  for (const s of pl.splices) {
+    writeAtomic(s.file, s.text)
+    env.log(`spliced ${s.file}`)
+  }
   const bad = verify(env, pl)
-  if (bad.length) throw new Abort(['verification failed:', ...bad.map((b) => `  ${b}`), `backup: ${dir} (use --rollback)`])
+  if (bad.length)
+    throw new Abort(['verification failed:', ...bad.map((b) => `  ${b}`), `backup: ${dir} (use --rollback)`])
   env.log(`Verified. Backup kept at ${dir}`)
   return { dir }
 }
@@ -223,20 +339,39 @@ export const rollback = (env: Env, dir: string, force = false): void => {
   // unchanged since we wrote it (or never written): safe to touch
   const edited = (f: string, ok: string[] = []) => {
     if (force || !exists(f)) return false
-    const h = sha(readFileSync(f)); return h !== m.hashes?.[f] && !ok.includes(h)
+    const h = sha(readFileSync(f))
+    return h !== m.hashes?.[f] && !ok.includes(h)
   }
   for (const f of m.modifiedFiles) {
     const b = join(dir, 'agents', basename(f))
-    if (existsSync(b) && edited(f, [sha(readFileSync(b))])) { kept.push(f); continue }
-    if (existsSync(b)) { copyFileSync(b, `${f}.tmp-${process.pid}`); renameSync(`${f}.tmp-${process.pid}`, f); env.log(`restored ${f}`) }
+    if (existsSync(b) && edited(f, [sha(readFileSync(b))])) {
+      kept.push(f)
+      continue
+    }
+    if (existsSync(b)) {
+      copyFileSync(b, `${f}.tmp-${process.pid}`)
+      renameSync(`${f}.tmp-${process.pid}`, f)
+      env.log(`restored ${f}`)
+    }
   }
-  for (const f of m.createdFiles) { if (edited(f)) { kept.push(f); continue } if (exists(f)) { rmSync(f); env.log(`removed ${f}`) } }
+  for (const f of m.createdFiles) {
+    if (edited(f)) {
+      kept.push(f)
+      continue
+    }
+    if (exists(f)) {
+      rmSync(f)
+      env.log(`removed ${f}`)
+    }
+  }
   const db = new DatabaseSync(p.sqlite)
   try {
     db.exec('PRAGMA busy_timeout = 5000')
     for (const path of m.folders) db.prepare('DELETE FROM project_folder WHERE path = ?').run(path)
     for (const n of m.order) db.prepare('DELETE FROM agent_order WHERE name = ?').run(n)
-  } finally { db.close() }
+  } finally {
+    db.close()
+  }
   m.rolledBack = true
   saveManifest(dir, m)
   for (const f of kept) env.log(`kept ${f}: changed since the migration (use --force to overwrite)`)
@@ -286,4 +421,5 @@ export const main = async (argv: string[]): Promise<number> => {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = await main(process.argv.slice(2))
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+  process.exitCode = await main(process.argv.slice(2))

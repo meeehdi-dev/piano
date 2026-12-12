@@ -1,15 +1,30 @@
 import { Effect } from 'effect'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { addWorktree, checkBranch, diffFiles, diffStat, fetchAll, GitExec, isMerged, isWorktreeOf, listWorktrees, mainBranch, numstatFiles, parseNumstat, parseWorktrees } from '../server/utils/git'
+import {
+  addWorktree,
+  checkBranch,
+  diffFiles,
+  diffStat,
+  fetchAll,
+  GitExec,
+  isMerged,
+  isWorktreeOf,
+  listWorktrees,
+  mainBranch,
+  numstatFiles,
+  parseNumstat,
+  parseWorktrees,
+} from '../server/utils/git'
 import { fakeGit } from './fake-git'
 
 const fake = () => {
   const g = fakeGit()
   const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(Effect.provideService(e, GitExec, g.exec))
-  const bad = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(Effect.provideService(e, GitExec, g.exec)))) as any
+  const bad = async <A, E>(e: Effect.Effect<A, E>) =>
+    (await Effect.runPromise(Effect.flip(Effect.provideService(e, GitExec, g.exec)))) as any
   return { g, go, bad }
 }
 const ok = (out = '') => ({ out })
@@ -18,7 +33,9 @@ const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'git-')))
 
 describe('mainBranch', () => {
   it('reads the first block; detached; undefined for empty/bare', () => {
-    expect(mainBranch('worktree /r\nHEAD a\nbranch refs/heads/feat/x\n\nworktree /w\nbranch refs/heads/o\n')).toBe('feat/x')
+    expect(mainBranch('worktree /r\nHEAD a\nbranch refs/heads/feat/x\n\nworktree /w\nbranch refs/heads/o\n')).toBe(
+      'feat/x',
+    )
     expect(mainBranch('worktree /r\nHEAD a\ndetached\n')).toBe('detached')
     expect(mainBranch('')).toBeUndefined()
     expect(mainBranch('worktree /r.git\nbare\n')).toBeUndefined()
@@ -27,8 +44,12 @@ describe('mainBranch', () => {
 
 describe('parseWorktrees', () => {
   it('skips main and bare, reads branch or detached', () => {
-    const out = 'worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /w1\nHEAD abc\nbranch refs/heads/feat/x\n\nworktree /w2\nHEAD abc\ndetached\n\nworktree /b\nbare\n'
-    expect(parseWorktrees(out)).toEqual([{ path: '/w1', branch: 'feat/x' }, { path: '/w2', branch: 'detached' }])
+    const out =
+      'worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /w1\nHEAD abc\nbranch refs/heads/feat/x\n\nworktree /w2\nHEAD abc\ndetached\n\nworktree /b\nbare\n'
+    expect(parseWorktrees(out)).toEqual([
+      { path: '/w1', branch: 'feat/x' },
+      { path: '/w2', branch: 'detached' },
+    ])
   })
 })
 
@@ -42,7 +63,8 @@ describe('checkBranch', () => {
     const { g, go, bad } = fake()
     g.branches.add('main')
     await go(checkBranch('/r', 'feat/x'))
-    for (const b of ['a..b', 'x.lock', 'a b']) expect((await bad(checkBranch('/r', b))).message).toBe('Invalid branch name')
+    for (const b of ['a..b', 'x.lock', 'a b'])
+      expect((await bad(checkBranch('/r', b))).message).toBe('Invalid branch name')
     expect((await bad(checkBranch('/r', 'main'))).message).toBe('Branch main already exists')
     expect(g.calls.at(-1)!.args).toEqual(['-C', '/r', 'rev-parse', '--verify', '--quiet', 'refs/heads/main'])
   })
@@ -51,7 +73,8 @@ describe('checkBranch', () => {
 describe('addWorktree', () => {
   it('runs worktree add from HEAD; lists and matches it', async () => {
     const { g, go, bad } = fake()
-    const dir = tmp(); const wt = join(dir, 'wt', 'feat')
+    const dir = tmp()
+    const wt = join(dir, 'wt', 'feat')
     await go(addWorktree('/r', wt, 'feat'))
     expect(g.calls[0]!.args).toEqual(['-C', '/r', 'worktree', 'add', '-b', 'feat', wt, 'HEAD'])
     expect(await go(listWorktrees('/r'))).toEqual({ main: 'main', list: [{ path: wt, branch: 'feat' }] })
@@ -59,9 +82,10 @@ describe('addWorktree', () => {
     expect(await go(isWorktreeOf('/r', wt, 'other'))).toBe(false)
     expect((await bad(addWorktree('/r', join(dir, 'w2'), 'feat'))).message).toMatch(/feat/)
   })
-  it("stderr becomes the BadRequest message; list failure is a BadRequest", async () => {
+  it('stderr becomes the BadRequest message; list failure is a BadRequest', async () => {
     const { g, bad } = fake()
-    g.on('worktree add', fail('fatal: nope')); g.on('worktree list', fail(''))
+    g.on('worktree add', fail('fatal: nope'))
+    g.on('worktree list', fail(''))
     expect((await bad(addWorktree('/r', join(tmp(), 'x'), 'b'))).message).toBe('fatal: nope')
     expect((await bad(listWorktrees('/r'))).message).toBe('git worktree list failed')
   })
@@ -69,43 +93,70 @@ describe('addWorktree', () => {
 
 describe('parseNumstat', () => {
   it('sums text files, counts binary as 0 lines, handles empty', () => {
-    expect(parseNumstat('3\t1\ta.txt\0-\t-\timg.png\00\t2\tb.txt\0')).toEqual({ files: 3, added: 3, removed: 3 })
+    expect(parseNumstat('3\t1\ta.txt\0-\t-\timg.png\x000\t2\tb.txt\0')).toEqual({ files: 3, added: 3, removed: 3 })
     expect(parseNumstat('')).toEqual({ files: 0, added: 0, removed: 0 })
   })
 })
 
 const NUMSTAT = '1\t0\ta.txt\0-\t-\timg.bin\0'
 const stats = (g: ReturnType<typeof fakeGit>, o: { diff?: string; others?: string; counts?: string } = {}) => {
-  g.on('diff HEAD', ok(o.diff ?? '')); g.on('ls-files', ok(o.others ?? ''))
+  g.on('diff HEAD', ok(o.diff ?? ''))
+  g.on('ls-files', ok(o.others ?? ''))
   g.on('rev-list', o.counts ? ok(o.counts) : fail('fatal: no upstream configured'))
 }
 
 describe('diffStat', () => {
   it('zeros on a clean repo; omits ahead/behind without upstream', async () => {
-    const { g, go } = fake(); stats(g)
+    const { g, go } = fake()
+    stats(g)
     expect(await go(diffStat('/r'))).toEqual({ files: 0, added: 0, removed: 0, untracked: 0 })
   })
   it('counts tracked and untracked from -z output', async () => {
-    const { g, go } = fake(); stats(g, { diff: NUMSTAT, others: 'u.txt\0' })
+    const { g, go } = fake()
+    stats(g, { diff: NUMSTAT, others: 'u.txt\0' })
     expect(await go(diffStat('/r'))).toEqual({ files: 3, added: 1, removed: 0, untracked: 1 })
-    expect(g.calls[0]!.args).toEqual(['--no-optional-locks', '-C', '/r', 'diff', 'HEAD', '--numstat', '-z', '--no-renames'])
+    expect(g.calls[0]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/r',
+      'diff',
+      'HEAD',
+      '--numstat',
+      '-z',
+      '--no-renames',
+    ])
   })
   it('ahead/behind from rev-list (behind first)', async () => {
-    const { g, go } = fake(); stats(g, { counts: '2\t1\n' })
+    const { g, go } = fake()
+    stats(g, { counts: '2\t1\n' })
     expect(await go(diffStat('/r'))).toMatchObject({ ahead: 1, behind: 2 })
-    expect(g.calls.find((c) => c.args.includes('rev-list'))!.args).toEqual(['--no-optional-locks', '-C', '/r', 'rev-list', '--left-right', '--count', '@{upstream}...HEAD'])
+    expect(g.calls.find((c) => c.args.includes('rev-list'))!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/r',
+      'rev-list',
+      '--left-right',
+      '--count',
+      '@{upstream}...HEAD',
+    ])
   })
   it('undefined when diff or ls-files fails', async () => {
-    const a = fake(); a.g.on('diff HEAD', fail()); a.g.on('ls-files', ok()); a.g.on('rev-list', ok('0\t0'))
+    const a = fake()
+    a.g.on('diff HEAD', fail())
+    a.g.on('ls-files', ok())
+    a.g.on('rev-list', ok('0\t0'))
     expect(await a.go(diffStat('/r'))).toBeUndefined()
-    const b = fake(); b.g.on('diff HEAD', ok()); b.g.on('ls-files', fail()); b.g.on('rev-list', ok('0\t0'))
+    const b = fake()
+    b.g.on('diff HEAD', ok())
+    b.g.on('ls-files', fail())
+    b.g.on('rev-list', ok('0\t0'))
     expect(await b.go(diffStat('/r'))).toBeUndefined()
   })
 })
 
 describe('numstatFiles', () => {
   it('reads path, flags binary, handles empty', () => {
-    expect(numstatFiles('3\t1\ta.txt\0-\t-\timg.png\00\t2\tdir/b.txt\0')).toEqual([
+    expect(numstatFiles('3\t1\ta.txt\0-\t-\timg.png\x000\t2\tdir/b.txt\0')).toEqual([
       { path: 'a.txt', added: 3, removed: 1 },
       { path: 'img.png', added: 0, removed: 0, binary: true },
       { path: 'dir/b.txt', added: 0, removed: 2 },
@@ -116,7 +167,8 @@ describe('numstatFiles', () => {
 
 describe('diffFiles', () => {
   it('lists tracked and untracked sorted by path', async () => {
-    const { g, go } = fake(); stats(g, { diff: NUMSTAT, others: 'b.txt\0' })
+    const { g, go } = fake()
+    stats(g, { diff: NUMSTAT, others: 'b.txt\0' })
     expect(await go(diffFiles('/r'))).toEqual([
       { path: 'a.txt', added: 1, removed: 0 },
       { path: 'b.txt', added: 0, removed: 0, untracked: true },
@@ -124,7 +176,10 @@ describe('diffFiles', () => {
     ])
   })
   it('undefined on git failure', async () => {
-    const { g, go } = fake(); g.on('diff HEAD', fail()); g.on('ls-files', ok()); g.on('rev-list', fail())
+    const { g, go } = fake()
+    g.on('diff HEAD', fail())
+    g.on('ls-files', ok())
+    g.on('rev-list', fail())
     expect(await go(diffFiles('/r'))).toBeUndefined()
   })
 })
@@ -132,21 +187,45 @@ describe('diffFiles', () => {
 describe('isMerged', () => {
   it('skips git when base/branch unusable', async () => {
     const { g, go } = fake()
-    for (const [b, base] of [['f', undefined], ['f', 'detached'], ['f', 'f'], ['detached', 'main']] as const)
+    for (const [b, base] of [
+      ['f', undefined],
+      ['f', 'detached'],
+      ['f', 'f'],
+      ['detached', 'main'],
+    ] as const)
       expect(await go(isMerged('/w', b, base))).toBe(false)
     expect(g.calls).toEqual([])
   })
   it('false when not an ancestor (one call)', async () => {
-    const { g, go } = fake(); g.on('merge-base', fail())
+    const { g, go } = fake()
+    g.on('merge-base', fail())
     expect(await go(isMerged('/w', 'f', 'main'))).toBe(false)
     expect(g.calls).toHaveLength(1)
   })
   it('needs reflog > 1 entry', async () => {
-    const { g, go } = fake(); g.on('merge-base', ok()); g.on('reflog', ok('a\n'), ok('a\nb\n'))
+    const { g, go } = fake()
+    g.on('merge-base', ok())
+    g.on('reflog', ok('a\n'), ok('a\nb\n'))
     expect(await go(isMerged('/w', 'f', 'main'))).toBe(false)
     expect(await go(isMerged('/w', 'f', 'main'))).toBe(true)
-    expect(g.calls[0]!.args).toEqual(['--no-optional-locks', '-C', '/w', 'merge-base', '--is-ancestor', 'HEAD', 'refs/heads/main'])
-    expect(g.calls[1]!.args).toEqual(['--no-optional-locks', '-C', '/w', 'reflog', 'show', '--format=%H', 'refs/heads/f'])
+    expect(g.calls[0]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/w',
+      'merge-base',
+      '--is-ancestor',
+      'HEAD',
+      'refs/heads/main',
+    ])
+    expect(g.calls[1]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/w',
+      'reflog',
+      'show',
+      '--format=%H',
+      'refs/heads/f',
+    ])
   })
 })
 
@@ -155,7 +234,14 @@ describe('fetchAll', () => {
     const { g, go } = fake()
     g.on('fetch', fail('x'), ok())
     await go(fetchAll(['/a', '/b']))
-    expect(g.calls.map((c) => c.args)).toEqual([['-C', '/a', 'fetch', '--quiet'], ['-C', '/b', 'fetch', '--quiet']])
-    expect(g.calls[0]!.env).toEqual({ GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', GCM_INTERACTIVE: 'never' })
+    expect(g.calls.map((c) => c.args)).toEqual([
+      ['-C', '/a', 'fetch', '--quiet'],
+      ['-C', '/b', 'fetch', '--quiet'],
+    ])
+    expect(g.calls[0]!.env).toEqual({
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
+      GCM_INTERACTIVE: 'never',
+    })
   })
 })

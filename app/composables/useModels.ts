@@ -12,7 +12,9 @@ export const useModels = () => {
       models.value = r.models
       defaultModel.value = r.defaults
       loaded.value = true
-    } catch { loaded.value = false } // retried on the next load()
+    } catch {
+      loaded.value = false
+    } // retried on the next load()
   }
   return { models, defaultModel, load }
 }

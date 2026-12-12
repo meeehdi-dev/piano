@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "node", "vue", "vitest"],
+  "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
+  "env": { "browser": true, "node": true, "es2024": true },
+  "ignorePatterns": ["mockups/**", ".agents/**", ".nuxt/**", ".output/**"],
+  "rules": {
+    "eqeqeq": ["error", "smart"],
+    "unicorn/consistent-function-scoping": "off",
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "eslint/no-underscore-dangle": "off",
+    "eslint/no-shadow": "off",
+    "eslint/no-await-in-loop": "off",
+    "eslint/no-unmodified-loop-condition": "off",
+    "oxc/no-map-spread": "off",
+    "unicorn/no-useless-spread": "off",
+    "unicorn/prefer-array-find": "off",
+    "promise/always-return": "off",
+    "promise/no-callback-in-promise": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/require-to-throw-message": "off",
+    "vitest/expect-expect": "off",
+    "vitest/valid-expect": "off"
+  }
+}

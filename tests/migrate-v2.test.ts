@@ -28,9 +28,28 @@ const setup = (over: Partial<Env> = {}) => {
     INSERT INTO general_agent VALUES (1,'general','globe')`)
   db.close()
   const logs: string[] = []
-  const env: Env = { paths: p, running: () => [], isGit: (d) => d.endsWith('/a'), now: () => new Date('2026-12-12T10:00:00Z'), log: (l) => logs.push(l), ...over }
-  const q = (sql: string) => { const d = new DatabaseSync(p.sqlite); try { return d.prepare(sql).all() } finally { d.close() } }
-  const tree = () => Object.fromEntries(readdirSync(p.agentsDir).sort().map((f) => [f, readFileSync(join(p.agentsDir, f), 'utf8')]))
+  const env: Env = {
+    paths: p,
+    running: () => [],
+    isGit: (d) => d.endsWith('/a'),
+    now: () => new Date('2026-12-12T10:00:00Z'),
+    log: (l) => logs.push(l),
+    ...over,
+  }
+  const q = (sql: string) => {
+    const d = new DatabaseSync(p.sqlite)
+    try {
+      return d.prepare(sql).all()
+    } finally {
+      d.close()
+    }
+  }
+  const tree = () =>
+    Object.fromEntries(
+      readdirSync(p.agentsDir)
+        .sort()
+        .map((f) => [f, readFileSync(join(p.agentsDir, f), 'utf8')]),
+    )
   return { home, p, env, logs, files, q, tree, devops }
 }
 
@@ -57,10 +76,13 @@ describe('migrate-v2', () => {
     ])
     expect(s.q('SELECT name FROM agent_order ORDER BY position')).toEqual([{ name: 'general' }, { name: 'devops' }])
     const t = s.tree()
-    expect(t['general.md']).toBe(`---\nname: general\ndescription: Piano agent for ~/.piano/chats\nmode: primary\nicon: globe\ncwd: ${s.p.chatsDir}\n---\n`)
+    expect(t['general.md']).toBe(
+      `---\nname: general\ndescription: Piano agent for ~/.piano/chats\nmode: primary\nicon: globe\ncwd: ${s.p.chatsDir}\n---\n`,
+    )
     expect(t['devops.md']).toContain(`cwd: ${s.devops}`)
     expect(t['devops.md']!.endsWith('---\n')).toBe(true) // empty body
-    for (const n of SUBAGENTS) expect(t[`${n}.md`]).toBe(s.files[n]!.replace('tools: read, bash\n', 'tools: read, bash\nmode: subagent\n'))
+    for (const n of SUBAGENTS)
+      expect(t[`${n}.md`]).toBe(s.files[n]!.replace('tools: read, bash\n', 'tools: read, bash\nmode: subagent\n'))
     expect(existsSync(join(dir, 'piano.sqlite'))).toBe(true)
     expect(existsSync(join(dir, 'manifest.json'))).toBe(true)
   })
@@ -84,7 +106,8 @@ describe('migrate-v2', () => {
     rollback(s.env, dir)
     expect(readFileSync(mine, 'utf8')).toBe('edited by me')
     expect(s.tree()['devops.md']).toBeUndefined() // untouched ones are removed
-    const t = setup(); const r = apply(t.env)
+    const t = setup()
+    const r = apply(t.env)
     writeFileSync(join(t.p.agentsDir, 'general.md'), 'edited by me')
     rollback(t.env, r.dir, true)
     expect(existsSync(join(t.p.agentsDir, 'general.md'))).toBe(false)

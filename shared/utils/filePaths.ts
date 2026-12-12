@@ -7,13 +7,22 @@ const LINE_SUFFIX = [/#L(\d+)(?:-L?(\d+))?$/, /:(\d+)(?:[-–](\d+)|:\d+)?$/] //
 /** A path (or `path:line`, `path#L12`) the file viewer could open, or null for URLs, anchors and the like. */
 export function parseFileRef(s: string): FileRef | null {
   let p = s
-  try { p = decodeURI(s) } catch { /* keep raw */ }
+  try {
+    p = decodeURI(s)
+  } catch {
+    /* keep raw */
+  }
   if (p.startsWith('#') || p.startsWith('//') || p.startsWith('?')) return null
   let line: number | undefined
   let lineEnd: number | undefined
   for (const re of LINE_SUFFIX) {
     const m = re.exec(p)
-    if (m) { line = Number(m[1]); if (m[2] && Number(m[2]) > line) lineEnd = Number(m[2]); p = p.slice(0, m.index); break }
+    if (m) {
+      line = Number(m[1])
+      if (m[2] && Number(m[2]) > line) lineEnd = Number(m[2])
+      p = p.slice(0, m.index)
+      break
+    }
   }
   // scheme is checked after the suffix is cut, so `foo.ts:12` is not read as scheme `foo.ts:`
   if (!p || SCHEME.test(p) || ['/', '~', '.', '..'].includes(p)) return null

@@ -56,7 +56,10 @@ export default defineAppConfig({
       slots: { root: 'divide-y-0' },
       variants: {
         virtualize: { false: { viewport: 'divide-y-0' } },
-        active: { true: { item: 'before:bg-(--ui-bg-panel)' }, false: { item: 'data-highlighted:not-data-disabled:before:bg-(--ui-bg-panel)' } },
+        active: {
+          true: { item: 'before:bg-(--ui-bg-panel)' },
+          false: { item: 'data-highlighted:not-data-disabled:before:bg-(--ui-bg-panel)' },
+        },
       },
     },
     // Keys take the panel color without a ring, like fields on a base surface.
@@ -67,7 +70,8 @@ export default defineAppConfig({
         {
           color: 'neutral',
           variant: ['soft', 'subtle'],
-          class: 'bg-(--ui-bg-field,var(--ui-bg-panel)) disabled:bg-(--ui-bg-field,var(--ui-bg-panel)) aria-disabled:bg-(--ui-bg-field,var(--ui-bg-panel))',
+          class:
+            'bg-(--ui-bg-field,var(--ui-bg-panel)) disabled:bg-(--ui-bg-field,var(--ui-bg-panel)) aria-disabled:bg-(--ui-bg-field,var(--ui-bg-panel))',
         },
       ],
     },
@@ -80,7 +84,10 @@ export default defineAppConfig({
       variants: { variant: { outline: field } },
       compoundVariants: [{ variant: anyVariant, class: focus }],
     },
-    inputNumber: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },
+    inputNumber: {
+      variants: { variant: { outline: field } },
+      compoundVariants: [{ variant: anyVariant, class: focus }],
+    },
     select: {
       slots: { content: floating },
       variants: { variant: { outline: field } },
@@ -100,7 +107,13 @@ export default defineAppConfig({
       slots: { queue: 'border-0 bg-(--ui-bg-base)' },
       variants: { variant: { outline: { root: field }, subtle: { root: field }, soft: { root: field } } },
       compoundVariants: [
-        { color: ['neutral', 'primary', 'secondary', 'success', 'info', 'warning', 'error'], variant: ['outline', 'subtle', 'soft'], class: { root: 'has-[textarea:focus-visible]:ring-0 has-[textarea:focus-visible]:outline-0 has-[[contenteditable]:focus-visible]:ring-0 has-[[contenteditable]:focus-visible]:outline-0' } },
+        {
+          color: ['neutral', 'primary', 'secondary', 'success', 'info', 'warning', 'error'],
+          variant: ['outline', 'subtle', 'soft'],
+          class: {
+            root: 'has-[textarea:focus-visible]:ring-0 has-[textarea:focus-visible]:outline-0 has-[[contenteditable]:focus-visible]:ring-0 has-[[contenteditable]:focus-visible]:outline-0',
+          },
+        },
       ],
     },
     chatMessage: {
@@ -114,11 +127,24 @@ export default defineAppConfig({
         compact: { false: { container: 'pb-0', content: 'space-y-2' } },
       },
       // User bubble (soft) takes the sidebar color.
-      compoundVariants: [{ variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } }, { compact: false, actions: true, class: { container: 'has-[[data-slot=actions]:not(:empty)]:pb-8' } }],
+      compoundVariants: [
+        { variant: 'soft', class: { content: 'bg-(--ui-bg-base)' } },
+        { compact: false, actions: true, class: { container: 'has-[[data-slot=actions]:not(:empty)]:pb-8' } },
+      ],
     },
     // Animate collapse/expand, but not while drag-resizing.
-    dashboardSidebar: { slots: { root: 'overflow-x-clip transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none' }, variants: { side: { left: { root: 'border-e-0' } } } },
-    dashboardPanel: { slots: { root: 'bg-(--ui-bg-base) lg:not-last:border-e-0', body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg [--ui-bg-field:var(--ui-bg-base)]' } },
+    dashboardSidebar: {
+      slots: {
+        root: 'overflow-x-clip transition-[width] duration-200 ease-out data-[dragging=true]:transition-none motion-reduce:transition-none',
+      },
+      variants: { side: { left: { root: 'border-e-0' } } },
+    },
+    dashboardPanel: {
+      slots: {
+        root: 'bg-(--ui-bg-base) lg:not-last:border-e-0',
+        body: 'bg-(--ui-bg-panel) lg:rounded-tl-lg [--ui-bg-field:var(--ui-bg-base)]',
+      },
+    },
     dashboardNavbar: { slots: { root: 'border-b-0 bg-(--ui-bg-base) px-2 sm:px-2' } }, // same padding as the sidebars
     dashboardToolbar: { slots: { root: 'border-b-0' } },
     textarea: { variants: { variant: { outline: field } }, compoundVariants: [{ variant: anyVariant, class: focus }] },

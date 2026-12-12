@@ -6,17 +6,65 @@ import type { Project } from '#shared/types/project'
 export const useRowActions = () => {
   const toast = useToast()
   const route = useRoute()
-  const { remove: removeChat, moveToWorktree, closeWorktree, editChat: patchChat, moveTo, suggestTitle, refresh: refreshChats } = useChats()
+  const {
+    remove: removeChat,
+    moveToWorktree,
+    closeWorktree,
+    editChat: patchChat,
+    moveTo,
+    suggestTitle,
+    refresh: refreshChats,
+  } = useChats()
   const { guard } = useTrust()
   const { projects, refresh: refreshProjects, refreshGit, refreshWorktrees, reorder: reorderProjects } = useProjects()
   const { agents, remove: removeAgent, reorder: reorderAgents } = useAgents()
   /** Move up / down items for `key` within `keys`. */
   const moveItems = (keys: string[], key: string, reorder: (k: string[]) => unknown) => [
-    { label: 'Move up', icon: 'i-lucide-arrow-up', disabled: keys[0] === key, onSelect: () => { const n = shiftKey(keys, key, -1); if (n) void reorder(n) } },
-    { label: 'Move down', icon: 'i-lucide-arrow-down', disabled: keys.at(-1) === key, onSelect: () => { const n = shiftKey(keys, key, 1); if (n) void reorder(n) } },
+    {
+      label: 'Move up',
+      icon: 'i-lucide-arrow-up',
+      disabled: keys[0] === key,
+      onSelect: () => {
+        const n = shiftKey(keys, key, -1)
+        if (n) void reorder(n)
+      },
+    },
+    {
+      label: 'Move down',
+      icon: 'i-lucide-arrow-down',
+      disabled: keys.at(-1) === key,
+      onSelect: () => {
+        const n = shiftKey(keys, key, 1)
+        if (n) void reorder(n)
+      },
+    },
   ]
 
-  const { closeWtChat, closeWtError, closeWtToken, askCloseWorktree, editChat, editName, editIcon, editError, editToken, moveToChat, moveToTarget, moveToError, moveToToken, askEditChat, askMoveTo, chatPending, moveChat, moveBranch, moveError, moveToken, askDeleteChat, askMoveChat, chatItems } = useChatMenu()
+  const {
+    closeWtChat,
+    closeWtError,
+    closeWtToken,
+    askCloseWorktree,
+    editChat,
+    editName,
+    editIcon,
+    editError,
+    editToken,
+    moveToChat,
+    moveToTarget,
+    moveToError,
+    moveToToken,
+    askEditChat,
+    askMoveTo,
+    chatPending,
+    moveChat,
+    moveBranch,
+    moveError,
+    moveToken,
+    askDeleteChat,
+    askMoveChat,
+    chatItems,
+  } = useChatMenu()
   const chatDeleting = useState('ra-chat-deleting', () => false)
   const projectPending = useState<Project | undefined>('ra-project-delete')
   const projectDeleting = useState('ra-project-deleting', () => false)
@@ -37,9 +85,16 @@ export const useRowActions = () => {
     if (m.code !== 'cancelled') toast.add({ title: m.message, color: 'error' })
   }
 
-  const askDeleteProject = (p: Project) => { projectPending.value = p }
-  const openProjectForm = (p?: Project) => { if (p) projectEdit.value = p; else projectAddOpen.value = true }
-  const askDeleteAgent = (a: Agent) => { agentPending.value = a }
+  const askDeleteProject = (p: Project) => {
+    projectPending.value = p
+  }
+  const openProjectForm = (p?: Project) => {
+    if (p) projectEdit.value = p
+    else projectAddOpen.value = true
+  }
+  const askDeleteAgent = (a: Agent) => {
+    agentPending.value = a
+  }
   const openAgentForm = (a?: Agent) => settingsModal.open('agents', a?.id ?? 'new')
 
   const deleteChat = async (chat: ChatSummary, onDone?: () => unknown) => {
@@ -51,7 +106,11 @@ export const useRowActions = () => {
       if (route.path === `/chat/${chat.id}`) await navigateTo(newChatPath(chat))
       await refreshChats()
       await onDone?.()
-    } catch (e) { fail(e, 'Could not delete the chat.') } finally { chatDeleting.value = false }
+    } catch (e) {
+      fail(e, 'Could not delete the chat.')
+    } finally {
+      chatDeleting.value = false
+    }
   }
 
   const confirmDeleteChat = () => chatPending.value && deleteChat(chatPending.value.chat, chatPending.value.onDone)
@@ -73,7 +132,9 @@ export const useRowActions = () => {
     } catch (e) {
       const m = apiError(e, 'Could not move the chat.')
       if (m.code !== 'cancelled' && moveToken.value === token) moveError.value = m.message
-    } finally { moveBusy.value = false }
+    } finally {
+      moveBusy.value = false
+    }
   }
 
   const regenerate = async () => {
@@ -90,7 +151,9 @@ export const useRowActions = () => {
     } catch (e) {
       const m = apiError(e, 'Could not suggest a title.')
       if (m.code !== 'cancelled' && editToken.value === token) editError.value = m.message
-    } finally { if (editToken.value === token) editSuggesting.value = false }
+    } finally {
+      if (editToken.value === token) editSuggesting.value = false
+    }
   }
 
   const track = useTrack()
@@ -98,7 +161,7 @@ export const useRowActions = () => {
     const pending = editChat.value
     const name = editName.value.trim()
     if (!pending || !name || editSaving.value) return
-    const body: { name?: string, icon?: string | null } = {}
+    const body: { name?: string; icon?: string | null } = {}
     if (name !== (pending.chat.title || '')) body.name = name
     if (editIcon.value !== (pending.chat.icon ?? null)) body.icon = editIcon.value
     editSaving.value = true
@@ -114,7 +177,9 @@ export const useRowActions = () => {
     } catch (e) {
       const m = apiError(e, 'Could not save the chat.')
       if (m.code !== 'cancelled' && editToken.value === token) editError.value = m.message
-    } finally { editSaving.value = false }
+    } finally {
+      editSaving.value = false
+    }
   }
 
   const confirmMoveTo = async () => {
@@ -134,7 +199,9 @@ export const useRowActions = () => {
     } catch (e) {
       const m = apiError(e, 'Could not move the chat.')
       if (m.code !== 'cancelled' && moveToToken.value === token) moveToError.value = m.message
-    } finally { moveToBusy.value = false }
+    } finally {
+      moveToBusy.value = false
+    }
   }
 
   const confirmCloseWorktree = async () => {
@@ -159,7 +226,9 @@ export const useRowActions = () => {
       void Promise.all([refreshChats(), refreshWorktrees()])
       const m = apiError(e, 'Could not close the worktree.')
       if (m.code !== 'cancelled' && closeWtToken.value === token) closeWtError.value = m.message
-    } finally { closeWtBusy.value = false }
+    } finally {
+      closeWtBusy.value = false
+    }
   }
 
   const confirmDeleteProject = async () => {
@@ -170,7 +239,11 @@ export const useRowActions = () => {
       await $fetch(`/api/projects/${encodeURIComponent(p.path)}`, { method: 'DELETE' })
       if (projectPending.value?.path === p.path) projectPending.value = undefined
       await refreshProjects()
-    } catch (e) { fail(e, 'Could not delete the project.') } finally { projectDeleting.value = false }
+    } catch (e) {
+      fail(e, 'Could not delete the project.')
+    } finally {
+      projectDeleting.value = false
+    }
   }
 
   const confirmDeleteAgent = async () => {
@@ -181,28 +254,85 @@ export const useRowActions = () => {
       await removeAgent(a.id)
       if (agentPending.value?.id === a.id) agentPending.value = undefined
       if (route.path === '/' && route.query.agent === a.id) await navigateTo('/')
-    } catch (e) { fail(e, 'Could not delete the agent.') } finally { agentDeleting.value = false }
+    } catch (e) {
+      fail(e, 'Could not delete the agent.')
+    } finally {
+      agentDeleting.value = false
+    }
   }
 
-  const projectItems = (p: Project) => [[
-    ...moveItems(projects.value.map(x => x.path), p.path, reorderProjects),
-    { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
-    { label: 'Delete project', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteProject(p) },
-  ]]
+  const projectItems = (p: Project) => [
+    [
+      ...moveItems(
+        projects.value.map((x) => x.path),
+        p.path,
+        reorderProjects,
+      ),
+      { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openProjectForm(p) },
+      {
+        label: 'Delete project',
+        icon: 'i-lucide-trash-2',
+        color: 'error' as const,
+        onSelect: () => askDeleteProject(p),
+      },
+    ],
+  ]
 
-  const agentItems = (a: Agent) => [[
-    ...moveItems(agents.value.filter(isSidebarAgent).map(x => x.id), a.id, reorderAgents),
-    { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
-    { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
-  ]]
+  const agentItems = (a: Agent) => [
+    [
+      ...moveItems(
+        agents.value.filter(isSidebarAgent).map((x) => x.id),
+        a.id,
+        reorderAgents,
+      ),
+      { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => openAgentForm(a) },
+      { label: 'Delete agent', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => askDeleteAgent(a) },
+    ],
+  ]
 
   return {
-    agentItems, openAgentForm, confirmDeleteAgent, agentPending, agentDeleting, 
-    editChat, editName, editIcon, editError, editSaving, editSuggesting, askEditChat, regenerate, confirmEditChat,
-    moveToChat, moveToTarget, moveToError, moveToBusy, askMoveTo, confirmMoveTo,
-    closeWtChat, closeWtError, closeWtBusy, askCloseWorktree, confirmCloseWorktree,
-    chatItems, projectItems, askDeleteChat, askMoveChat, confirmMoveChat, moveChat, moveBranch, moveBusy, moveError, askDeleteProject, openProjectForm,
-    confirmDeleteChat, deleteChat, confirmDeleteProject,
-    chatPending, chatDeleting, projectPending, projectDeleting,
+    agentItems,
+    openAgentForm,
+    confirmDeleteAgent,
+    agentPending,
+    agentDeleting,
+    editChat,
+    editName,
+    editIcon,
+    editError,
+    editSaving,
+    editSuggesting,
+    askEditChat,
+    regenerate,
+    confirmEditChat,
+    moveToChat,
+    moveToTarget,
+    moveToError,
+    moveToBusy,
+    askMoveTo,
+    confirmMoveTo,
+    closeWtChat,
+    closeWtError,
+    closeWtBusy,
+    askCloseWorktree,
+    confirmCloseWorktree,
+    chatItems,
+    projectItems,
+    askDeleteChat,
+    askMoveChat,
+    confirmMoveChat,
+    moveChat,
+    moveBranch,
+    moveBusy,
+    moveError,
+    askDeleteProject,
+    openProjectForm,
+    confirmDeleteChat,
+    deleteChat,
+    confirmDeleteProject,
+    chatPending,
+    chatDeleting,
+    projectPending,
+    projectDeleting,
   }
 }

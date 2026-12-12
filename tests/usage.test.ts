@@ -3,7 +3,15 @@ import { contextLabel, formatTokens, remaining, remainingColor, timeLeft } from 
 
 describe('formatTokens', () => {
   it('matches pi', () => {
-    expect([999, 1000, 9999, 10000, 999999, 1e6, 1e7].map(formatTokens)).toEqual(['999', '1.0k', '10.0k', '10k', '1000k', '1.0M', '10M'])
+    expect([999, 1000, 9999, 10000, 999999, 1e6, 1e7].map(formatTokens)).toEqual([
+      '999',
+      '1.0k',
+      '10.0k',
+      '10k',
+      '1000k',
+      '1.0M',
+      '10M',
+    ])
   })
 })
 
@@ -44,7 +52,14 @@ describe('remaining', () => {
     expect([0, 100, 150, -5, 30].map(remaining)).toEqual([100, 0, 0, 100, 70])
   })
   it('colors', () => {
-    expect([0, 9.9, 10, 29.9, 30, 100].map(remainingColor)).toEqual(['error', 'error', 'warning', 'warning', 'primary', 'primary'])
+    expect([0, 9.9, 10, 29.9, 30, 100].map(remainingColor)).toEqual([
+      'error',
+      'error',
+      'warning',
+      'warning',
+      'primary',
+      'primary',
+    ])
   })
 })
 

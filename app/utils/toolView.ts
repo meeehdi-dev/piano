@@ -18,35 +18,68 @@ const strs = (v: unknown): v is string[] => Array.isArray(v) && v.every(str)
 
 /** Code fence one backtick longer than the longest backtick run inside. */
 export const fence = (code: string, lang = '') => {
-  const longest = Math.max(0, ...[...code.matchAll(/`+/g)].map(m => m[0].length))
+  const longest = Math.max(0, ...[...code.matchAll(/`+/g)].map((m) => m[0].length))
   const f = '`'.repeat(Math.max(3, longest + 1))
   return `${f}${lang}\n${code}\n${f}`
 }
 
 const LANGS: Record<string, string> = {
-  ts: 'typescript', mts: 'typescript', cts: 'typescript', tsx: 'tsx', js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript',
-  vue: 'vue', json: 'json', jsonc: 'json', sh: 'shellscript', bash: 'shellscript', zsh: 'shellscript', diff: 'diff', patch: 'diff',
-  css: 'css', html: 'html', yml: 'yaml', yaml: 'yaml', py: 'python',
+  ts: 'typescript',
+  mts: 'typescript',
+  cts: 'typescript',
+  tsx: 'tsx',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'javascript',
+  vue: 'vue',
+  json: 'json',
+  jsonc: 'json',
+  sh: 'shellscript',
+  bash: 'shellscript',
+  zsh: 'shellscript',
+  diff: 'diff',
+  patch: 'diff',
+  css: 'css',
+  html: 'html',
+  yml: 'yaml',
+  yaml: 'yaml',
+  py: 'python',
 }
 export const langFromPath = (path: string) => LANGS[path.split('/').pop()!.split('.').pop()!.toLowerCase()]
 
-const code = (text: string, lang?: string, label?: string, meta?: string): Block => ({ kind: 'md', label, meta, text: fence(text, lang) })
+const code = (text: string, lang?: string, label?: string, meta?: string): Block => ({
+  kind: 'md',
+  label,
+  meta,
+  text: fence(text, lang),
+})
 const text = (t: string, label?: string, meta?: string): Block => ({ kind: 'text', label, meta, text: t })
 
-const shellLine = (parts: string[]) => parts.map(p => /^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`).join(' ')
+const shellLine = (parts: string[]) =>
+  parts.map((p) => (/^[\w@%+=:,./-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`)).join(' ')
 
 const edits = (a: Obj): { oldText: string; newText: string }[] | undefined => {
   const list = a.edits ?? [a]
   if (!Array.isArray(list) || !list.length) return
-  return list.every(e => isObj(e) && str(e.oldText) && str(e.newText)) ? list as { oldText: string; newText: string }[] : undefined
+  return list.every((e) => isObj(e) && str(e.oldText) && str(e.newText))
+    ? (list as { oldText: string; newText: string }[])
+    : undefined
 }
 
 /** JSON-ish fields: strings as text (md for long prose keys), anything else as JSON. */
-const fields = (a: Obj, md: string[]): Block[] => Object.entries(a).map(([k, v]) =>
-  str(v) ? (md.includes(k) ? { kind: 'md', label: k, text: v } : text(v, k)) : code(JSON.stringify(v, null, 2), 'json', k))
+const fields = (a: Obj, md: string[]): Block[] =>
+  Object.entries(a).map(([k, v]) =>
+    str(v)
+      ? md.includes(k)
+        ? { kind: 'md', label: k, text: v }
+        : text(v, k)
+      : code(JSON.stringify(v, null, 2), 'json', k),
+  )
 
 const MD_KEYS = ['input', 'notes', 'kickoff']
-const FIELD_TOOLS = (n: string) => n === 'workflow_handoff' || n === 'workflow_phase' || n === 'spawn_worktree' || n.startsWith('plannotator')
+const FIELD_TOOLS = (n: string) =>
+  n === 'workflow_handoff' || n === 'workflow_phase' || n === 'spawn_worktree' || n.startsWith('plannotator')
 
 /** Args as blocks, or undefined (caller shows JSON) when the tool is unknown or the shape is off. `diff` = pi's diff for `edit`. */
 export const argBlocks = (name: string, args: unknown, diff?: string): Block[] | undefined => {
@@ -54,32 +87,47 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
   const a = args
   switch (name) {
     case 'bash':
-      return str(a.command) ? [code(a.command, 'bash', undefined, typeof a.timeout === 'number' ? `timeout ${a.timeout}s` : undefined)] : undefined
+      return str(a.command)
+        ? [code(a.command, 'bash', undefined, typeof a.timeout === 'number' ? `timeout ${a.timeout}s` : undefined)]
+        : undefined
     case 'read': {
       if (!str(a.path)) return
       const from = typeof a.offset === 'number' ? a.offset : undefined
       const n = typeof a.limit === 'number' ? a.limit : undefined
-      const meta = from !== undefined || n !== undefined ? `lines ${from ?? 1}–${n !== undefined ? (from ?? 1) + n - 1 : ''}` : undefined
+      const meta =
+        from !== undefined || n !== undefined
+          ? `lines ${from ?? 1}–${n !== undefined ? (from ?? 1) + n - 1 : ''}`
+          : undefined
       return [text(a.path, undefined, meta)]
     }
     case 'edit': {
       if (!str(a.path)) return
-      const rows = diff ? diffRows(diff) : (() => { const e = edits(a); return e && editRows(e) })()
+      const rows = diff
+        ? diffRows(diff)
+        : (() => {
+            const e = edits(a)
+            return e && editRows(e)
+          })()
       return rows ? [{ kind: 'diff', label: a.path, rows }] : undefined
     }
     case 'write':
       return str(a.path) && str(a.content) ? [code(a.content, langFromPath(a.path), a.path)] : undefined
-    case 'grep': case 'ls': case 'find': {
-      const known = ['pattern', 'path', 'glob', 'limit'].filter(k => a[k] !== undefined)
-      if (!known.length || !known.every(k => str(a[k]) || typeof a[k] === 'number')) return
-      return known.map(k => text(String(a[k]), k))
+    case 'grep':
+    case 'ls':
+    case 'find': {
+      const known = ['pattern', 'path', 'glob', 'limit'].filter((k) => a[k] !== undefined)
+      if (!known.length || !known.every((k) => str(a[k]) || typeof a[k] === 'number')) return
+      return known.map((k) => text(String(a[k]), k))
     }
     case 'send_chat': {
       if (!str(a.chat) || !str(a.text) || a.list === true) return
-      return [{ kind: 'md', label: 'to', text: chatToken(chatIdOf(a.chat) ?? a.chat) }, { kind: 'md', text: a.text }]
+      return [
+        { kind: 'md', label: 'to', text: chatToken(chatIdOf(a.chat) ?? a.chat) },
+        { kind: 'md', text: a.text },
+      ]
     }
     case 'subagent':
-      return subagentSteps(args)?.map(s => text(s.task, s.agent, s.mode))
+      return subagentSteps(args)?.map((s) => text(s.task, s.agent, s.mode))
     case 'web_search': {
       const q = str(a.query) ? [a.query] : a.queries
       return strs(q) && q.length ? [{ kind: 'list', items: q }] : undefined
@@ -91,22 +139,54 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
     }
     case 'get_search_content': {
       if (!strs(a.findText)) return
-      const meta = [a.responseId !== undefined && `response ${a.responseId}`, a.urlIndex !== undefined && `url ${a.urlIndex}`].filter(Boolean).join(' · ')
+      const meta = [
+        a.responseId !== undefined && `response ${a.responseId}`,
+        a.urlIndex !== undefined && `url ${a.urlIndex}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
       return [{ kind: 'list', label: 'find', meta: meta || undefined, items: a.findText }]
     }
-    case 'workflow_check': case 'workflow_git': {
+    case 'workflow_check':
+    case 'workflow_git': {
       const extra = a.args === undefined ? [] : a.args
       if (!strs(extra)) return
-      const line = name === 'workflow_git' ? (str(a.action) ? shellLine(['git', a.action, ...extra]) : undefined) : (str(a.executable) ? shellLine([a.executable, ...extra]) : undefined)
+      const line =
+        name === 'workflow_git'
+          ? str(a.action)
+            ? shellLine(['git', a.action, ...extra])
+            : undefined
+          : str(a.executable)
+            ? shellLine([a.executable, ...extra])
+            : undefined
       if (!line) return
-      return [code(line, 'bash', undefined, str(a.cwd) ? a.cwd : undefined), ...(str(a.reason) && a.reason ? [text(a.reason, 'reason')] : [])]
+      return [
+        code(line, 'bash', undefined, str(a.cwd) ? a.cwd : undefined),
+        ...(str(a.reason) && a.reason ? [text(a.reason, 'reason')] : []),
+      ]
     }
     case 'workflow_question':
-      return str(a.question) ? [text(a.question), ...(strs(a.options) && a.options.length ? [{ kind: 'list', items: a.options } as Block] : [])] : undefined
+      return str(a.question)
+        ? [
+            text(a.question),
+            ...(strs(a.options) && a.options.length ? [{ kind: 'list', items: a.options } as Block] : []),
+          ]
+        : undefined
     case 'questionnaire': {
       const qs = a.questions
-      if (!Array.isArray(qs) || !qs.length || !qs.every(q => isObj(q) && str(q.id) && str(q.prompt))) return
-      return [{ kind: 'qa', items: (qs as Obj[]).map(q => ({ q: q.prompt as string, options: strs(q.options) ? q.options : str(q.placeholder) ? [q.placeholder] : undefined, ...(strs(q.options) && str(q.recommended) && q.options.includes(q.recommended) ? { recommended: q.recommended } : {}) })) }]
+      if (!Array.isArray(qs) || !qs.length || !qs.every((q) => isObj(q) && str(q.id) && str(q.prompt))) return
+      return [
+        {
+          kind: 'qa',
+          items: (qs as Obj[]).map((q) => ({
+            q: q.prompt as string,
+            options: strs(q.options) ? q.options : str(q.placeholder) ? [q.placeholder] : undefined,
+            ...(strs(q.options) && str(q.recommended) && q.options.includes(q.recommended)
+              ? { recommended: q.recommended }
+              : {}),
+          })),
+        },
+      ]
     }
     default:
       return FIELD_TOOLS(name) && Object.keys(a).length ? fields(a, MD_KEYS) : undefined
@@ -116,19 +196,37 @@ export const argBlocks = (name: string, args: unknown, diff?: string): Block[] |
 const NOTICE = /\n\n(\[(?:Showing|Truncated)[^\n]*\])\s*$/
 
 /** Result text as blocks (+ pi's trailing `[Showing …]` / `[Truncated …]` line as a notice). Not for errors. `args` is needed by read and questionnaire. */
-export const resultView = (name: string, raw: string, diff?: string, args?: unknown): { blocks: Block[]; notice?: string } => {
+export const resultView = (
+  name: string,
+  raw: string,
+  diff?: string,
+  args?: unknown,
+): { blocks: Block[]; notice?: string } => {
   const m = NOTICE.exec(raw)
   const t = m ? raw.slice(0, m.index) : raw
   const notice = m?.[1]
   const one = (b: Block) => ({ blocks: t ? [b] : [], notice })
   const a = isObj(args) ? args : {}
   switch (name) {
-    case 'bash': case 'grep': case 'ls': case 'find': return one(code(t))
-    case 'read': return one(code(t, str(a.path) ? langFromPath(a.path) : undefined))
-    case 'edit': return diff ? { blocks: [], notice } : one(text(t))
-    case 'subagent': case 'web_search': case 'fetch_content': case 'get_search_content': return one({ kind: 'md', text: t })
-    case 'new_chat': case 'send_chat': return one({ kind: 'md', text: hardBreaks(t) })
-    case 'workflow_check': case 'workflow_git': {
+    case 'bash':
+    case 'grep':
+    case 'ls':
+    case 'find':
+      return one(code(t))
+    case 'read':
+      return one(code(t, str(a.path) ? langFromPath(a.path) : undefined))
+    case 'edit':
+      return diff ? { blocks: [], notice } : one(text(t))
+    case 'subagent':
+    case 'web_search':
+    case 'fetch_content':
+    case 'get_search_content':
+      return one({ kind: 'md', text: t })
+    case 'new_chat':
+    case 'send_chat':
+      return one({ kind: 'md', text: hardBreaks(t) })
+    case 'workflow_check':
+    case 'workflow_git': {
       const [head = '', exit, ...rest] = t.split('\n')
       const code0 = /^Exit code: (-?\d+)/.exec(exit ?? '')
       if (!code0) return one(code(t))
@@ -138,24 +236,52 @@ export const resultView = (name: string, raw: string, diff?: string, args?: unkn
     case 'questionnaire': {
       const qs = argBlocks('questionnaire', args)?.[0]
       if (qs?.kind !== 'qa') return one(text(t))
-      const raw = Array.isArray(a.questions) ? a.questions as Obj[] : []
-      const ids = raw.map(q => String(q.id))
+      const raw = Array.isArray(a.questions) ? (a.questions as Obj[]) : []
+      const ids = raw.map((q) => String(q.id))
       const answers = new Map<string, string>()
       for (const line of t.split('\n')) {
         const i = line.indexOf(': ')
         if (i < 0 || !ids.includes(line.slice(0, i))) return one(text(t))
         answers.set(line.slice(0, i), line.slice(i + 2))
       }
-      return { blocks: [{ kind: 'qa', items: qs.items.map((q, i) => ({ q: q.q, a: answers.get(ids[i]!), ...(strs(raw[i]!.options) ? { options: raw[i]!.options } : {}), ...(q.recommended ? { recommended: q.recommended } : {}) })) }], notice }
+      return {
+        blocks: [
+          {
+            kind: 'qa',
+            items: qs.items.map((q, i) => ({
+              q: q.q,
+              a: answers.get(ids[i]!),
+              ...(strs(raw[i]!.options) ? { options: raw[i]!.options } : {}),
+              ...(q.recommended ? { recommended: q.recommended } : {}),
+            })),
+          },
+        ],
+        notice,
+      }
     }
-    default: return one(text(t))
+    default:
+      return one(text(t))
   }
 }
 
 const ICONS: Record<string, string> = {
-  bash: 'terminal', read: 'file-text', edit: 'file-pen', write: 'file-plus', grep: 'search-code', find: 'file-search', ls: 'folder-open',
-  web_search: 'globe', fetch_content: 'link', get_search_content: 'link', subagent: 'bot', questionnaire: 'circle-help', workflow_question: 'circle-help',
-  send_chat: 'send', new_chat: 'message-square-plus', workflow_git: 'git-branch', workflow_check: 'list-checks',
+  bash: 'terminal',
+  read: 'file-text',
+  edit: 'file-pen',
+  write: 'file-plus',
+  grep: 'search-code',
+  find: 'file-search',
+  ls: 'folder-open',
+  web_search: 'globe',
+  fetch_content: 'link',
+  get_search_content: 'link',
+  subagent: 'bot',
+  questionnaire: 'circle-help',
+  workflow_question: 'circle-help',
+  send_chat: 'send',
+  new_chat: 'message-square-plus',
+  workflow_git: 'git-branch',
+  workflow_check: 'list-checks',
 }
 export const toolIcon = (name: string) => `i-lucide-${ICONS[name] ?? 'wrench'}`
 
@@ -163,12 +289,18 @@ export const toolIcon = (name: string) => `i-lucide-${ICONS[name] ?? 'wrench'}`
 export const visibleAgents = (agents: { status: string }[], max = 3): number[] => {
   const idx = agents.map((_, i) => i)
   const act = (i: number) => agents[i]!.status === 'pending' || agents[i]!.status === 'running'
-  const picked = [...idx.filter(act), ...idx.filter(i => !act(i)).reverse()].slice(0, max)
+  const picked = [...idx.filter(act), ...idx.filter((i) => !act(i)).reverse()].slice(0, max)
   return picked.sort((x, y) => x - y)
 }
 
 /** Path of a finished, successful `read` of an image or pdf (shown as a preview, not text), else ''. */
 export const readMedia = (t: { name: string; args?: unknown; result?: string; isError?: boolean }) => {
   const p = isObj(t.args) && str(t.args.path) ? t.args.path : ''
-  return t.name === 'read' && p && t.result !== undefined && !t.isError && ['image', 'pdf'].includes(mediaOf(p)?.kind ?? '') ? p : ''
+  return t.name === 'read' &&
+    p &&
+    t.result !== undefined &&
+    !t.isError &&
+    ['image', 'pdf'].includes(mediaOf(p)?.kind ?? '')
+    ? p
+    : ''
 }

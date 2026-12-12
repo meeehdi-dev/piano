@@ -12,7 +12,13 @@ export class TrustRequired extends Schema.TaggedError<TrustRequired>()('TrustReq
 export class TrustError extends Schema.TaggedError<TrustError>()('TrustError', { message: Schema.String }) {}
 
 export type TrustChoice = 'trust' | 'trust_parent' | 'trust_session' | 'deny' | 'deny_session'
-export const TRUST_CHOICES: ReadonlyArray<TrustChoice> = ['trust', 'trust_parent', 'trust_session', 'deny', 'deny_session']
+export const TRUST_CHOICES: ReadonlyArray<TrustChoice> = [
+  'trust',
+  'trust_parent',
+  'trust_session',
+  'deny',
+  'deny_session',
+]
 
 export interface TrustCheck {
   required: boolean
@@ -45,20 +51,30 @@ export const installedPiEntry = (agentDir: string): string => {
 const modules = new Map<string, Promise<PiTrustModule>>()
 // Opaque to bundlers: the path is only known at run time.
 const dynImport = new Function('u', 'return import(u)') as (u: string) => Promise<PiTrustModule>
-export const loadInstalledPi = (agentDir: string): Promise<PiTrustModule> => {
+const loadInstalledPi = (agentDir: string): Promise<PiTrustModule> => {
   const entry = installedPiEntry(agentDir)
   let m = modules.get(entry)
-  if (!m) modules.set(entry, m = dynImport(pathToFileURL(entry).href))
+  if (!m) modules.set(entry, (m = dynImport(pathToFileURL(entry).href)))
   return m
 }
 
-const canon = (p: string) => { try { return realpathSync(resolve(p)) } catch { return resolve(p) } }
+const canon = (p: string) => {
+  try {
+    return realpathSync(resolve(p))
+  } catch {
+    return resolve(p)
+  }
+}
 
 const readDefaultTrust = (agentDir: string): 'ask' | 'always' | 'never' => {
   try {
-    const v = JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, '')).defaultProjectTrust
+    const v = JSON.parse(
+      readFileSync(join(agentDir, 'settings.json'), 'utf8').replace(/^\uFEFF/, ''),
+    ).defaultProjectTrust
     return v === 'always' || v === 'never' ? v : 'ask'
-  } catch { return 'ask' }
+  } catch {
+    return 'ask'
+  }
 }
 
 export interface TrustOptions {
@@ -110,10 +126,18 @@ export const makeTrust = (opts: TrustOptions) => {
           return
         }
         const parent = dirname(cwd)
-        const updates = choice === 'trust' ? [{ path: cwd, decision: true }]
-          : choice === 'deny' ? [{ path: cwd, decision: false }]
-          // Same updates pi writes for "Trust parent folder": parent trusted, child key cleared.
-          : parent === cwd ? undefined : [{ path: parent, decision: true }, { path: cwd, decision: null }]
+        const updates =
+          choice === 'trust'
+            ? [{ path: cwd, decision: true }]
+            : choice === 'deny'
+              ? [{ path: cwd, decision: false }]
+              : // Same updates pi writes for "Trust parent folder": parent trusted, child key cleared.
+                parent === cwd
+                ? undefined
+                : [
+                    { path: parent, decision: true },
+                    { path: cwd, decision: null },
+                  ]
         if (!updates) throw new Error('No parent folder')
         const pi = await load(opts.agentDir)
         new pi.ProjectTrustStore(opts.agentDir).setMany(updates)

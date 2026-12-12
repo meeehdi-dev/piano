@@ -42,9 +42,15 @@ export const checkAccess = (i: AccessInput): AccessResult => {
       if (site !== 'same-origin' && site !== 'none') return deny('Forbidden: cross-site request')
     } else {
       let o: URL | undefined
-      try { o = i.origin ? new URL(i.origin) : undefined } catch { /* invalid origin */ }
-      const okOrigin = !!o && ((o.protocol === 'https:' && i.hosts.includes(o.host.toLowerCase())) ||
-        (i.dev && o.protocol === 'http:' && isLocalHost(o.host.toLowerCase())))
+      try {
+        o = i.origin ? new URL(i.origin) : undefined
+      } catch {
+        /* invalid origin */
+      }
+      const okOrigin =
+        !!o &&
+        ((o.protocol === 'https:' && i.hosts.includes(o.host.toLowerCase())) ||
+          (i.dev && o.protocol === 'http:' && isLocalHost(o.host.toLowerCase())))
       if (!okOrigin) return deny('Forbidden: cross-site request')
     }
   }

@@ -15,16 +15,31 @@ const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 describe('new_chat targets', () => {
   it('lists agents, then projects (git or not); no worktrees, no git calls; matches id, label, cwd', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'targets-')))
-    const home = join(root, 'home'); mkdirSync(home)
-    const raw = new DatabaseSync(':memory:'); migrate(raw)
-    const db = makeDb(raw); const fake = fakeGit()
+    const home = join(root, 'home')
+    mkdirSync(home)
+    const raw = new DatabaseSync(':memory:')
+    migrate(raw)
+    const db = makeDb(raw)
+    const fake = fakeGit()
     const projects = makeProjects(db, fake.exec, { home })
-    const repo = join(home, 'api'); mkdirSync(repo); fake.repos.add(repo)
-    const plain = join(home, 'Notes'); mkdirSync(plain)
-    const wt = join(root, 'wt'); mkdirSync(wt)
+    const repo = join(home, 'api')
+    mkdirSync(repo)
+    fake.repos.add(repo)
+    const plain = join(home, 'Notes')
+    mkdirSync(plain)
+    const wt = join(root, 'wt')
+    mkdirSync(wt)
     fake.worktrees.push({ repo, path: wt, branch: 'feat' })
-    const api = await go(projects.create({ path: repo })); await go(projects.create({ path: plain }))
-    const agents = { list: () => Effect.succeed([{ id: 'general', name: 'General', folder: join(root, 'chats') }, { id: 'writer', name: 'Writer', folder: join(root, 'w') }, { id: 'helper', name: 'Helper', mode: 'subagent', folder: join(root, 'h') }] as Agent[]) }
+    const api = await go(projects.create({ path: repo }))
+    await go(projects.create({ path: plain }))
+    const agents = {
+      list: () =>
+        Effect.succeed([
+          { id: 'general', name: 'General', folder: join(root, 'chats') },
+          { id: 'writer', name: 'Writer', folder: join(root, 'w') },
+          { id: 'helper', name: 'Helper', mode: 'subagent', folder: join(root, 'h') },
+        ] as Agent[]),
+    }
     const before = fake.calls.length
     const t = await go(listTargets(projects, agents))
     expect(fake.calls.length).toBe(before)

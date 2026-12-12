@@ -10,5 +10,11 @@ export default defineNuxtConfig({
   typescript: { strict: true },
   // Bind to loopback only; `tailscale serve` is the single way in (see README).
   devServer: { host: '127.0.0.1' },
-  app: { head: { title: 'piano', link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }], viewport: 'width=device-width, initial-scale=1, viewport-fit=cover' } },
+  app: {
+    head: {
+      title: 'piano',
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+      viewport: 'width=device-width, initial-scale=1, viewport-fit=cover',
+    },
+  },
 })

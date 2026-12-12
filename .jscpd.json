@@ -1,0 +1,6 @@
+{
+  "path": ["app", "server", "shared", "pi-ext", "pi-host", "scripts", "tests"],
+  "ignore": ["**/fixtures/**"],
+  "threshold": 1,
+  "reporters": ["console"]
+}

@@ -8,17 +8,37 @@ export interface SubagentView {
   step?: number
   task: string
   error?: string
-  items: Array<{ type: 'text'; text: string } | Omit<Extract<ChatPart, { type: 'tool' }>, 'agents' | 'diff' | 'partial'>>
+  items: Array<
+    { type: 'text'; text: string } | Omit<Extract<ChatPart, { type: 'tool' }>, 'agents' | 'diff' | 'partial'>
+  >
   /** Older items dropped from `items`. */
   skipped: number
-  usage?: { turns: number; input: number; output: number; cacheRead: number; cacheWrite: number; cost: number; contextTokens: number }
+  usage?: {
+    turns: number
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    cost: number
+    contextTokens: number
+  }
   model?: string
 }
 
 export type ChatPart =
   | { type: 'text'; text: string }
   | { type: 'reasoning'; text: string }
-  | { type: 'tool'; id: string; name: string; args: unknown; result?: string; isError?: boolean; partial?: string; agents?: SubagentView[]; /** pi `edit` details.diff (numbered diff text). */ diff?: string }
+  | {
+      type: 'tool'
+      id: string
+      name: string
+      args: unknown
+      result?: string
+      isError?: boolean
+      partial?: string
+      agents?: SubagentView[]
+      /** pi `edit` details.diff (numbered diff text). */ diff?: string
+    }
   /** Compaction / branch summary, shown muted. */
   | { type: 'note'; text: string }
 
@@ -45,16 +65,35 @@ export interface ChatDialog {
   placeholder?: string
   prefill?: string
   /** `questionnaire` tool: one form card (see PLAN.md Decisions). */
-  questionnaire?: { id: string; prompt: string; options?: string[]; allowOther: boolean; recommended?: string; placeholder?: string }[]
+  questionnaire?: {
+    id: string
+    prompt: string
+    options?: string[]
+    allowOther: boolean
+    recommended?: string
+    placeholder?: string
+  }[]
   /** `send_chat` tool: confirm card when a thread went over the hop cap (chat = target id). */
   sendChat?: { chat: string; title: string; place: string; text: string }
 }
 
 /** A chat as the `send_chat` tool lists it. */
-export interface ChatRef { id: string; title: string; place: string; status: ChatStatus; active: boolean; updatedAt: number }
+export interface ChatRef {
+  id: string
+  title: string
+  place: string
+  status: ChatStatus
+  active: boolean
+  updatedAt: number
+}
 
 /** A place the `new_chat` tool can start a chat in. */
-export interface ChatTarget { id: string; label: string; kind: 'agent' | 'project'; cwd: string }
+export interface ChatTarget {
+  id: string
+  label: string
+  kind: 'agent' | 'project'
+  cwd: string
+}
 
 export interface ChatLive {
   /** Streamed partial answer so far (empty when idle). */
@@ -75,15 +114,34 @@ export interface ChatLive {
 
 export type ChatStatus = 'idle' | 'running' | 'blocked' | 'done'
 /** A chat's model; `thinkingLevel` absent = the model's default. */
-export interface ChatModel { provider: string; modelId: string; thinkingLevel?: string }
+export interface ChatModel {
+  provider: string
+  modelId: string
+  thinkingLevel?: string
+}
 /** GET /api/models item. */
-export interface ModelOption { provider: string; modelId: string; name: string; reasoning: boolean; thinkingLevels: string[]; contextWindow?: number }
+export interface ModelOption {
+  provider: string
+  modelId: string
+  name: string
+  reasoning: boolean
+  thinkingLevels: string[]
+  contextWindow?: number
+}
 
 /** GET /api/models */
-export interface ModelsResponse { models: ModelOption[]; defaults: ChatModel | null }
+export interface ModelsResponse {
+  models: ModelOption[]
+  defaults: ChatModel | null
+}
 
 export interface ChatSummary {
-  id: string; title: string; createdAt: number; updatedAt: number; status: ChatStatus; icon?: string
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+  status: ChatStatus
+  icon?: string
   cwd: string
   /** Worktree branch (worktree chats only). */
   branch?: string

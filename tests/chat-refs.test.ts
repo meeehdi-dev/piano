@@ -7,7 +7,7 @@ const prefix = (id: string, title = 'My "chat"', place = 'proj/main') =>
 describe('chatRefs', () => {
   it('finds tokens in text, bold and code', () => {
     const t = 'see <#chat:a1> and **<#chat:b.2>** or `<#chat:c-3>`'
-    expect(findChatRefs(t).map(r => r.id)).toEqual(['a1', 'b.2', 'c-3'])
+    expect(findChatRefs(t).map((r) => r.id)).toEqual(['a1', 'b.2', 'c-3'])
     const r = findChatRefs(t)[0]!
     expect(t.slice(r.start, r.end)).toBe(chatToken('a1'))
   })
@@ -26,7 +26,10 @@ describe('chatRefs', () => {
     expect(chatIdOf('')).toBeUndefined()
   })
   it('splits the new prefix', () => {
-    expect(splitFrom(`${prefix('c1')}\n\nhello\nworld`)).toEqual({ from: { id: 'c1', place: 'proj/main' }, text: 'hello\nworld' })
+    expect(splitFrom(`${prefix('c1')}\n\nhello\nworld`)).toEqual({
+      from: { id: 'c1', place: 'proj/main' },
+      text: 'hello\nworld',
+    })
   })
   it('does not split the old format, a mismatched id, or no blank line', () => {
     const old = '[from chat "T" in p (an agent, not the owner); reply with send_chat chat="c1"]\n\nhi'

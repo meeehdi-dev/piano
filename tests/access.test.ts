@@ -3,8 +3,15 @@ import { type AccessInput, checkAccess } from '../server/utils/access'
 
 const H = 'mehdis-macbook-pro.tail32b098.ts.net'
 const base: AccessInput = {
-  remoteAddress: '127.0.0.1', host: H, login: 'me@github', method: 'GET',
-  secFetchSite: undefined, origin: undefined, dev: false, owner: 'me@github', hosts: [H],
+  remoteAddress: '127.0.0.1',
+  host: H,
+  login: 'me@github',
+  method: 'GET',
+  secFetchSite: undefined,
+  origin: undefined,
+  dev: false,
+  owner: 'me@github',
+  hosts: [H],
 }
 const ok = (o: Partial<AccessInput>) => checkAccess({ ...base, ...o }).ok
 const post = { method: 'POST' }
@@ -13,7 +20,8 @@ describe('checkAccess', () => {
   it('allows the owner via serve', () => expect(ok({})).toBe(true))
   it.each(['127.0.0.1', '::1', '::ffff:127.0.0.1'])('loopback %s', (a) => expect(ok({ remoteAddress: a })).toBe(true))
   it.each(['100.64.0.1', '192.168.1.5', '::ffff:10.0.0.1', undefined])('rejects peer %s', (a) =>
-    expect(ok({ remoteAddress: a })).toBe(false))
+    expect(ok({ remoteAddress: a })).toBe(false),
+  )
   it('dev: no peer address behind the nuxt dev proxy, local host only', () => {
     expect(ok({ dev: true, remoteAddress: undefined, host: 'localhost:3000', login: undefined })).toBe(true)
     expect(ok({ dev: true, remoteAddress: undefined, host: 'evil.com', login: undefined })).toBe(false)

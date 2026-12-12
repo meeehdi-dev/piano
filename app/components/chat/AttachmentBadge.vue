@@ -7,10 +7,16 @@ const missing = computed(() => useFileState(() => props.path).value === 'missing
 const open = ref(false)
 const copied = ref(false)
 const toast = useToast()
-const copyPath = () => navigator.clipboard.writeText(props.path).then(() => {
-  copied.value = true
-  setTimeout(() => { copied.value = false }, 2000)
-}, () => toast.add({ title: 'Could not copy the path', color: 'error' }))
+const copyPath = () =>
+  navigator.clipboard.writeText(props.path).then(
+    () => {
+      copied.value = true
+      setTimeout(() => {
+        copied.value = false
+      }, 2000)
+    },
+    () => toast.add({ title: 'Could not copy the path', color: 'error' }),
+  )
 </script>
 
 <template>
@@ -32,14 +38,19 @@ const copyPath = () => navigator.clipboard.writeText(props.path).then(() => {
   </UTooltip>
   <UModal v-if="file.image" v-model:open="open" :title="file.name" :ui="{ content: 'sm:max-w-5xl' }">
     <template #description>
-      <button type="button" class="flex max-w-full cursor-pointer items-center gap-1 text-start hover:text-default" :aria-label="copied ? 'Path copied' : 'Copy path'" @click="copyPath">
+      <button
+        type="button"
+        class="flex max-w-full cursor-pointer items-center gap-1 text-start hover:text-default"
+        :aria-label="copied ? 'Path copied' : 'Copy path'"
+        @click="copyPath"
+      >
         <span class="truncate">{{ path }}</span>
         <UIcon :name="copied ? 'i-lucide-copy-check' : 'i-lucide-copy'" class="size-3.5 shrink-0" />
       </button>
     </template>
     <template #body>
       <div class="flex h-[70vh] items-center justify-center overflow-hidden rounded-md bg-black">
-        <img :src="uploadUrl(path)" :alt="file.name" class="max-h-full max-w-full object-contain">
+        <img :src="uploadUrl(path)" :alt="file.name" class="max-h-full max-w-full object-contain" />
       </div>
     </template>
   </UModal>

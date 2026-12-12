@@ -4,13 +4,14 @@ import { createLiveParser, parseLiveMarkdown, parseMarkdown } from '../app/compo
 const find = (n: any, pred: (n: any[]) => boolean, out: any[][] = []): any[][] => {
   if (Array.isArray(n)) {
     if (pred(n)) out.push(n)
-    n.slice(2).forEach(c => find(c, pred, out))
+    n.slice(2).forEach((c) => find(c, pred, out))
   }
   return out
 }
-const all = (doc: { nodes: any[] }, pred: (n: any[]) => boolean) => doc.nodes.flatMap(n => find(n, pred))
-const tags = (doc: { nodes: any[] }, ...t: string[]) => all(doc, n => t.includes(n[0]))
-const ids = (doc: { nodes: any[] }) => [...JSON.stringify(doc.nodes).matchAll(/"(?:id|href)":"#?([^"]*fn[^"]*)"/g)].map(m => m[1]!)
+const all = (doc: { nodes: any[] }, pred: (n: any[]) => boolean) => doc.nodes.flatMap((n) => find(n, pred))
+const tags = (doc: { nodes: any[] }, ...t: string[]) => all(doc, (n) => t.includes(n[0]))
+const ids = (doc: { nodes: any[] }) =>
+  [...JSON.stringify(doc.nodes).matchAll(/"(?:id|href)":"#?([^"]*fn[^"]*)"/g)].map((m) => m[1]!)
 
 describe('parseMarkdown', () => {
   it('serves finished text from the cache', async () => {
@@ -19,7 +20,9 @@ describe('parseMarkdown', () => {
   })
 
   it('keeps raw html as literal text', async () => {
-    const doc = await parseMarkdown('<script>x</script>\n\n<img src=x onerror=y>\n\na <b>a</b> b\n\n<div>\nblock\n</div>\n\n<iframe src=x></iframe>')
+    const doc = await parseMarkdown(
+      '<script>x</script>\n\n<img src=x onerror=y>\n\na <b>a</b> b\n\n<div>\nblock\n</div>\n\n<iframe src=x></iframe>',
+    )
     expect(tags(doc, 'script', 'img', 'b', 'div', 'iframe')).toEqual([])
     const s = JSON.stringify(doc.nodes)
     expect(s).toContain('<script>x</script>')
@@ -30,41 +33,41 @@ describe('parseMarkdown', () => {
 
   it('never yields a javascript: href', async () => {
     const doc = await parseMarkdown('[x](javascript:alert(1))')
-    expect(all(doc, n => String(n[1]?.href).toLowerCase().startsWith('javascript:'))).toEqual([])
+    expect(all(doc, (n) => String(n[1]?.href).toLowerCase().startsWith('javascript:'))).toEqual([])
   })
 
   it('turns inline and reference images into new-tab links', async () => {
     const doc = await parseMarkdown('![a](http://x/y.png)\n\n![x][r]\n\n[r]: https://evil/t.png')
     expect(tags(doc, 'img')).toEqual([])
     const links = tags(doc, 'a')
-    expect(links.map(l => l[1].href)).toEqual(['http://x/y.png', 'https://evil/t.png'])
-    expect(links.every(l => l[1].target === '_blank')).toBe(true)
+    expect(links.map((l) => l[1].href)).toEqual(['http://x/y.png', 'https://evil/t.png'])
+    expect(links.every((l) => l[1].target === '_blank')).toBe(true)
   })
 
   it('opens external and bare links in a new tab, footnote links stay in page', async () => {
     const doc = await parseMarkdown('see [a](https://a.dev) and https://b.dev and c[^1]\n\n[^1]: note')
     const links = tags(doc, 'a')
-    const ext = links.filter(l => /^https:/.test(l[1].href))
+    const ext = links.filter((l) => l[1].href.startsWith('https:'))
     expect(ext).toHaveLength(2)
     for (const l of ext) expect(l[1]).toMatchObject({ target: '_blank', rel: 'nofollow noopener noreferrer' })
-    const fn = links.filter(l => l[1].href?.startsWith('#'))
+    const fn = links.filter((l) => l[1].href?.startsWith('#'))
     expect(fn.length).toBeGreaterThan(0)
-    expect(fn.every(l => l[1].target === undefined)).toBe(true)
+    expect(fn.every((l) => l[1].target === undefined)).toBe(true)
   })
 
   it('renders footnotes with a prefixed id scheme and no hr', async () => {
     const doc = await parseMarkdown('Hi[^x]\n\n[^x]: the note')
     const ref = tags(doc, 'sup')[0]!
     expect(ref[1].class).toBe('footnote-ref')
-    expect(find(ref, n => n[0] === 'a')[0]![1].href).toMatch(/^#m[0-9a-z]+-fn-x$/)
+    expect(find(ref, (n) => n[0] === 'a')[0]![1].href).toMatch(/^#m[0-9a-z]+-fn-x$/)
     const section = tags(doc, 'section')[0]!
     expect(section[1].class).toBe('footnotes')
-    const li = find(section, n => n[0] === 'li')[0]!
+    const li = find(section, (n) => n[0] === 'li')[0]!
     expect(li[1].id).toMatch(/^m[0-9a-z]+-fn-x$/)
-    const back = find(li, n => n[1]?.class === 'footnote-backref')[0]!
-    expect(back[1].href).toBe(`#${find(ref, n => n[0] === 'a')[0]![1].id}`)
+    const back = find(li, (n) => n[1]?.class === 'footnote-backref')[0]!
+    expect(back[1].href).toBe(`#${find(ref, (n) => n[0] === 'a')[0]![1].id}`)
     expect(tags(doc, 'hr')).toEqual([])
-    expect(find(section, n => n[1]?.class === 'footnotes-list')[0]![0]).toBe('ol')
+    expect(find(section, (n) => n[1]?.class === 'footnotes-list')[0]![0]).toBe('ol')
   })
 
   it('footnote prefix is stable for the same text and differs otherwise', async () => {
@@ -81,7 +84,8 @@ describe('parseMarkdown', () => {
     expect(tags(await parseLiveMarkdown(createLiveParser(), '```ts\nconst a = 1'), 'pre')).toHaveLength(1)
     const p = createLiveParser()
     let doc
-    for (const t of ['a[^1]\n\n[^1]: o', 'a[^1]\n\n[^1]: on', 'a[^1]\n\n[^1]: one\n\nmore text']) doc = await parseLiveMarkdown(p, t)
+    for (const t of ['a[^1]\n\n[^1]: o', 'a[^1]\n\n[^1]: on', 'a[^1]\n\n[^1]: one\n\nmore text'])
+      doc = await parseLiveMarkdown(p, t)
     for (const id of ids(doc!)) expect(id).toMatch(/^m[0-9a-z]+-fn(ref)?-1$/)
   })
 
@@ -92,7 +96,9 @@ describe('parseMarkdown', () => {
   })
 
   it('supports GFM', async () => {
-    const doc = await parseMarkdown('| a | b |\n|---|---|\n| 1 | 2 |\n\n~~gone~~\n\n- [x] done\n- [ ] todo\n\n```ts\nlet a\n```')
+    const doc = await parseMarkdown(
+      '| a | b |\n|---|---|\n| 1 | 2 |\n\n~~gone~~\n\n- [x] done\n- [ ] todo\n\n```ts\nlet a\n```',
+    )
     expect(tags(doc, 'table')).toHaveLength(1)
     expect(tags(doc, 'del')).toHaveLength(1)
     expect(tags(doc, 'input')).toHaveLength(2)
@@ -103,7 +109,7 @@ describe('parseMarkdown', () => {
 })
 
 describe('syntax highlighting', () => {
-  const styled = (doc: { nodes: any[] }) => all(doc, n => n[0] === 'span' && /--shiki-/.test(String(n[1]?.style)))
+  const styled = (doc: { nodes: any[] }) => all(doc, (n) => n[0] === 'span' && /--shiki-/.test(String(n[1]?.style)))
 
   it('highlights a known language fence', async () => {
     expect(styled(await parseMarkdown('```ts\nconst a: number = 1\n```')).length).toBeGreaterThan(0)
@@ -136,8 +142,10 @@ describe('file links', () => {
   })
 
   it('finds paths in plain text only, not in links or code blocks (a whole code span may be a bare name.ext)', async () => {
-    const doc = await parseMarkdown('see src/a.ts and `console.log`\n\n[to ./b/c.ts](https://e.com)\n\n```\n/x/y.ts\n```')
-    expect(links(doc).map(l => l[1].path)).toEqual(['src/a.ts', 'console.log'])
+    const doc = await parseMarkdown(
+      'see src/a.ts and `console.log`\n\n[to ./b/c.ts](https://e.com)\n\n```\n/x/y.ts\n```',
+    )
+    expect(links(doc).map((l) => l[1].path)).toEqual(['src/a.ts', 'console.log'])
   })
 
   it('turns a local link into a file-link without the a', async () => {
@@ -154,8 +162,8 @@ describe('file links', () => {
 
   it('leaves footnote links alone', async () => {
     const doc = await parseMarkdown('Hi[^x]\n\n[^x]: see src/a.ts')
-    expect(tags(doc, 'a').filter(a => a[1].href?.startsWith('#')).length).toBeGreaterThan(0)
-    expect(links(doc).map(l => l[1].path)).toEqual(['src/a.ts'])
+    expect(tags(doc, 'a').filter((a) => a[1].href?.startsWith('#')).length).toBeGreaterThan(0)
+    expect(links(doc).map((l) => l[1].path)).toEqual(['src/a.ts'])
   })
 
   it('never makes a file-link from javascript:', async () => {
@@ -170,7 +178,7 @@ describe('file links', () => {
   it('turns attachment paths into inline attachment-badge nodes, not inside code', async () => {
     const P = '/var/folders/x/T/piano-0b9f6f0e-1c2d-4e3f-8a4b-5c6d7e8f9a0b/shot.png'
     const doc = await parseMarkdown(`see ${P} here`)
-    expect(tags(doc, 'attachment-badge').map(n => n[1])).toEqual([{ path: P }])
+    expect(tags(doc, 'attachment-badge').map((n) => n[1])).toEqual([{ path: P }])
     expect(tags(doc, 'file-link')).toEqual([])
     expect(JSON.stringify(doc.nodes)).toContain('see ')
     expect(tags(await parseMarkdown('`' + P + '`'), 'attachment-badge')).toEqual([])
@@ -180,7 +188,7 @@ describe('file links', () => {
     const refs = (doc: any) => tags(doc, 'chat-ref')
     it('turns a token in text into a chat-ref surviving security()', async () => {
       const doc = await parseMarkdown('see <#chat:abc-1> now')
-      expect(refs(doc).map(r => r.slice(1))).toEqual([[{ id: 'abc-1' }, '<#chat:abc-1>']])
+      expect(refs(doc).map((r) => r.slice(1))).toEqual([[{ id: 'abc-1' }, '<#chat:abc-1>']])
     })
     it('turns a whole-token inline code into a chat-ref', async () => {
       expect(refs(await parseMarkdown('`<#chat:abc`'))).toHaveLength(0)

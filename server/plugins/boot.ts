@@ -6,7 +6,11 @@ import { disposeRuntime, getRuntime } from '../utils/runtime'
 export default defineNitroPlugin(async (nitroApp) => {
   // Builds the layers (validates config, opens the DB, migrates), then ensures the Chats folder exists.
   try {
-    const { chatsCwd } = await getRuntime().runPromise(Effect.gen(function*() { return yield* AppConfig }))
+    const { chatsCwd } = await getRuntime().runPromise(
+      Effect.gen(function* () {
+        return yield* AppConfig
+      }),
+    )
     mkdirSync(chatsCwd, { recursive: true })
   } catch (e) {
     console.error('[piano] boot failed:', e instanceof Error ? e.message : e)

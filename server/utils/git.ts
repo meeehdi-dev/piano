@@ -5,30 +5,53 @@ import { dirname, resolve } from 'node:path'
 import type { GitFileStat, GitStat } from '#shared/types/project'
 import { BadRequest } from '../services/Errors'
 
-export interface ExecResult { ok: boolean; out: string; err: string; killed?: boolean }
-export type Exec = (cmd: string, args: string[], o: { cwd?: string; timeout: number; env?: Record<string, string> }) => Effect.Effect<ExecResult>
+export interface ExecResult {
+  ok: boolean
+  out: string
+  err: string
+  killed?: boolean
+}
+export type Exec = (
+  cmd: string,
+  args: string[],
+  o: { cwd?: string; timeout: number; env?: Record<string, string> },
+) => Effect.Effect<ExecResult>
 
 /** execFile only (no shell). Never rejects; callers read `ok`. `env` is merged over process.env. */
-export const execFileRunner: Exec = (cmd, args, { cwd, timeout, env }) =>
-  Effect.promise(() =>
-    new Promise<ExecResult>((done) =>
-      execFile(cmd, args, { cwd, timeout, env: env && { ...process.env, ...env } }, (e, out, err) =>
-        done({ ok: !e, out: String(out), err: String(err || e?.message || '').trim(), killed: e?.killed }))))
+const execFileRunner: Exec = (cmd, args, { cwd, timeout, env }) =>
+  Effect.promise(
+    () =>
+      new Promise<ExecResult>((done) =>
+        execFile(cmd, args, { cwd, timeout, env: env && { ...process.env, ...env } }, (e, out, err) =>
+          done({ ok: !e, out: String(out), err: String(err || e?.message || '').trim(), killed: e?.killed }),
+        ),
+      ),
+  )
 
 /** The one place git (and the creds check) is started; tests provide a fake. */
 export const GitExec = Context.Reference<Exec>('piano/utils/GitExec', { defaultValue: () => execFileRunner })
 
 const git = (args: string[], cwd?: string, timeout = 15000, env?: Record<string, string>): Effect.Effect<ExecResult> =>
-  Effect.gen(function*() { return yield* (yield* GitExec)('git', args, { cwd, timeout, env }) })
+  Effect.gen(function* () {
+    return yield* (yield* GitExec)('git', args, { cwd, timeout, env })
+  })
 
 /** `git rev-parse --show-toplevel` of `p`; undefined when it is not in a repo. */
 export const toplevel = (p: string): Effect.Effect<string | undefined> =>
-  git(['-C', p, 'rev-parse', '--show-toplevel'], undefined, 5000).pipe(Effect.map((r) => (r.ok ? r.out.trim() : undefined)))
+  git(['-C', p, 'rev-parse', '--show-toplevel'], undefined, 5000).pipe(
+    Effect.map((r) => (r.ok ? r.out.trim() : undefined)),
+  )
 
 /** Never prompt: network ops must fail fast instead of hanging on a TTY/GUI prompt. */
 const NET_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', GCM_INTERACTIVE: 'never' }
 
-export const canon = (p: string) => { try { return realpathSync(p) } catch { return resolve(p) } }
+export const canon = (p: string) => {
+  try {
+    return realpathSync(p)
+  } catch {
+    return resolve(p)
+  }
+}
 
 const blocks = (out: string) => out.split(/\n\s*\n/).filter((b) => b.trim())
 const branchOf = (lines: string[]) => {
@@ -38,12 +61,14 @@ const branchOf = (lines: string[]) => {
 
 /** Parses `git worktree list --porcelain`; skips the main (first) and bare entries. */
 export const parseWorktrees = (out: string): { path: string; branch: string }[] =>
-  blocks(out).slice(1).flatMap((block) => {
-    const lines = block.split('\n')
-    const path = lines.find((l) => l.startsWith('worktree '))?.slice(9)
-    if (!path || lines.includes('bare')) return []
-    return [{ path: canon(path), branch: branchOf(lines) }]
-  })
+  blocks(out)
+    .slice(1)
+    .flatMap((block) => {
+      const lines = block.split('\n')
+      const path = lines.find((l) => l.startsWith('worktree '))?.slice(9)
+      if (!path || lines.includes('bare')) return []
+      return [{ path: canon(path), branch: branchOf(lines) }]
+    })
 
 /** Branch of the main (first) checkout, or `detached`; undefined when empty or bare. */
 export const mainBranch = (out: string): string | undefined => {
@@ -51,32 +76,39 @@ export const mainBranch = (out: string): string | undefined => {
   return lines && !lines.includes('bare') ? branchOf(lines) : undefined
 }
 
-export const listWorktrees = (repo: string): Effect.Effect<{ main?: string; list: { path: string; branch: string }[] }, BadRequest> =>
-  Effect.gen(function*() {
+export const listWorktrees = (
+  repo: string,
+): Effect.Effect<{ main?: string; list: { path: string; branch: string }[] }, BadRequest> =>
+  Effect.gen(function* () {
     const r = yield* git(['-C', repo, 'worktree', 'list', '--porcelain'])
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree list failed' })
     return { main: mainBranch(r.out), list: parseWorktrees(r.out) }
   })
 
 export const checkBranch = (repo: string, b: string): Effect.Effect<void, BadRequest> =>
-  Effect.gen(function*() {
-    if (typeof b !== 'string' || !b.trim() || b.startsWith('-')) return yield* new BadRequest({ message: 'Invalid branch name' })
-    if (!(yield* git(['-C', repo, 'check-ref-format', '--branch', b])).ok) return yield* new BadRequest({ message: 'Invalid branch name' })
+  Effect.gen(function* () {
+    if (typeof b !== 'string' || !b.trim() || b.startsWith('-'))
+      return yield* new BadRequest({ message: 'Invalid branch name' })
+    if (!(yield* git(['-C', repo, 'check-ref-format', '--branch', b])).ok)
+      return yield* new BadRequest({ message: 'Invalid branch name' })
     if ((yield* git(['-C', repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${b}`])).ok)
       return yield* new BadRequest({ message: `Branch ${b} already exists` })
   })
 
 /** `git worktree add -b <b> <path> HEAD`; git's stderr becomes the error message. */
 export const addWorktree = (repo: string, path: string, b: string): Effect.Effect<void, BadRequest> =>
-  Effect.gen(function*() {
-    yield* Effect.try({ try: () => mkdirSync(dirname(path), { recursive: true }), catch: (e) => new BadRequest({ message: String(e) }) })
+  Effect.gen(function* () {
+    yield* Effect.try({
+      try: () => mkdirSync(dirname(path), { recursive: true }),
+      catch: (e) => new BadRequest({ message: String(e) }),
+    })
     const r = yield* git(['-C', repo, 'worktree', 'add', '-b', b, path, 'HEAD'])
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree add failed' })
   })
 
 /** `git worktree remove <path>` (never --force: dirty/locked worktrees fail); git's stderr becomes the error message. */
 export const removeWorktree = (repo: string, path: string): Effect.Effect<void, BadRequest> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     const r = yield* git(['-C', repo, 'worktree', 'remove', path], undefined, 300_000)
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree remove failed' })
   })
@@ -89,7 +121,8 @@ export const deleteBranch = (repo: string, b: string): Effect.Effect<ExecResult>
 export const isWorktreeOf = (repo: string, path: string, b: string): Effect.Effect<boolean> =>
   listWorktrees(repo).pipe(
     Effect.map(({ list }) => list.some((w) => w.path === canon(path) && w.branch === b)),
-    Effect.orElseSucceed(() => false))
+    Effect.orElseSucceed(() => false),
+  )
 
 /** Parses `git diff --numstat -z --no-renames` per file; binary (`-\t-`) has 0 lines. */
 export const numstatFiles = (out: string): GitFileStat[] =>
@@ -108,57 +141,100 @@ export const parseNumstat = (out: string): { files: number; added: number; remov
 
 /** Commits behind/ahead of the local upstream ref; undefined without upstream (or detached). */
 const aheadBehind = (cwd: string): Effect.Effect<{ ahead: number; behind: number } | undefined> =>
-  git(['--no-optional-locks', '-C', cwd, 'rev-list', '--left-right', '--count', '@{upstream}...HEAD'], undefined, 5000).pipe(
+  git(
+    ['--no-optional-locks', '-C', cwd, 'rev-list', '--left-right', '--count', '@{upstream}...HEAD'],
+    undefined,
+    5000,
+  ).pipe(
     Effect.map((r) => {
       const [behind = NaN, ahead = NaN] = r.out.trim().split(/\s+/).map(Number)
       return r.ok && Number.isInteger(behind) && Number.isInteger(ahead) ? { ahead, behind } : undefined
-    }))
+    }),
+  )
 
 /** Tracked numstat vs HEAD + untracked paths (+ ahead/behind when upstream); any git failure in the first two => undefined. */
-const diffRaw = (cwd: string): Effect.Effect<{ tracked: GitFileStat[]; untracked: string[]; ahead?: number; behind?: number } | undefined> =>
-  Effect.gen(function*() {
-    const [d, u, ab] = yield* Effect.all([
-      git(['--no-optional-locks', '-C', cwd, 'diff', 'HEAD', '--numstat', '-z', '--no-renames'], undefined, 5000),
-      git(['--no-optional-locks', '-C', cwd, 'ls-files', '--others', '--exclude-standard', '-z'], undefined, 5000),
-      aheadBehind(cwd),
-    ], { concurrency: 3 })
+const diffRaw = (
+  cwd: string,
+): Effect.Effect<{ tracked: GitFileStat[]; untracked: string[]; ahead?: number; behind?: number } | undefined> =>
+  Effect.gen(function* () {
+    const [d, u, ab] = yield* Effect.all(
+      [
+        git(['--no-optional-locks', '-C', cwd, 'diff', 'HEAD', '--numstat', '-z', '--no-renames'], undefined, 5000),
+        git(['--no-optional-locks', '-C', cwd, 'ls-files', '--others', '--exclude-standard', '-z'], undefined, 5000),
+        aheadBehind(cwd),
+      ],
+      { concurrency: 3 },
+    )
     if (!d.ok || !u.ok) return undefined
     return { tracked: numstatFiles(d.out), untracked: u.out.split('\0').filter(Boolean), ...ab }
   })
 
 /** Uncommitted change counts vs HEAD; untracked files count as files, not lines. Any git failure => undefined. */
 export const diffStat = (cwd: string): Effect.Effect<GitStat | undefined> =>
-  diffRaw(cwd).pipe(Effect.map((r) => r && {
-    files: r.tracked.length + r.untracked.length,
-    added: r.tracked.reduce((n, x) => n + x.added, 0),
-    removed: r.tracked.reduce((n, x) => n + x.removed, 0),
-    untracked: r.untracked.length,
-    ...(r.ahead !== undefined && { ahead: r.ahead, behind: r.behind }),
-  }))
+  diffRaw(cwd).pipe(
+    Effect.map(
+      (r) =>
+        r && {
+          files: r.tracked.length + r.untracked.length,
+          added: r.tracked.reduce((n, x) => n + x.added, 0),
+          removed: r.tracked.reduce((n, x) => n + x.removed, 0),
+          untracked: r.untracked.length,
+          ...(r.ahead !== undefined && { ahead: r.ahead, behind: r.behind }),
+        },
+    ),
+  )
 
 /** Per-file changes vs HEAD (untracked appended with 0 lines), sorted by path. Any git failure => undefined. */
 export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined> =>
-  diffRaw(cwd).pipe(Effect.map((r) => r && [
-    ...r.tracked,
-    ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true })),
-  ].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))))
+  diffRaw(cwd).pipe(
+    Effect.map(
+      (r) =>
+        r &&
+        [...r.tracked, ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true }))].sort((a, b) =>
+          a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+        ),
+    ),
+  )
 
 /** Display only: `branch` has commits since creation (reflog > 1) and they're all in `base`. Squash merges aren't detected. */
 export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>
-  Effect.gen(function*() {
+  Effect.gen(function* () {
     if (!base || base === 'detached' || branch === 'detached' || base === branch) return false
-    const a = yield* git(['--no-optional-locks', '-C', cwd, 'merge-base', '--is-ancestor', 'HEAD', `refs/heads/${base}`], undefined, 5000)
+    const a = yield* git(
+      ['--no-optional-locks', '-C', cwd, 'merge-base', '--is-ancestor', 'HEAD', `refs/heads/${base}`],
+      undefined,
+      5000,
+    )
     if (!a.ok) return false
-    const r = yield* git(['--no-optional-locks', '-C', cwd, 'reflog', 'show', '--format=%H', `refs/heads/${branch}`], undefined, 5000)
+    const r = yield* git(
+      ['--no-optional-locks', '-C', cwd, 'reflog', 'show', '--format=%H', `refs/heads/${branch}`],
+      undefined,
+      5000,
+    )
     return r.ok && r.out.split('\n').filter(Boolean).length > 1
   })
 
 /** `git fetch --quiet` per cwd (non-interactive, 30 s, concurrency 4); failures are ignored. */
 export const fetchAll = (cwds: string[]): Effect.Effect<void> =>
-  Effect.forEach(cwds, (c) => git(['-C', c, 'fetch', '--quiet'], undefined, 30000, NET_ENV), { concurrency: 4, discard: true })
+  Effect.forEach(cwds, (c) => git(['-C', c, 'fetch', '--quiet'], undefined, 30000, NET_ENV), {
+    concurrency: 4,
+    discard: true,
+  })
 
 /** Unified diff of one changed file vs HEAD (untracked: vs /dev/null); `path` must come from `diffFiles(cwd)`. Undefined on git failure. */
 export const fileDiff = (cwd: string, f: GitFileStat): Effect.Effect<string | undefined> =>
-  git(['--no-optional-locks', '-C', cwd, 'diff', '--no-color', '--no-ext-diff', ...(f.untracked ? ['--no-index', '--', '/dev/null', f.path] : ['HEAD', '--', f.path])], undefined, 5000)
+  git(
+    [
+      '--no-optional-locks',
+      '-C',
+      cwd,
+      'diff',
+      '--no-color',
+      '--no-ext-diff',
+      ...(f.untracked ? ['--no-index', '--', '/dev/null', f.path] : ['HEAD', '--', f.path]),
+    ],
+    undefined,
+    5000,
+  )
     // --no-index exits 1 when files differ
     .pipe(Effect.map((r) => (r.ok || (f.untracked && r.out) ? r.out : undefined)))

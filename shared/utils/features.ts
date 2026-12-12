@@ -37,7 +37,7 @@ export const ROUTE_FEATURES = [
   { id: 'prompt.delete', method: 'DELETE', route: '/api/prompts/:name', label: 'Delete prompt' },
   { id: 'trust.set', method: 'POST', route: '/api/trust', label: 'Set trust' },
   { id: 'upload.create', method: 'POST', route: '/api/uploads', label: 'Upload file' },
-] as const satisfies readonly { id: string, method: string, route: string, label: string }[]
+] as const satisfies readonly { id: string; method: string; route: string; label: string }[]
 
 /** Routes never counted: polls, streams, automatic loads, and PATCH /api/chats/:id (split into UI features). */
 export const NOISE_ROUTES = [
@@ -68,7 +68,7 @@ export const NOISE_ROUTES = [
   { method: 'GET', route: '/api/status' },
   { method: 'GET', route: '/api/trust' },
   { method: 'GET', route: '/api/uploads' }, // existence checks and image loads
-] as const satisfies readonly { method: string, route: string }[]
+] as const satisfies readonly { method: string; route: string }[]
 
 export const UI_FEATURES = [
   { id: 'chat.model-change', label: 'Change model' },
@@ -93,18 +93,19 @@ export const UI_FEATURES = [
   { id: 'sidebar.collapse', label: 'Collapse sidebar' },
   { id: 'sound.mute', label: 'Toggle mute' },
   { id: 'chat.copy-id', label: 'Copy chat id' },
-] as const satisfies readonly { id: string, label: string }[]
+] as const satisfies readonly { id: string; label: string }[]
 
 export const PIANO_TOOLS = ['new_chat', 'send_chat', 'questionnaire'] as const
 
-export type RouteFeatureId = typeof ROUTE_FEATURES[number]['id']
-export type UiFeatureId = typeof UI_FEATURES[number]['id']
+export type RouteFeatureId = (typeof ROUTE_FEATURES)[number]['id']
+export type UiFeatureId = (typeof UI_FEATURES)[number]['id']
 
 /** Start of the last `n` local days, today included. */
-export const windowStart = (now: Date, n: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1))
+export const windowStart = (now: Date, n: number) =>
+  new Date(now.getFullYear(), now.getMonth(), now.getDate() - (n - 1))
 
 const split = (s: string) => s.split('/')
-const uiIds = new Set<string>(UI_FEATURES.map(f => f.id))
+const uiIds = new Set<string>(UI_FEATURES.map((f) => f.id))
 
 /** The counted feature for a request, or null (noise, unknown, non-/api). */
 export function matchRoute(method: string, path: string): RouteFeatureId | null {
@@ -113,7 +114,8 @@ export function matchRoute(method: string, path: string): RouteFeatureId | null 
   const m = method.toUpperCase()
   for (const f of ROUTE_FEATURES) {
     const r = split(f.route)
-    if (f.method === m && r.length === p.length && r.every((s, i) => s.startsWith(':') ? !!p[i] : s === p[i])) return f.id
+    if (f.method === m && r.length === p.length && r.every((s, i) => (s.startsWith(':') ? !!p[i] : s === p[i])))
+      return f.id
   }
   return null
 }

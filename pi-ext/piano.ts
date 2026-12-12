@@ -11,9 +11,18 @@ const parseTargets = (raw: unknown): { id?: string; label?: string }[] => {
 }
 
 const describeTargets = (targets: { label?: string }[]) =>
-  targets.length ? targets.slice(0, MAX_LABELS).map((t) => t.label).join(', ') + (targets.length > MAX_LABELS ? ', …' : '') : ''
+  targets.length
+    ? targets
+        .slice(0, MAX_LABELS)
+        .map((t) => t.label)
+        .join(', ') + (targets.length > MAX_LABELS ? ', …' : '')
+    : ''
 
-const text = (t: string, isError = false) => ({ content: [{ type: 'text', text: t }], details: undefined, ...(isError ? { isError } : {}) })
+const text = (t: string, isError = false) => ({
+  content: [{ type: 'text', text: t }],
+  details: undefined,
+  ...(isError ? { isError } : {}),
+})
 
 export default function (pi: any) {
   const labels = describeTargets(parseTargets(process.env.PIANO_TARGETS))
@@ -22,7 +31,7 @@ export default function (pi: any) {
     label: 'New chat',
     description:
       'Start a new piano chat in another target (an agent, project folder, or General) with a prompt. ' +
-      'It starts the chat at once and does not wait for the new chat\'s result. Its replies arrive later as messages from send_chat. ' +
+      "It starts the chat at once and does not wait for the new chat's result. Its replies arrive later as messages from send_chat. " +
       (labels ? `Starter targets: ${labels}. ` : '') +
       'Call with list:true to see the available targets.',
     parameters: {
@@ -34,14 +43,24 @@ export default function (pi: any) {
       },
       additionalProperties: false,
     },
-    async execute(_id: string, params: { target?: string; prompt?: string; list?: boolean }, signal: AbortSignal | undefined, _u: unknown, ctx: any) {
+    async execute(
+      _id: string,
+      params: { target?: string; prompt?: string; list?: boolean },
+      signal: AbortSignal | undefined,
+      _u: unknown,
+      ctx: any,
+    ) {
       if (!ctx?.hasUI) return text('new_chat is only available in piano', true)
       const { target, prompt, list } = params ?? {}
       if (list || !target) {
         const raw = await ctx.ui.input('piano:targets', '', { signal })
         if (raw === undefined) return text(signal?.aborted ? 'aborted' : 'declined by the owner', true)
         const l = parseTargets(raw)
-        return text(l.length ? `Targets: ${l.map((t) => (t.id ? `${t.label} (${t.id})` : t.label)).join(', ')}` : 'No targets available')
+        return text(
+          l.length
+            ? `Targets: ${l.map((t) => (t.id ? `${t.label} (${t.id})` : t.label)).join(', ')}`
+            : 'No targets available',
+        )
       }
       if (!prompt?.trim()) return text('prompt is required', true)
       const raw = await ctx.ui.input('piano:new_chat', JSON.stringify({ target, prompt }), { signal })
@@ -52,7 +71,10 @@ export default function (pi: any) {
       } catch {
         return text('unexpected response from piano', true)
       }
-      if (res?.id) return text(`Started chat <#chat:${res.id}> in ${target}. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="${res.id}" to talk to it.`)
+      if (res?.id)
+        return text(
+          `Started chat <#chat:${res.id}> in ${target}. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="${res.id}" to talk to it.`,
+        )
       const l = parseTargets(JSON.stringify(res?.targets))
       return text(`${res?.error ?? 'failed to start chat'}${l.length ? `. Targets: ${describeTargets(l)}` : ''}`, true)
     },
@@ -62,7 +84,9 @@ export default function (pi: any) {
     label: 'Send chat',
     description:
       'Message another piano chat by id; returns at once. Replies arrive later as user messages starting with `[from <#chat:ID> …]`; answer those with send_chat. Chat ids appear as `<#chat:ID>`. Pass the ID (the token also works). Use list:true to see chats.',
-    promptGuidelines: ['Use send_chat only to ask or answer another chat; never reply to a send_chat message that needs no answer.'],
+    promptGuidelines: [
+      'Use send_chat only to ask or answer another chat; never reply to a send_chat message that needs no answer.',
+    ],
     parameters: {
       type: 'object',
       properties: {
@@ -72,7 +96,13 @@ export default function (pi: any) {
       },
       additionalProperties: false,
     },
-    async execute(_id: string, params: { chat?: string; text?: string; list?: boolean }, signal: AbortSignal | undefined, _u: unknown, ctx: any) {
+    async execute(
+      _id: string,
+      params: { chat?: string; text?: string; list?: boolean },
+      signal: AbortSignal | undefined,
+      _u: unknown,
+      ctx: any,
+    ) {
       if (!ctx?.hasUI) return text('send_chat is only available in piano', true)
       const { chat, text: msg, list } = params ?? {}
       if (list || !chat) {
@@ -86,7 +116,9 @@ export default function (pi: any) {
         } catch {}
         return text(
           l.length
-            ? l.map((c) => `- <#chat:${c.id}> "${c.title}" in ${c.place} [${c.status}${c.active ? '' : ', closed'}]`).join('\n')
+            ? l
+                .map((c) => `- <#chat:${c.id}> "${c.title}" in ${c.place} [${c.status}${c.active ? '' : ', closed'}]`)
+                .join('\n')
             : 'No chats available',
         )
       }
@@ -99,7 +131,9 @@ export default function (pi: any) {
       } catch {
         return text('unexpected response from piano', true)
       }
-      return res?.ok ? text(`Sent to <#chat:${chat.trim().replace(/^<#chat:(.*)>$/, '$1')}>`) : text(res?.error ?? 'failed to send', true)
+      return res?.ok
+        ? text(`Sent to <#chat:${chat.trim().replace(/^<#chat:(.*)>$/, '$1')}>`)
+        : text(res?.error ?? 'failed to send', true)
     },
   })
 }

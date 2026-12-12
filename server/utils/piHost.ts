@@ -6,9 +6,23 @@ import { connect, type Socket } from 'node:net'
 import { LineSplitter, type RpcChild } from './rpc'
 
 /** Client of pi-host/host.mjs: a detached process owning the pooled pi children, so a server reload doesn't EOF them. JSONL over a unix socket. */
-export interface HostOptions { socket: string; script: string; piBin: string; log: string }
-export interface HostChildInfo { id: string; pid: number; meta?: { key?: string; cwd?: string } & Record<string, unknown>; running?: boolean }
-export interface HostHello { proto: number; version: string; children: HostChildInfo[] }
+export interface HostOptions {
+  socket: string
+  script: string
+  piBin: string
+  log: string
+}
+interface HostChildInfo {
+  id: string
+  pid: number
+  meta?: { key?: string; cwd?: string } & Record<string, unknown>
+  running?: boolean
+}
+interface HostHello {
+  proto: number
+  version: string
+  children: HostChildInfo[]
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -16,13 +30,23 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export const hostVersion = (script: string) => createHash('sha1').update(readFileSync(script)).digest('hex')
 
 const isControl = (o: any) => !!o && (o.type === '__host' || (o.type === undefined && typeof o.op === 'string'))
-const parse = (line: string) => { try { return JSON.parse(line) } catch { return undefined } }
+const parse = (line: string) => {
+  try {
+    return JSON.parse(line)
+  } catch {
+    return undefined
+  }
+}
 
-const connectSock = (path: string) => new Promise<Socket>((resolve, reject) => {
-  const s = connect(path)
-  s.once('connect', () => { s.removeAllListeners('error'); resolve(s) })
-  s.once('error', reject)
-})
+const connectSock = (path: string) =>
+  new Promise<Socket>((resolve, reject) => {
+    const s = connect(path)
+    s.once('connect', () => {
+      s.removeAllListeners('error')
+      resolve(s)
+    })
+    s.once('error', reject)
+  })
 
 /** Sends the first control line and waits for the `expect` reply. Lines that follow it (replay) are kept in `early` / emitted as `line` once someone listens. */
 const talk = async (path: string, first: Record<string, unknown>, expect: string, timeoutMs = 5000) => {
@@ -33,20 +57,43 @@ const talk = async (path: string, first: Record<string, unknown>, expect: string
   let reply: any
   const result = new Promise<any>((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('pi host did not answer')), timeoutMs)
-    sock.on('error', (e) => { clearTimeout(t); reject(e) })
-    sock.on('close', () => { clearTimeout(t); reject(new Error('pi host closed the connection')) })
+    sock.on('error', (e) => {
+      clearTimeout(t)
+      reject(e)
+    })
+    sock.on('close', () => {
+      clearTimeout(t)
+      reject(new Error('pi host closed the connection'))
+    })
     sock.on('data', (c: Buffer) => {
       for (const line of split.push(c)) {
-        if (reply) { if (em.listenerCount('line')) em.emit('line', line); else early.push(line); continue }
+        if (reply) {
+          if (em.listenerCount('line')) em.emit('line', line)
+          else early.push(line)
+          continue
+        }
         const o = parse(line)
         if (!isControl(o)) continue
-        if (o.op === 'error') { clearTimeout(t); reject(new Error(String(o.message ?? 'pi host error'))); return }
-        if (o.op === expect) { clearTimeout(t); reply = o; resolve(o) }
+        if (o.op === 'error') {
+          clearTimeout(t)
+          reject(new Error(String(o.message ?? 'pi host error')))
+          return
+        }
+        if (o.op === expect) {
+          clearTimeout(t)
+          reply = o
+          resolve(o)
+        }
       }
     })
   })
   sock.write(`${JSON.stringify({ type: '__host', ...first })}\n`)
-  try { await result } catch (e) { sock.destroy(); throw e }
+  try {
+    await result
+  } catch (e) {
+    sock.destroy()
+    throw e
+  }
   return { sock, reply, em, early }
 }
 
@@ -63,7 +110,14 @@ export class HostChild extends EventEmitter {
   private held: Record<'stdout' | 'stderr', Buffer[]> = { stdout: [], stderr: [] }
   private listening = { stdout: false, stderr: false }
 
-  constructor(private readonly sock: Socket, readonly id: string, readonly pid: number, private readonly termMs: number, em: EventEmitter, early: string[]) {
+  constructor(
+    private readonly sock: Socket,
+    readonly id: string,
+    readonly pid: number,
+    private readonly termMs: number,
+    em: EventEmitter,
+    early: string[],
+  ) {
     super()
     sock.on('error', () => {})
     const handle = (line: string) => {
@@ -92,9 +146,12 @@ export class HostChild extends EventEmitter {
         on(ev, f)
         if (ev === 'data' && !this.listening[name]) {
           this.listening[name] = true
-          const h = this.held[name]; this.held[name] = []
+          const h = this.held[name]
+          this.held[name] = []
           // async: the consumer (RpcClient) registers its own listeners right after attaching
-          queueMicrotask(() => { for (const b of h) e.emit('data', b) })
+          queueMicrotask(() => {
+            for (const b of h) e.emit('data', b)
+          })
         }
         return e
       },
@@ -116,38 +173,67 @@ export class HostChild extends EventEmitter {
   }
 
   override once(ev: string | symbol, f: (...a: any[]) => void): this {
-    if (ev === 'close' && this.exited) { const e = this.exited; queueMicrotask(() => f(...e)) } else super.once(ev, f)
+    if (ev === 'close' && this.exited) {
+      const e = this.exited
+      queueMicrotask(() => f(...e))
+    } else super.once(ev, f)
     return this
   }
-  kill(signal: NodeJS.Signals = 'SIGTERM') { return this.control({ op: 'kill', signal }) }
+  kill(signal: NodeJS.Signals = 'SIGTERM') {
+    return this.control({ op: 'kill', signal })
+  }
   /** Drop the connection silently; the child keeps running in the host and no exit is reported. */
-  detach() { this.detached = true; this.sock.destroy() }
+  detach() {
+    this.detached = true
+    this.sock.destroy()
+  }
   /** Updates the host's meta for this child. */
-  meta(meta: Record<string, unknown>) { this.control({ op: 'meta', meta }) }
+  meta(meta: Record<string, unknown>) {
+    this.control({ op: 'meta', meta })
+  }
 }
 
 export interface HostClient {
   hello(): Promise<HostHello>
   /** The host exits once it has no children. */
   retire(): Promise<void>
-  spawn(a: { args: string[]; cwd: string; env: NodeJS.ProcessEnv; meta?: Record<string, unknown> }, termMs?: number): Promise<HostChild & RpcChild>
+  spawn(
+    a: { args: string[]; cwd: string; env: NodeJS.ProcessEnv; meta?: Record<string, unknown> },
+    termMs?: number,
+  ): Promise<HostChild & RpcChild>
   attach(id: string, termMs?: number): Promise<HostChild & RpcChild>
 }
 
 /** Connects to the host, starting it (detached) when nobody listens; throws if it doesn't come up in ~2 s. */
 export const ensureHost = async (o: HostOptions): Promise<HostClient> => {
-  const probe = async () => { (await connectSock(o.socket)).destroy() }
-  try { await probe() } catch (e: any) {
+  const probe = async () => {
+    ;(await connectSock(o.socket)).destroy()
+  }
+  try {
+    await probe()
+  } catch (e: any) {
     if (e?.code !== 'ECONNREFUSED' && e?.code !== 'ENOENT') throw e
-    if (e.code === 'ECONNREFUSED') { try { unlinkSync(o.socket) } catch { /* already gone */ } }
-    const child = spawn(process.execPath, [o.script, '--socket', o.socket, '--pi-bin', o.piBin, '--log', o.log], { detached: true, stdio: 'ignore' })
+    if (e.code === 'ECONNREFUSED') {
+      try {
+        unlinkSync(o.socket)
+      } catch {
+        /* already gone */
+      }
+    }
+    const child = spawn(process.execPath, [o.script, '--socket', o.socket, '--pi-bin', o.piBin, '--log', o.log], {
+      detached: true,
+      stdio: 'ignore',
+    })
     child.on('error', () => {})
     child.unref()
     const t = Date.now()
     for (;;) {
       await sleep(50)
-      try { await probe(); break } catch (err: any) {
-        if (Date.now() - t > 2000) throw new Error(`pi host did not start: ${err?.message ?? err}`)
+      try {
+        await probe()
+        break
+      } catch (err: any) {
+        if (Date.now() - t > 2000) throw new Error(`pi host did not start: ${err?.message ?? err}`, { cause: err })
       }
     }
   }

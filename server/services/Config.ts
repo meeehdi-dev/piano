@@ -21,17 +21,20 @@ export interface AppConfigShape {
 }
 
 export class AppConfig extends Context.Service<AppConfig, AppConfigShape>()('piano/services/Config') {
-  static readonly layer = Layer.effect(AppConfig, Effect.suspend(() => loadConfig))
+  static readonly layer = Layer.effect(
+    AppConfig,
+    Effect.suspend(() => loadConfig),
+  )
 }
 
 /** Expands a leading `~` and makes the path absolute. */
-export const expandPath = (p: string, home = homedir()): string =>
+const expandPath = (p: string, home = homedir()): string =>
   resolve(p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p)
 
 const opt = (name: string) => Config.option(Config.String(name))
 
 /** Reads the current ConfigProvider (process.env by default). Tests provide `ConfigProvider.fromEnvRecord`. */
-export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.gen(function*() {
+export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.gen(function* () {
   const [dataDir, piBin, owner, hosts, chatsCwd] = yield* Config.all([
     opt('DATA_DIR'),
     opt('PI_BIN'),
@@ -42,7 +45,9 @@ export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.g
 
   const get = (v: Option.Option<string>, fallback: string) => Option.getOrUndefined(v)?.trim() || fallback
   const hostList = get(hosts, 'mehdis-macbook-pro.tail32b098.ts.net')
-    .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean)
   if (hostList.length === 0) return yield* new ConfigInvalid({ message: 'PIANO_HOSTS is empty' })
 
   return {

@@ -6,7 +6,13 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { installedPiEntry, makeTrust, type PiTrustModule } from '../server/services/Trust'
 
-const realEntry = (() => { try { return installedPiEntry(join(homedir(), '.pi/agent')) } catch { return '' } })()
+const realEntry = (() => {
+  try {
+    return installedPiEntry(join(homedir(), '.pi/agent'))
+  } catch {
+    return ''
+  }
+})()
 const real = realEntry && existsSync(realEntry)
 
 // The installed pi's own code, but pointed at temp dirs: the real trust.json is never opened.
@@ -35,7 +41,11 @@ describe.skipIf(!real)('trust (installed pi, temp agent dir)', () => {
     expect(c.required).toBe(true)
     expect(c.prompt).toContain(`Trust project folder?\n${s.proj}`)
     expect(c.options.map((o) => o.label)).toEqual([
-      'Trust', `Trust parent folder (${s.parent})`, 'Trust (this session only)', 'Do not trust', 'Do not trust (this session only)',
+      'Trust',
+      `Trust parent folder (${s.parent})`,
+      'Trust (this session only)',
+      'Do not trust',
+      'Do not trust (this session only)',
     ])
   })
 

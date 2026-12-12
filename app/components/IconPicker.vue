@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const model = defineModel<string | null>({ default: null })
-const { fallback = 'folder', label = 'Icon' } = defineProps<{ fallback?: string, label?: string }>()
+const { fallback = 'folder', label = 'Icon' } = defineProps<{ fallback?: string; label?: string }>()
 
 const names = useState<string[]>('lucide-icons', () => [])
-const items = computed(() => names.value.map(n => ({ label: n, value: n, icon: `i-lucide-${n}` })))
+const items = computed(() => names.value.map((n) => ({ label: n, value: n, icon: `i-lucide-${n}` })))
 const load = async (open: boolean) => {
   if (!open || names.value.length) return
   names.value = await $fetch<string[]>('/api/icons').catch(() => [])

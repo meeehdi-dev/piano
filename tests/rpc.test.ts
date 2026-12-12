@@ -10,19 +10,45 @@ import { thinkingLevels } from '../server/utils/thinking'
 
 const FAKE = join(__dirname, 'fixtures/fake-pi.mjs')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const until = async (f: () => boolean, ms = 3000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timeout'); await sleep(10) } }
+const until = async (f: () => boolean, ms = 3000) => {
+  const t = Date.now()
+  while (!f()) {
+    if (Date.now() - t > ms) throw new Error('timeout')
+    await sleep(10)
+  }
+}
 
 const rig = (extra: Record<string, unknown> = {}, flag?: '--approve' | '--no-approve') => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-rpc-')))
   const logFile = join(dir, 'log.jsonl')
-  const cwd = join(dir, 'cwd'); mkdirSync(cwd)
+  const cwd = join(dir, 'cwd')
+  mkdirSync(cwd)
   const pi = makePi({
-    piBin: FAKE, agentDir: dir, idleMs: 150,
-    env: { ...process.env, FAKE_PI_LOG: logFile, FAKE_PI_DIR: dir, HERDR_ENV: '1', HERDR_PANE_ID: 'x', OSC7577_TOKEN: 'secret', NODE_ENV: 'production', PORT: '3000', HOST: '127.0.0.1', NITRO_PORT: '1', NUXT_FOO: 'x' },
+    piBin: FAKE,
+    agentDir: dir,
+    idleMs: 150,
+    env: {
+      ...process.env,
+      FAKE_PI_LOG: logFile,
+      FAKE_PI_DIR: dir,
+      HERDR_ENV: '1',
+      HERDR_PANE_ID: 'x',
+      OSC7577_TOKEN: 'secret',
+      NODE_ENV: 'production',
+      PORT: '3000',
+      HOST: '127.0.0.1',
+      NITRO_PORT: '1',
+      NUXT_FOO: 'x',
+    },
     trust: { check: async (c) => ({ required: false, cwd: c }), approveFlag: () => flag },
     ...extra,
   })
-  const log = () => readFileSync(logFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
+  const log = () =>
+    readFileSync(logFile, 'utf8')
+      .trim()
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
   return { dir, cwd, pi, log }
 }
 
@@ -30,8 +56,13 @@ describe('thinkingLevels', () => {
   it('table', () => {
     expect(thinkingLevels({ reasoning: false })).toEqual(['off'])
     expect(thinkingLevels({ reasoning: true })).toEqual(['off', 'minimal', 'low', 'medium', 'high'])
-    expect(thinkingLevels({ reasoning: true, thinkingLevelMap: { minimal: null, xhigh: 'xhigh', max: null } })).toEqual(['off', 'low', 'medium', 'high', 'xhigh'])
-    expect(thinkingLevels({ reasoning: true, thinkingLevelMap: { max: 'max', xhigh: 'xhigh' } }).slice(-2)).toEqual(['xhigh', 'max'])
+    expect(thinkingLevels({ reasoning: true, thinkingLevelMap: { minimal: null, xhigh: 'xhigh', max: null } })).toEqual(
+      ['off', 'low', 'medium', 'high', 'xhigh'],
+    )
+    expect(thinkingLevels({ reasoning: true, thinkingLevelMap: { max: 'max', xhigh: 'xhigh' } }).slice(-2)).toEqual([
+      'xhigh',
+      'max',
+    ])
   })
 })
 
@@ -59,7 +90,9 @@ describe('RpcClient', () => {
   })
   it('rejects pending requests on crash', async () => {
     const { cwd } = rig()
-    const c = new RpcClient(spawn(FAKE, [], { cwd, stdio: 'pipe', env: { ...process.env, FAKE_PI_CRASH_ON_START: '1' } }))
+    const c = new RpcClient(
+      spawn(FAKE, [], { cwd, stdio: 'pipe', env: { ...process.env, FAKE_PI_CRASH_ON_START: '1' } }),
+    )
     await expect(c.request({ type: 'get_state' })).rejects.toThrow(/exited.*boom/)
   })
 })
@@ -67,19 +100,28 @@ describe('RpcClient', () => {
 describe('new_chat wiring', () => {
   const T = [{ id: 'general', label: 'General', kind: 'agent', cwd: '/c' }]
   const nc = { ext: { extension: '/x/piano.ts', targets: async () => T } }
-  const send = (r: ReturnType<typeof rig>, file: string, json?: string) => r.pi.send(file, r.cwd, json ? `newchat:${json}` : 'newchat')
-  const replies = (r: ReturnType<typeof rig>) => r.log().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')
+  const send = (r: ReturnType<typeof rig>, file: string, json?: string) =>
+    r.pi.send(file, r.cwd, json ? `newchat:${json}` : 'newchat')
+  const replies = (r: ReturnType<typeof rig>) =>
+    r.log().filter((l) => l.kind === 'cmd' && l.type === 'extension_ui_response')
 
   it('pooled spawn gets -e and PIANO_TARGETS; fork and models do not', async () => {
     const r = rig(nc)
     await r.pi.start({ cwd: r.cwd, text: 'hi' })
     await r.pi.models()
-    writeFileSync(join(r.dir, 'src.jsonl'), JSON.stringify({ type: 'session', version: 3, id: 'x', timestamp: '2026-01-01T00:00:00.000Z', cwd: r.cwd }) + '\n')
+    writeFileSync(
+      join(r.dir, 'src.jsonl'),
+      JSON.stringify({ type: 'session', version: 3, id: 'x', timestamp: '2026-01-01T00:00:00.000Z', cwd: r.cwd }) +
+        '\n',
+    )
     await r.pi.fork({ cwd: r.cwd, source: join(r.dir, 'src.jsonl') })
     const [pooled, models, fork] = r.log().filter((l) => l.kind === 'start')
     expect(pooled.argv).toEqual(['--mode', 'rpc', '-e', '/x/piano.ts'])
     expect(pooled.env).toContain('PIANO_TARGETS')
-    for (const s of [models, fork]) { expect(s.argv).not.toContain('-e'); expect(s.env).not.toContain('PIANO_TARGETS') }
+    for (const s of [models, fork]) {
+      expect(s.argv).not.toContain('-e')
+      expect(s.env).not.toContain('PIANO_TARGETS')
+    }
     await r.pi.closeAll()
   })
 
@@ -94,7 +136,10 @@ describe('new_chat wiring', () => {
     const r = rig(nc)
     const file = '/tmp/nc/s.jsonl'
     const calls: any[] = []
-    r.pi.setPianoHandler(async (caller, title, ph) => { calls.push([caller, title, ph]); return { reply: { id: 'new1' } } })
+    r.pi.setPianoHandler(async (caller, title, ph) => {
+      calls.push([caller, title, ph])
+      return { reply: { id: 'new1' } }
+    })
     await send(r, file, '{"target":"general","prompt":"p"}')
     await until(() => replies(r).length === 2)
     expect(replies(r).find((l) => l.id === 'nt1')).toMatchObject({ value: JSON.stringify(T) })
@@ -107,7 +152,12 @@ describe('new_chat wiring', () => {
 })
 
 describe('questionnaire wiring', () => {
-  const qs = { questions: [{ id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' }, { id: 'b', prompt: 'B?' }] }
+  const qs = {
+    questions: [
+      { id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' },
+      { id: 'b', prompt: 'B?' },
+    ],
+  }
   const got = (r: ReturnType<typeof rig>) => r.log().find((l) => l.kind === 'got' && l.id === 'qn1')?.response
 
   it('pooled spawn gets PIANO_UI', async () => {
@@ -124,15 +174,34 @@ describe('questionnaire wiring', () => {
     await until(() => r.pi.live(file).dialogs.length === 1)
     const d = r.pi.live(file).dialogs[0]!
     expect(d).toMatchObject({ requestId: 'qn1', method: 'input', title: 'Questionnaire' })
-    expect(d.questionnaire).toEqual([{ id: 'a', prompt: 'A?', options: ['x', 'y'], allowOther: true, recommended: 'y' }, { id: 'b', prompt: 'B?', allowOther: false }])
-    const value = JSON.stringify({ answers: [{ id: 'a', answer: 'x', custom: false }, { id: 'b', answer: '', custom: false }] })
+    expect(d.questionnaire).toEqual([
+      { id: 'a', prompt: 'A?', options: ['x', 'y'], allowOther: true, recommended: 'y' },
+      { id: 'b', prompt: 'B?', allowOther: false },
+    ])
+    const value = JSON.stringify({
+      answers: [
+        { id: 'a', answer: 'x', custom: false },
+        { id: 'b', answer: '', custom: false },
+      ],
+    })
     await r.pi.answerDialog(file, { requestId: 'qn1', value })
     await until(() => got(r))
     expect(got(r).value).toBe(value)
     await r.pi.closeAll()
   })
 
-  it.each([['not json'], [JSON.stringify({ questions: [] })], [JSON.stringify({ questions: [{ id: 'a', prompt: 'x' }, { id: 'a', prompt: 'y' }] })]])('invalid %s → error reply, no card', async (json) => {
+  it.each([
+    ['not json'],
+    [JSON.stringify({ questions: [] })],
+    [
+      JSON.stringify({
+        questions: [
+          { id: 'a', prompt: 'x' },
+          { id: 'a', prompt: 'y' },
+        ],
+      }),
+    ],
+  ])('invalid %s → error reply, no card', async (json) => {
     const r = rig()
     const file = '/tmp/qn/s2.jsonl'
     await r.pi.send(file, r.cwd, `questionnaire:${json}`)
@@ -151,7 +220,10 @@ describe('send_chat wiring', () => {
   it('the handler gets the caller; its reply is sent back', async () => {
     const r = rig(ext)
     const calls: any[] = []
-    r.pi.setPianoHandler(async (caller, title, ph) => { calls.push([caller, title, ph]); return { reply: { ok: true } } })
+    r.pi.setPianoHandler(async (caller, title, ph) => {
+      calls.push([caller, title, ph])
+      return { reply: { ok: true } }
+    })
     const { sessionFile } = await r.pi.start({ cwd: r.cwd, text: 'sendchat:{"chat":"x","text":"hi"}' })
     await until(() => !!got(r, 'sc1'))
     expect(calls).toEqual([[{ file: sessionFile, cwd: r.cwd }, 'piano:send_chat', '{"chat":"x","text":"hi"}']])
@@ -174,7 +246,12 @@ describe('send_chat wiring', () => {
     r.pi.setPianoHandler(async () => ({ confirm: { title: 'Send to "T"', sendChat } }))
     const { sessionFile } = await r.pi.start({ cwd: r.cwd, text: 'sendchat:{}' })
     await until(() => r.pi.live(sessionFile).dialogs.length === 1)
-    expect(r.pi.live(sessionFile).dialogs[0]).toMatchObject({ requestId: 'sc1', method: 'confirm', title: 'Send to "T"', sendChat })
+    expect(r.pi.live(sessionFile).dialogs[0]).toMatchObject({
+      requestId: 'sc1',
+      method: 'confirm',
+      title: 'Send to "T"',
+      sendChat,
+    })
     await r.pi.answerDialog(sessionFile, { requestId: 'sc1', cancelled: true })
     await r.pi.closeAll()
   })
@@ -209,7 +286,11 @@ describe('Pi pool', () => {
     const start = log().find((l) => l.kind === 'start')
     expect(start.argv).toEqual(['--mode', 'rpc'])
     expect(start.cwd).toBe(cwd)
-    expect(start.env.some((k: string) => /^(HERDR_|NITRO_|NUXT_)/.test(k) || ['OSC7577_TOKEN', 'NODE_ENV', 'PORT', 'HOST'].includes(k))).toBe(false)
+    expect(
+      start.env.some(
+        (k: string) => /^(HERDR_|NITRO_|NUXT_)/.test(k) || ['OSC7577_TOKEN', 'NODE_ENV', 'PORT', 'HOST'].includes(k),
+      ),
+    ).toBe(false)
     expect(start.env).toContain('PATH')
     const seen: any[] = []
     pi.subscribe(r.sessionFile, (e) => e.type === 'live' && seen.push(e.live))
@@ -229,7 +310,14 @@ describe('Pi pool', () => {
     pi.subscribe(file, (e) => e.type === 'live' && seen.push(e.live.tools[0]))
     await until(() => pi.live(file).status === 'idle')
     const mid = seen.find((t) => t?.partial === 'working')
-    expect(mid?.agents?.[0]).toMatchObject({ agent: 'scout', status: 'running', items: [{ type: 'text', text: 'hmm' }, { type: 'tool', name: 'bash', args: { command: 'ls' } }] })
+    expect(mid?.agents?.[0]).toMatchObject({
+      agent: 'scout',
+      status: 'running',
+      items: [
+        { type: 'text', text: 'hmm' },
+        { type: 'tool', name: 'bash', args: { command: 'ls' } },
+      ],
+    })
     await pi.closeAll()
   })
 
@@ -243,18 +331,21 @@ describe('Pi pool', () => {
     const t = pi.live(file).tools[0]!
     expect(t.partial).toBeUndefined()
     expect(t.agents![0]!.status).toBe('completed')
-    await pi.abort(file); await pi.closeAll()
+    await pi.abort(file)
+    await pi.closeAll()
   })
 
   it('hold: no idle close until released (idempotent)', async () => {
     const { pi, cwd } = rig()
     const file = '/tmp/hd/s.jsonl'
     await pi.send(file, cwd, 'hi')
-    const a = pi.hold(file); const b = pi.hold(file)
+    const a = pi.hold(file)
+    const b = pi.hold(file)
     await until(() => pi.live(file).status === 'idle')
     await sleep(400) // > idleMs
     expect(pi.has(file)).toBe(true)
-    a(); a()
+    a()
+    a()
     await sleep(400)
     expect(pi.has(file)).toBe(true) // b still holds
     b()
@@ -263,9 +354,15 @@ describe('Pi pool', () => {
 
   it('model: set_model then set_thinking_level, never a settings write', async () => {
     const { pi, cwd, log } = rig()
-    const r = await pi.start({ cwd, text: 'x', model: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: 'high' } })
+    const r = await pi.start({
+      cwd,
+      text: 'x',
+      model: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: 'high' },
+    })
     await pi.closeAll()
-    const types = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+    const types = log()
+      .filter((l) => l.kind === 'cmd')
+      .map((l) => l.type)
     expect(types.slice(0, 3)).toEqual(['get_state', 'set_model', 'set_thinking_level'])
     expect(types.some((t) => /setting|persist/.test(t))).toBe(false)
     expect(r.sessionFile).toBeTruthy()
@@ -275,7 +372,13 @@ describe('Pi pool', () => {
     const { pi, cwd, log } = rig({}, '--approve')
     await pi.send('/tmp/x/session.jsonl', cwd, 'hello')
     await pi.closeAll()
-    expect(log().find((l) => l.kind === 'start').argv).toEqual(['--mode', 'rpc', '--session', '/tmp/x/session.jsonl', '--approve'])
+    expect(log().find((l) => l.kind === 'start').argv).toEqual([
+      '--mode',
+      'rpc',
+      '--session',
+      '/tmp/x/session.jsonl',
+      '--approve',
+    ])
   })
 
   it('dialog round trip, blocks idle close', async () => {
@@ -351,7 +454,9 @@ describe('Pi pool', () => {
     expect(pi.queued(file).steering).toEqual(['more'])
     const { cleared } = await pi.abort(file)
     expect(cleared).toEqual(['more'])
-    const types = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+    const types = log()
+      .filter((l) => l.kind === 'cmd')
+      .map((l) => l.type)
     expect(types.indexOf('clear_queue')).toBeLessThan(types.indexOf('abort'))
     await pi.closeAll()
   })
@@ -362,11 +467,16 @@ describe('Pi pool', () => {
       const file = '/tmp/dq/s.jsonl'
       await r.pi.send(file, r.cwd, 'hold')
       await until(() => r.pi.live(file).status === 'running')
-      await r.pi.send(file, r.cwd, 'a'); await r.pi.send(file, r.cwd, 'b', 'followUp'); await r.pi.send(file, r.cwd, 'c')
+      await r.pi.send(file, r.cwd, 'a')
+      await r.pi.send(file, r.cwd, 'b', 'followUp')
+      await r.pi.send(file, r.cwd, 'c')
       await until(() => r.pi.queued(file).steering.length === 2 && r.pi.queued(file).followUp.length === 1)
       return { ...r, file }
     }
-    const types = (log: () => any[]) => log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+    const types = (log: () => any[]) =>
+      log()
+        .filter((l) => l.kind === 'cmd')
+        .map((l) => l.type)
 
     it('all: returns steering then followUp, no abort, still running', async () => {
       const { pi, file, log } = await held()
@@ -374,16 +484,23 @@ describe('Pi pool', () => {
       expect(types(log)).not.toContain('abort')
       expect(pi.live(file).status).toBe('running')
       await until(() => pi.queued(file).steering.length === 0 && pi.queued(file).followUp.length === 0)
-      await pi.abort(file); await pi.closeAll()
+      await pi.abort(file)
+      await pi.closeAll()
     })
     it('one: removes it and re-queues the rest in order with their behavior', async () => {
       const { pi, file, log } = await held()
       expect(await pi.dequeue(file, { index: 1, text: 'c' })).toEqual({ cleared: ['c'] })
-      const after = log().filter((l) => l.kind === 'cmd').slice(log().findIndex((l) => l.type === 'clear_queue'))
-      expect(after.filter((l) => l.type === 'prompt').map((l) => [l.message, l.streamingBehavior])).toEqual([['a', 'steer'], ['b', 'followUp']])
+      const after = log()
+        .filter((l) => l.kind === 'cmd')
+        .slice(log().findIndex((l) => l.type === 'clear_queue'))
+      expect(after.filter((l) => l.type === 'prompt').map((l) => [l.message, l.streamingBehavior])).toEqual([
+        ['a', 'steer'],
+        ['b', 'followUp'],
+      ])
       await until(() => pi.queued(file).followUp.length === 1)
       expect(pi.queued(file)).toEqual({ steering: ['a'], followUp: ['b'] })
-      await pi.abort(file); await pi.closeAll()
+      await pi.abort(file)
+      await pi.closeAll()
     })
     it('mismatch removes nothing; shifted index still finds the text', async () => {
       const { pi, file } = await held()
@@ -391,7 +508,8 @@ describe('Pi pool', () => {
       await until(() => pi.queued(file).followUp.length === 1 && pi.queued(file).steering.length === 2)
       expect(pi.queued(file)).toEqual({ steering: ['a', 'c'], followUp: ['b'] })
       expect(await pi.dequeue(file, { index: 0, text: 'b' })).toEqual({ cleared: ['b'] })
-      await pi.abort(file); await pi.closeAll()
+      await pi.abort(file)
+      await pi.closeAll()
     })
     it('a send in parallel is not lost', async () => {
       const { pi, cwd, file } = await held()
@@ -400,7 +518,8 @@ describe('Pi pool', () => {
       await until(() => pi.queued(file).steering.length === 2 && pi.queued(file).followUp.length === 1)
       expect(pi.queued(file).steering).toEqual(['c', 'd'])
       expect(pi.queued(file).followUp).toEqual(['b'])
-      await pi.abort(file); await pi.closeAll()
+      await pi.abort(file)
+      await pi.closeAll()
     })
     it('a re-queue that fails sends the remaining texts back too', async () => {
       const r = rig()
@@ -410,13 +529,16 @@ describe('Pi pool', () => {
       for (const t of ['a', 'flaky', 'c']) await r.pi.send(file, r.cwd, t)
       await until(() => r.pi.queued(file).steering.length === 3)
       expect(await r.pi.dequeue(file, { index: 0, text: 'a' })).toEqual({ cleared: ['a', 'flaky', 'c'] })
-      await r.pi.abort(file); await r.pi.closeAll()
+      await r.pi.abort(file)
+      await r.pi.closeAll()
     })
     it('abort during a single dequeue gets all remaining texts and nothing is sent after it', async () => {
       const { pi, file, log } = await held()
       const [, a] = await Promise.all([pi.dequeue(file, { index: 0, text: 'a' }), pi.abort(file)])
       expect(a).toEqual({ cleared: ['c', 'b'] })
-      const cmds = log().filter((l) => l.kind === 'cmd').map((l) => l.type)
+      const cmds = log()
+        .filter((l) => l.kind === 'cmd')
+        .map((l) => l.type)
       expect(cmds.slice(cmds.lastIndexOf('abort'))).toEqual(['abort'])
       await pi.closeAll()
     })
@@ -452,7 +574,8 @@ describe('Pi pool', () => {
 
   it('sweep kills a pi whose cwd was deleted, leaves the others', async () => {
     const { pi, cwd, dir } = rig({ sweepMs: 50 })
-    const other = join(dir, 'other'); mkdirSync(other)
+    const other = join(dir, 'other')
+    mkdirSync(other)
     await pi.send('/tmp/w/a.jsonl', cwd, 'wedge')
     await pi.send('/tmp/w/b.jsonl', other, 'hold')
     await until(() => pi.live('/tmp/w/a.jsonl').status === 'running')
@@ -468,10 +591,15 @@ describe('Pi pool', () => {
     const file = '/tmp/q/s.jsonl'
     await pi.send(file, cwd, 'hold') // spawn first
     await sleep(150) // fake pi arms its hold 60 ms after the prompt
-    await pi.abort(file); await until(() => pi.live(file).status === 'idle')
+    await pi.abort(file)
+    await until(() => pi.live(file).status === 'idle')
     const [a, b] = await Promise.all([pi.send(file, cwd, 'hold'), pi.send(file, cwd, 'again')])
     expect([a.disposition, b.disposition]).toEqual(['started', 'queued'])
-    expect(log().filter((l) => l.type === 'prompt').at(-1).streamingBehavior).toBe('steer')
+    expect(
+      log()
+        .filter((l) => l.type === 'prompt')
+        .at(-1).streamingBehavior,
+    ).toBe('steer')
     await pi.closeAll()
   })
 
@@ -546,12 +674,20 @@ describe('Pi pool', () => {
     await pi.models()
     expect(log().filter((l) => l.kind === 'start')).toHaveLength(1)
     expect(log().find((l) => l.kind === 'start').argv).toEqual(['--mode', 'rpc', '--no-session'])
-    expect(m.find((x) => x.modelId === 'claude-opus-5-5')?.thinkingLevels).toEqual(['off', 'low', 'medium', 'high', 'xhigh'])
+    expect(m.find((x) => x.modelId === 'claude-opus-5-5')?.thinkingLevels).toEqual([
+      'off',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+    ])
     expect(m.find((x) => x.modelId === 'claude-haiku-4-5')?.thinkingLevels).toEqual(['off'])
   })
 
   it('missing folder and trust_required are refused before spawning', async () => {
-    const { pi, log, cwd } = rig({ trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
+    const { pi, log, cwd } = rig({
+      trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined },
+    })
     await expect(pi.send('/x.jsonl', '/nonexistent/zzz', 'a')).rejects.toThrow(/folder missing/)
     await expect(pi.send('/x.jsonl', cwd, 'a')).rejects.toMatchObject({ _tag: 'TrustRequired' })
     expect(() => log()).toThrow() // no child was ever started
@@ -559,7 +695,8 @@ describe('Pi pool', () => {
 
   it('fork: pi --fork in the target cwd, new session file, process closed', async () => {
     const { pi, dir, log } = rig()
-    const target = join(dir, 'wt'); mkdirSync(target)
+    const target = join(dir, 'wt')
+    mkdirSync(target)
     const src = join(dir, 'src.jsonl')
     writeFileSync(src, '{"type":"session","id":"old","cwd":"/old"}\n{"type":"message","id":"m1"}\n')
     const r = await pi.fork({ cwd: target, source: src })
@@ -568,7 +705,10 @@ describe('Pi pool', () => {
     expect(start.cwd).toBe(target)
     expect(r.sessionFile).not.toBe(src)
     expect(r.sessionId).not.toBe('old')
-    const [h, m] = readFileSync(r.sessionFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    const [h, m] = readFileSync(r.sessionFile, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l))
     expect(h).toMatchObject({ id: r.sessionId, cwd: target, parentSession: src })
     expect(m).toEqual({ type: 'message', id: 'm1' })
     expect(pi.has(r.sessionFile)).toBe(false)
@@ -576,7 +716,9 @@ describe('Pi pool', () => {
   })
 
   it('fork: trust_required spawns nothing', async () => {
-    const { pi, cwd, log } = rig({ trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined } })
+    const { pi, cwd, log } = rig({
+      trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined },
+    })
     await expect(pi.fork({ cwd, source: '/x.jsonl' })).rejects.toMatchObject({ _tag: 'TrustRequired' })
     expect(() => log()).toThrow()
   })
@@ -598,7 +740,10 @@ describe('RpcClient ids', () => {
     for (let i = 0; i < 2; i++) {
       const c = new RpcClient(spawn(FAKE, [], { cwd, stdio: 'pipe' }))
       const orig = c.send.bind(c)
-      c.send = (r) => { ids.push(String(r.id)); return orig(r) }
+      c.send = (r) => {
+        ids.push(String(r.id))
+        return orig(r)
+      }
       await c.request({ type: 'fast' })
       await c.close()
     }
@@ -608,8 +753,15 @@ describe('RpcClient ids', () => {
 
 describe('pi host', () => {
   const hostDir = realpathSync(mkdtempSync(join('/tmp', 'ph-')))
-  const hostOpts = { socket: join(hostDir, 'h.sock'), script: join(__dirname, '../pi-host/host.mjs'), piBin: FAKE, log: join(hostDir, 'h.log') }
-  afterAll(() => { spawnSync('pkill', ['-f', hostOpts.socket]) })
+  const hostOpts = {
+    socket: join(hostDir, 'h.sock'),
+    script: join(__dirname, '../pi-host/host.mjs'),
+    piBin: FAKE,
+    log: join(hostDir, 'h.log'),
+  }
+  afterAll(() => {
+    spawnSync('pkill', ['-f', hostOpts.socket])
+  })
 
   it('survives a client reload: reattach, abort, idle close, no duplicate spawn', async () => {
     const a = rig({ host: hostOpts })
@@ -686,6 +838,8 @@ describe('pi host', () => {
       await b.pi.abort(file)
       await until(() => !b.pi.has(file)) // idle close; the retired host then exits
       await until(() => readFileSync(opts.log, 'utf8').includes(' exit\n'), 5000)
-    } finally { spawnSync('pkill', ['-f', opts.socket]) }
+    } finally {
+      spawnSync('pkill', ['-f', opts.socket])
+    }
   })
 })

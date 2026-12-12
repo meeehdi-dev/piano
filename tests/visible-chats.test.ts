@@ -7,11 +7,11 @@ const list = [c('a', true), c('b'), c('c', true), c('d')]
 
 describe('visibleChats', () => {
   it('shows only active chats', () => {
-    expect(visibleChats(list).shown.map(x => x.id)).toEqual(['a', 'c'])
+    expect(visibleChats(list).shown.map((x) => x.id)).toEqual(['a', 'c'])
   })
   it('adds an inactive open chat once, in server order', () => {
-    expect(visibleChats(list, 'b').shown.map(x => x.id)).toEqual(['a', 'b', 'c'])
-    expect(visibleChats(list, 'a').shown.map(x => x.id)).toEqual(['a', 'c'])
+    expect(visibleChats(list, 'b').shown.map((x) => x.id)).toEqual(['a', 'b', 'c'])
+    expect(visibleChats(list, 'a').shown.map((x) => x.id)).toEqual(['a', 'c'])
   })
   it('counts hidden chats', () => {
     expect(visibleChats(list).hidden).toBe(2)

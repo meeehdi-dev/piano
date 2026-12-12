@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  parseAttachmentPath, safeName, splitAttachments, tokenFor,
-} from '../shared/utils/attachments'
+import { parseAttachmentPath, safeName, splitAttachments, tokenFor } from '../shared/utils/attachments'
 
 const U = '0b9f6f0e-1c2d-4e3f-8a4b-5c6d7e8f9a0b'
 const V = '1b9f6f0e-1c2d-4e3f-8a4b-5c6d7e8f9a0b'
@@ -40,7 +38,7 @@ describe('splitAttachments', () => {
   it('leaves clean text', () => {
     const r = splitAttachments(`look at ${P} and  ${C} please`)
     expect(r.text).toBe('look at and please')
-    expect(r.files.map(f => f.name)).toEqual(['shot.png', 'image.png'])
+    expect(r.files.map((f) => f.name)).toEqual(['shot.png', 'image.png'])
   })
   it('only whole tokens', () => {
     const t = `see x${P} and ${P}, and tmp/piano-${U}/a.png`

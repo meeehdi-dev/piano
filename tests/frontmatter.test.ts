@@ -25,7 +25,9 @@ describe('spliceFrontmatter', () => {
     expect(out).toBe('---\n# keep me\nname: a\ndescription: one line\nmetadata:\n  x: 1\n---\n\nBody here\n')
   })
   it('appends new keys before the closing ---', () => {
-    expect(spliceFrontmatter(file, { mode: 'primary' })).toBe(file.replace('tools: read, bash\n', 'tools: read, bash\nmode: primary\n'))
+    expect(spliceFrontmatter(file, { mode: 'primary' })).toBe(
+      file.replace('tools: read, bash\n', 'tools: read, bash\nmode: primary\n'),
+    )
   })
   it('replaces the body only when given', () => {
     expect(spliceFrontmatter(file, {}, 'New\n')).toBe(file.replace('Body here\n', 'New\n'))

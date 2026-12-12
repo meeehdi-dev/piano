@@ -13,10 +13,25 @@ type ToolPart = Extract<ChatPart, { type: 'tool' }>
 /** First non-blank line, trimmed, max 80 chars: the placeholder title of an unnamed chat. */
 /** Drops the leading `[from <#chat:…]` line piano puts before agent-sent messages, so it never becomes a title. */
 export const stripFrom = (t: string) => t.replace(/^\s*\[from <#chat:[^\n]*\]\s*\n/, '')
-export const firstLine = (t: string) => t.split('\n').map((l) => l.trim()).find(Boolean)?.slice(0, 80) ?? ''
+export const firstLine = (t: string) =>
+  t
+    .split('\n')
+    .map((l) => l.trim())
+    .find(Boolean)
+    ?.slice(0, 80) ?? ''
 
-export interface SessionEntry extends Json { type: string; id: string; parentId: string | null; timestamp: string }
-export interface SessionHeader { id: string; cwd: string; timestamp: string; /** The whole first line, to detect a rewrite. */ raw: string }
+interface SessionEntry extends Json {
+  type: string
+  id: string
+  parentId: string | null
+  timestamp: string
+}
+interface SessionHeader {
+  id: string
+  cwd: string
+  timestamp: string
+  /** The whole first line, to detect a rewrite. */ raw: string
+}
 
 /** Parsed file state. Treat as immutable; `refreshIndex` returns a new one. */
 export interface SessionIndex {
@@ -51,8 +66,15 @@ export interface SessionInfo {
   rateLimit?: RateLimit
 }
 
-export interface RateWindow { pct: number; /** Epoch ms. */ resetsAt: number }
-export interface RateLimit { /** Epoch ms of the entry that carried it. */ at: number; fiveHour?: RateWindow; sevenDay?: RateWindow }
+interface RateWindow {
+  pct: number
+  /** Epoch ms. */ resetsAt: number
+}
+export interface RateLimit {
+  /** Epoch ms of the entry that carried it. */ at: number
+  fiveHour?: RateWindow
+  sevenDay?: RateWindow
+}
 
 export interface SessionView {
   /** Active branch, root → leaf. */
@@ -66,20 +88,30 @@ export const defaultSessionsRoot = () =>
   join(process.env.PI_CODING_AGENT_DIR?.replace(/^~(?=$|\/)/, homedir()) || join(homedir(), '.pi', 'agent'), 'sessions')
 
 /** Same encoding as pi (`getDefaultSessionDirPath`): lossy, so callers must check the header cwd. */
-export const sessionDirName = (cwd: string) => `--${resolve(cwd).replace(/^[/\\]/, '').replace(/[/\\:]/g, '-')}--`
+export const sessionDirName = (cwd: string) =>
+  `--${resolve(cwd)
+    .replace(/^[/\\]/, '')
+    .replace(/[/\\:]/g, '-')}--`
 
-export const emptyIndex = (): SessionIndex => ({ size: 0, mtimeMs: 0, offset: 0, entries: [] })
+const emptyIndex = (): SessionIndex => ({ size: 0, mtimeMs: 0, offset: 0, entries: [] })
 
 /** Appends the complete lines of `buf` (bytes starting at `index.offset`). Bad lines are skipped, like pi. */
-export const appendChunk = (index: SessionIndex, buf: Buffer): SessionIndex => {
+const appendChunk = (index: SessionIndex, buf: Buffer): SessionIndex => {
   const last = buf.lastIndexOf(0x0a)
   if (last < 0) return index
   let header = index.header
   const entries = index.entries.slice()
-  for (const line of buf.subarray(0, last + 1).toString('utf8').split('\n')) {
+  for (const line of buf
+    .subarray(0, last + 1)
+    .toString('utf8')
+    .split('\n')) {
     if (!line.trim()) continue
     let o: Json
-    try { o = JSON.parse(line) } catch { continue }
+    try {
+      o = JSON.parse(line)
+    } catch {
+      continue
+    }
     if (!o || typeof o !== 'object' || typeof o.type !== 'string') continue
     if (o.type === 'session') {
       if (!header && entries.length === 0 && typeof o.id === 'string' && typeof o.cwd === 'string') {
@@ -95,7 +127,11 @@ export const parseSession = (text: string): SessionIndex => {
   return { ...appendChunk(emptyIndex(), buf), size: buf.length }
 }
 
-export interface Refreshed { index: SessionIndex; changed: boolean; shrunk: boolean }
+export interface Refreshed {
+  index: SessionIndex
+  changed: boolean
+  shrunk: boolean
+}
 
 const sameHead = async (fh: Awaited<ReturnType<typeof open>>, prev: SessionIndex) => {
   const n = Math.min(prev.offset, 4096)
@@ -113,7 +149,8 @@ const sameHead = async (fh: Awaited<ReturnType<typeof open>>, prev: SessionIndex
 /** Cheap by (size, mtime). Growth → parse appended bytes only; shrink or same-size rewrite → full reparse. */
 export const refreshIndex = async (file: string, prev?: SessionIndex): Promise<Refreshed> => {
   const st = await stat(file)
-  if (prev && st.size === prev.size && st.mtimeMs === prev.mtimeMs) return { index: prev, changed: false, shrunk: false }
+  if (prev && st.size === prev.size && st.mtimeMs === prev.mtimeMs)
+    return { index: prev, changed: false, shrunk: false }
   const fh = await open(file, 'r')
   try {
     let grew = !!prev && st.size > prev.size
@@ -124,18 +161,28 @@ export const refreshIndex = async (file: string, prev?: SessionIndex): Promise<R
     const { bytesRead } = await fh.read(buf, 0, buf.length, base.offset)
     const index = { ...appendChunk(base, buf.subarray(0, bytesRead)), size: st.size, mtimeMs: st.mtimeMs }
     return { index, changed: true, shrunk: !!prev && (st.size < prev.size || (st.size > prev.size && !grew)) }
-  } finally { await fh.close() }
+  } finally {
+    await fh.close()
+  }
 }
 
 const text = (content: unknown): string =>
   typeof content === 'string'
     ? content
-    : Array.isArray(content) ? content.filter((b) => b?.type === 'text').map((b) => String(b.text ?? '')).join('') : ''
+    : Array.isArray(content)
+      ? content
+          .filter((b) => b?.type === 'text')
+          .map((b) => String(b.text ?? ''))
+          .join('')
+      : ''
 
-const ts = (s: unknown) => { const n = Date.parse(String(s)); return Number.isNaN(n) ? 0 : n }
+const ts = (s: unknown) => {
+  const n = Date.parse(String(s))
+  return Number.isNaN(n) ? 0 : n
+}
 
 /** Active branch: walk `parentId` from the last entry (pi's `_buildIndex` leaf). */
-export const activePath = (entries: SessionEntry[]): SessionEntry[] => {
+const activePath = (entries: SessionEntry[]): SessionEntry[] => {
   const byId = new Map(entries.map((e) => [e.id, e]))
   const path: SessionEntry[] = []
   const seen = new Set<string>()
@@ -146,10 +193,15 @@ export const activePath = (entries: SessionEntry[]): SessionEntry[] => {
   return path.reverse()
 }
 
-const note = (e: SessionEntry, t: string): ChatMessage =>
-  ({ id: e.id, seq: 0, role: 'assistant', parts: [{ type: 'note', text: t }], createdAt: ts(e.timestamp) })
+const note = (e: SessionEntry, t: string): ChatMessage => ({
+  id: e.id,
+  seq: 0,
+  role: 'assistant',
+  parts: [{ type: 'note', text: t }],
+  createdAt: ts(e.timestamp),
+})
 
-export const toMessages = (path: SessionEntry[]): ChatMessage[] => {
+const toMessages = (path: SessionEntry[]): ChatMessage[] => {
   const out: ChatMessage[] = []
   const tools = new Map<string, ToolPart>()
   for (const e of path) {
@@ -162,7 +214,8 @@ export const toMessages = (path: SessionEntry[]): ChatMessage[] => {
       const m = e.message as Json
       if (m.role === 'user') {
         const t = text(m.content)
-        if (t) out.push({ id: e.id, seq: 0, role: 'user', parts: [{ type: 'text', text: t }], createdAt: ts(e.timestamp) })
+        if (t)
+          out.push({ id: e.id, seq: 0, role: 'user', parts: [{ type: 'text', text: t }], createdAt: ts(e.timestamp) })
       } else if (m.role === 'assistant') {
         const parts: ChatPart[] = []
         for (const b of Array.isArray(m.content) ? m.content : []) {
@@ -176,12 +229,20 @@ export const toMessages = (path: SessionEntry[]): ChatMessage[] => {
         }
         const error = m.stopReason === 'error' ? String(m.errorMessage || 'Error') : undefined
         if (parts.length || error) {
-          out.push({ id: e.id, seq: 0, role: 'assistant', parts, createdAt: ts(e.timestamp), ...(error ? { error } : {}) })
+          out.push({
+            id: e.id,
+            seq: 0,
+            role: 'assistant',
+            parts,
+            createdAt: ts(e.timestamp),
+            ...(error ? { error } : {}),
+          })
         }
       } else if (m.role === 'toolResult') {
         const p = tools.get(String(m.toolCallId))
         if (p) {
-          p.result = text(m.content); p.isError = m.isError === true
+          p.result = text(m.content)
+          p.isError = m.isError === true
           const diff = toolDiff(m.details)
           if (diff) p.diff = diff
           const agents = subagentView(p.name, m.details, p.id)
@@ -201,7 +262,9 @@ const contextTokensOf = (path: SessionEntry[]): number | null => {
     const m = e.type === 'message' ? e.message : undefined
     if (m?.role !== 'assistant' || m.stopReason === 'aborted' || m.stopReason === 'error' || !m.usage) continue
     const u = m.usage
-    const n = Number(u.totalTokens) || (Number(u.input) || 0) + (Number(u.output) || 0) + (Number(u.cacheRead) || 0) + (Number(u.cacheWrite) || 0)
+    const n =
+      Number(u.totalTokens) ||
+      (Number(u.input) || 0) + (Number(u.output) || 0) + (Number(u.cacheRead) || 0) + (Number(u.cacheWrite) || 0)
     if (n > 0) return n
   }
   return 0
@@ -209,14 +272,18 @@ const contextTokensOf = (path: SessionEntry[]): number | null => {
 
 const rateLimitOf = (entries: SessionEntry[]): RateLimit | undefined => {
   const win = (w: Json | undefined): RateWindow | undefined =>
-    w && typeof w.utilization === 'number' && typeof w.resetsAt === 'number' ? { pct: w.utilization * 100, resetsAt: w.resetsAt * 1000 } : undefined
+    w && typeof w.utilization === 'number' && typeof w.resetsAt === 'number'
+      ? { pct: w.utilization * 100, resetsAt: w.resetsAt * 1000 }
+      : undefined
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i]!
     const diags = e.type === 'message' && Array.isArray(e.message?.diagnostics) ? e.message.diagnostics : []
     for (let j = diags.length - 1; j >= 0; j--) {
       const w = diags[j]?.type === 'claude-code.rate-limit' ? diags[j].details?.unifiedWindows : undefined
-      const fiveHour = win(w?.five_hour); const sevenDay = win(w?.seven_day)
-      if (fiveHour || sevenDay) return { at: ts(e.timestamp), ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}) }
+      const fiveHour = win(w?.five_hour)
+      const sevenDay = win(w?.seven_day)
+      if (fiveHour || sevenDay)
+        return { at: ts(e.timestamp), ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}) }
     }
   }
 }
@@ -226,7 +293,10 @@ const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage
   if (!h) return null
   let name: string | undefined
   for (let i = index.entries.length - 1; i >= 0; i--) {
-    if (index.entries[i]!.type === 'session_info') { name = String(index.entries[i]!.name ?? '').trim() || undefined; break }
+    if (index.entries[i]!.type === 'session_info') {
+      name = String(index.entries[i]!.name ?? '').trim() || undefined
+      break
+    }
   }
   let model: ChatModel | null = null
   let thinking: string | undefined
@@ -237,7 +307,8 @@ const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage
     else if (e.type === 'thinking_level_change') thinking = String(e.thinkingLevel)
     else if (e.type === 'message' && e.message?.role === 'assistant') {
       lastAssistantAt = ts(e.timestamp)
-      if (e.message.provider && e.message.model) fallback = { provider: String(e.message.provider), modelId: String(e.message.model) }
+      if (e.message.provider && e.message.model)
+        fallback = { provider: String(e.message.provider), modelId: String(e.message.model) }
     }
   }
   model ??= fallback
@@ -292,6 +363,10 @@ export const pageOf = (messages: ChatMessage[], before?: number, limit = 50) => 
 
 /** `*.jsonl` files in a session dir; a missing dir is empty. */
 export const listFiles = async (dir: string): Promise<string[]> => {
-  try { return (await readdir(dir)).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f)) }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []; throw e }
+  try {
+    return (await readdir(dir)).filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, f))
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw e
+  }
 }

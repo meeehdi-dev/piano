@@ -3,5 +3,8 @@ import { PiConfig } from '../../services/PiConfig'
 
 export default defineEventHandler(async (event) => {
   setHeader(event, 'Cache-Control', 'no-store')
-  return await run(PiConfig.use((c) => Effect.sync(() => c.settings.get())), event)
+  return await run(
+    PiConfig.use((c) => Effect.sync(() => c.settings.get())),
+    event,
+  )
 })

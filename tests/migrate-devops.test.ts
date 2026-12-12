@@ -1,10 +1,30 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync, existsSync, lstatSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+  existsSync,
+  lstatSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { MIGRATIONS } from '../server/services/Db'
-import { Abort, apply, dryRun, pathsFor, rewriteSession, rollback, type Env, type TrustStore } from '../scripts/migrate-devops'
+import {
+  Abort,
+  apply,
+  dryRun,
+  pathsFor,
+  rewriteSession,
+  rollback,
+  type Env,
+  type TrustStore,
+} from '../scripts/migrate-devops'
 
 // Every path lives under a temp HOME; the real HOME, ~/code/ops, ~/.pi and ~/.piano are never touched.
 const walk = (root: string, rel = ''): Record<string, string> => {
@@ -49,22 +69,39 @@ const setup = (over: Partial<Env> = {}, opts: { noTable?: boolean } = {}) => {
   db.close()
 
   const trust: TrustStore = {
-    get: (k) => (JSON.parse(readFileSync(trustFile, 'utf8'))[k] ?? null),
+    get: (k) => JSON.parse(readFileSync(trustFile, 'utf8'))[k] ?? null,
     setMany: (u) => {
       const t = JSON.parse(readFileSync(trustFile, 'utf8'))
-      for (const { path, decision } of u) { if (decision === null) delete t[path]; else t[path] = decision }
+      for (const { path, decision } of u) {
+        if (decision === null) delete t[path]
+        else t[path] = decision
+      }
       writeFileSync(trustFile, JSON.stringify(t))
     },
   }
   const logs: string[] = []
   const env: Env = {
-    paths: p, running: () => [], cwdHolders: () => [], trust,
+    paths: p,
+    running: () => [],
+    cwdHolders: () => [],
+    trust,
     git: (_c, args) => (args[0] === 'status' ? '' : 'origin\tgit@github.com:meeehdi-dev/ops.git (fetch)\n'),
     statDev: (x) => statSync(x).dev,
     now: () => new Date('2026-12-09T10:00:00Z'),
-    log: (l) => logs.push(l), expectRemote: 'meeehdi-dev/ops', ...over,
+    log: (l) => logs.push(l),
+    expectRemote: 'meeehdi-dev/ops',
+    ...over,
   }
-  const agents = () => { const d = new DatabaseSync(p.sqlite); try { return d.prepare('SELECT * FROM agent').all() } catch { return [] } finally { d.close() } }
+  const agents = () => {
+    const d = new DatabaseSync(p.sqlite)
+    try {
+      return d.prepare('SELECT * FROM agent').all()
+    } catch {
+      return []
+    } finally {
+      d.close()
+    }
+  }
   return { home, p, env, logs, a, agents, trustFile }
 }
 
@@ -85,7 +122,9 @@ describe('migrate-devops', () => {
     const o = { oldCwd: '/o', newCwd: '/n', oldDir: '/s/--o--', newDir: '/s/--n--' }
     const text = `{"cwd":"/o","x":"/o"}\n{"cwd":"/o","sessionFile":"/s/--o--/c.jsonl","y":"/s/--o--"}\n`
     const r = rewriteSession(Buffer.from(text), o)
-    expect(r.out.toString()).toBe(`{"cwd":"/n","x":"/o"}\n{"cwd":"/o","sessionFile":"/s/--n--/c.jsonl","y":"/s/--o--"}\n`)
+    expect(r.out.toString()).toBe(
+      `{"cwd":"/n","x":"/o"}\n{"cwd":"/o","sessionFile":"/s/--n--/c.jsonl","y":"/s/--o--"}\n`,
+    )
     expect([r.cwd, r.ptr]).toEqual([1, 1])
   })
 
@@ -105,7 +144,9 @@ describe('migrate-devops', () => {
     expect(r.changed).toBe(true)
     const { p } = s
     const got = readFileSync(join(p.newSessDir, 'a.jsonl'), 'utf8')
-    const want = s.a.replace(`"cwd":"${p.oldRepo}"`, `"cwd":"${p.newRepo}"`).replace(`"sessionFile":"${p.oldSessDir}/`, `"sessionFile":"${p.newSessDir}/`)
+    const want = s.a
+      .replace(`"cwd":"${p.oldRepo}"`, `"cwd":"${p.newRepo}"`)
+      .replace(`"sessionFile":"${p.oldSessDir}/`, `"sessionFile":"${p.newSessDir}/`)
     expect(got).toBe(want)
     expect(got).toContain('\u2028')
     expect(got).toContain(`ran in ${p.oldRepo}`) // other mentions untouched
@@ -152,27 +193,52 @@ describe('migrate-devops', () => {
       const s = mk()
       const before = snap(s)
       expect(() => apply(s.env)).toThrow(Abort)
-      try { apply(s.env) } catch (e) { expect((e as Abort).message).toContain(expectText) }
+      expect(() => apply(s.env)).toThrow(expectText)
       expect(snap(s)).toEqual(before)
       expect(dryRun(s.env).failures.join()).toContain(expectText)
     })
 
   aborts('piano or pi host running', () => setup({ running: () => ['123 host.mjs'] }), 'is running')
   aborts('process cwd under ops', () => setup({ cwdHolders: () => ['pid 9 (fish) in /x'] }), 'working folder')
-  aborts('lsof unusable', () => setup({ cwdHolders: () => { throw new Error('nope') } }), 'cannot check')
-  aborts('ops is a symlink', () => {
-    const s = setup()
-    const real = `${s.p.oldRepo}-real`
-    require('node:fs').renameSync(s.p.oldRepo, real)
-    require('node:fs').symlinkSync(real, s.p.oldRepo)
-    return s
-  }, 'not a real folder')
-  aborts('devops folder exists', () => {
-    const s = setup(); mkdirSync(s.p.newRepo, { recursive: true }); return s
-  }, 'already exists')
+  aborts(
+    'lsof unusable',
+    () =>
+      setup({
+        cwdHolders: () => {
+          throw new Error('nope')
+        },
+      }),
+    'cannot check',
+  )
+  aborts(
+    'ops is a symlink',
+    () => {
+      const s = setup()
+      const real = `${s.p.oldRepo}-real`
+      require('node:fs').renameSync(s.p.oldRepo, real)
+      require('node:fs').symlinkSync(real, s.p.oldRepo)
+      return s
+    },
+    'not a real folder',
+  )
+  aborts(
+    'devops folder exists',
+    () => {
+      const s = setup()
+      mkdirSync(s.p.newRepo, { recursive: true })
+      return s
+    },
+    'already exists',
+  )
   aborts('different disks', () => setup({ statDev: (x) => (x.includes('code') ? 1 : 2) }), 'different disks')
-  aborts('new session folder exists', () => {
-    const s = setup(); mkdirSync(s.p.newSessDir, { recursive: true }); return s
-  }, 'already exists')
+  aborts(
+    'new session folder exists',
+    () => {
+      const s = setup()
+      mkdirSync(s.p.newSessDir, { recursive: true })
+      return s
+    },
+    'already exists',
+  )
   aborts('agent table missing', () => setup({}, { noTable: true }), 'agent table')
 })

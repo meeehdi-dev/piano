@@ -1,4 +1,8 @@
-export interface Attachment { path: string; name: string; image: boolean }
+export interface Attachment {
+  path: string
+  name: string
+  image: boolean
+}
 export type TokenMap = Map<string, string>
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
@@ -7,7 +11,10 @@ const ONE = new RegExp(`^${PATH}$`, 'i')
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i
 
 export const safeName = (name: string): string => {
-  const n = (name.split(/[\\/]/).pop() ?? '').replace(/\s+/g, '-').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100)
+  const n = (name.split(/[\\/]/).pop() ?? '')
+    .replace(/\s+/g, '-')
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .slice(0, 100)
   return !n || n === '.' || n === '..' ? 'file' : n
 }
 

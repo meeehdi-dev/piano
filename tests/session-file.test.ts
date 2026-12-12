@@ -4,8 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Sessions } from '../server/services/Sessions'
-import { toolDiff } from '../server/utils/toolDiff'
-import { diffViews, firstLine, pageOf, parseSession, refreshIndex, sessionDirName, viewOf } from '../server/utils/sessionFile'
+import {
+  diffViews,
+  firstLine,
+  pageOf,
+  parseSession,
+  refreshIndex,
+  sessionDirName,
+  viewOf,
+} from '../server/utils/sessionFile'
 
 const fx = (n: string) => join(__dirname, 'fixtures/sessions', `${n}.jsonl`)
 const load = (n: string) => viewOf(parseSession(readFileSync(fx(n), 'utf8')))
@@ -14,16 +21,24 @@ const tmp = () => mkdtempSync(join(tmpdir(), 'piano-sess-'))
 describe('parse + messages', () => {
   it('maps text/reasoning/tool pairing, ignores unknown + custom entries, reads info', () => {
     const v = load('basic')
-    expect(v.messages.map((m) => [m.seq, m.id, m.role])).toEqual([[1, 'u1', 'user'], [2, 'a1', 'assistant'], [3, 'a2', 'assistant']])
+    expect(v.messages.map((m) => [m.seq, m.id, m.role])).toEqual([
+      [1, 'u1', 'user'],
+      [2, 'a1', 'assistant'],
+      [3, 'a2', 'assistant'],
+    ])
     expect(v.messages[1]!.parts).toEqual([
       { type: 'reasoning', text: 'plan' },
       { type: 'text', text: 'Let me look.' },
       { type: 'tool', id: 'call_1', name: 'bash', args: { command: 'ls' }, result: 'a.txt', isError: false },
     ])
     expect(v.info).toMatchObject({
-      id: '11111111-aaaa-4aaa-8aaa-000000000001', cwd: '/work/demo', name: 'Demo chat', title: 'Demo chat',
+      id: '11111111-aaaa-4aaa-8aaa-000000000001',
+      cwd: '/work/demo',
+      name: 'Demo chat',
+      title: 'Demo chat',
       model: { provider: 'anthropic', modelId: 'model-a', thinkingLevel: 'medium' },
-      createdAt: Date.parse('2026-01-01T10:00:00.000Z'), updatedAt: Date.parse('2026-01-01T10:00:05.000Z'),
+      createdAt: Date.parse('2026-01-01T10:00:00.000Z'),
+      updatedAt: Date.parse('2026-01-01T10:00:05.000Z'),
       lastAssistantAt: Date.parse('2026-01-01T10:00:04.000Z'),
     })
   })
@@ -38,9 +53,12 @@ describe('parse + messages', () => {
   it('compaction / branch_summary / displayed custom_message become notes; hidden custom_message dropped', () => {
     const v = load('compaction')
     expect(v.messages.map((m) => m.parts[0])).toEqual([
-      { type: 'text', text: 'old question' }, { type: 'text', text: 'old answer' },
-      { type: 'note', text: 'Earlier: greeting.' }, { type: 'note', text: 'Explored approach A.' },
-      { type: 'note', text: 'Shown by extension' }, { type: 'text', text: 'next' },
+      { type: 'text', text: 'old question' },
+      { type: 'text', text: 'old answer' },
+      { type: 'note', text: 'Earlier: greeting.' },
+      { type: 'note', text: 'Explored approach A.' },
+      { type: 'note', text: 'Shown by extension' },
+      { type: 'text', text: 'next' },
     ])
   })
 
@@ -54,7 +72,8 @@ describe('parse + messages', () => {
   })
 
   it('assistant provider error carries `error`', () => {
-    const line = '{"type":"message","id":"e1","parentId":null,"timestamp":"2026-01-01T10:00:00.000Z","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"boom"}}\n'
+    const line =
+      '{"type":"message","id":"e1","parentId":null,"timestamp":"2026-01-01T10:00:00.000Z","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"boom"}}\n'
     expect(viewOf(parseSession(line)).messages[0]).toMatchObject({ id: 'e1', error: 'boom', parts: [] })
   })
 })
@@ -67,7 +86,10 @@ describe('incremental refresh', () => {
     expect(viewOf(r1.index).messages).toHaveLength(3)
     expect((await refreshIndex(f, r1.index)).changed).toBe(false)
 
-    appendFileSync(f, '{"type":"message","id":"u2","parentId":"s1","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"more"}}\n{"type":"mess')
+    appendFileSync(
+      f,
+      '{"type":"message","id":"u2","parentId":"s1","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"more"}}\n{"type":"mess',
+    )
     const r2 = await refreshIndex(f, r1.index)
     expect(r2.changed).toBe(true)
     const v2 = viewOf(r2.index)
@@ -88,7 +110,9 @@ describe('incremental refresh', () => {
     copyFileSync(fx('basic'), f)
     const r1 = await refreshIndex(f)
     const old = readFileSync(f, 'utf8')
-    const rewritten = old.replace(/"cwd":"[^"]*"/, '"cwd":"/other"') + '{"type":"message","id":"zz","parentId":"a2","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"x"}}\n'
+    const rewritten =
+      old.replace(/"cwd":"[^"]*"/, '"cwd":"/other"') +
+      '{"type":"message","id":"zz","parentId":"a2","timestamp":"2026-01-01T10:01:00.000Z","message":{"role":"user","content":"x"}}\n'
     writeFileSync(f, rewritten)
     const r2 = await refreshIndex(f, r1.index)
     expect(r2.shrunk).toBe(true)
@@ -98,15 +122,24 @@ describe('incremental refresh', () => {
   it('list() reparses only changed files', async () => {
     const root = tmp()
     const cwd = '/x/y'
-    const d = join(root, sessionDirName(cwd)); mkdirSync(d, { recursive: true })
+    const d = join(root, sessionDirName(cwd))
+    mkdirSync(d, { recursive: true })
     const f = join(d, 'a_s1.jsonl')
     const hdr = JSON.stringify({ type: 'session', id: 's1', cwd, timestamp: '2026-01-01T10:00:00.000Z' }) + '\n'
     writeFileSync(f, hdr)
-    const s = Effect.runSync(Effect.gen(function*() { return yield* Sessions }).pipe(Effect.provide(Sessions.layerWith(root))))
+    const s = Effect.runSync(
+      Effect.gen(function* () {
+        return yield* Sessions
+      }).pipe(Effect.provide(Sessions.layerWith(root))),
+    )
     expect(await Effect.runPromise(s.list(cwd))).toHaveLength(1)
     // Unchanged (size, mtime): served from the cache even though the file is no longer readable.
     chmodSync(f, 0o000)
-    try { expect(await Effect.runPromise(s.list(cwd))).toHaveLength(1) } finally { chmodSync(f, 0o644) }
+    try {
+      expect(await Effect.runPromise(s.list(cwd))).toHaveLength(1)
+    } finally {
+      chmodSync(f, 0o644)
+    }
   })
 
   it('a later tool result updates the earlier assistant message; a new leaf branch resets', async () => {
@@ -143,15 +176,17 @@ describe('Sessions service', () => {
     writeFileSync(join(dir, 'x_other.jsonl'), readFileSync(fx('basic'), 'utf8').replace('"/work/demo"', '"/work-demo"'))
     writeFileSync(join(dir, 'garbage.jsonl'), 'not json\n')
 
-    const out = await Effect.runPromise(Effect.gen(function*() {
-      const s = yield* Sessions
-      const list = yield* s.list('/work/demo')
-      const file = yield* s.find('/work/demo', '11111111-aaaa-4aaa-8aaa-000000000001')
-      const none = yield* s.list('/nowhere')
-      const missing = yield* s.find('/work/demo', 'nope').pipe(Effect.flip)
-      const followed = yield* s.follow(file)
-      return { list, file, none, missing, followed }
-    }).pipe(Effect.provide(Sessions.layerWith(root))))
+    const out = await Effect.runPromise(
+      Effect.gen(function* () {
+        const s = yield* Sessions
+        const list = yield* s.list('/work/demo')
+        const file = yield* s.find('/work/demo', '11111111-aaaa-4aaa-8aaa-000000000001')
+        const none = yield* s.list('/nowhere')
+        const missing = yield* s.find('/work/demo', 'nope').pipe(Effect.flip)
+        const followed = yield* s.follow(file)
+        return { list, file, none, missing, followed }
+      }).pipe(Effect.provide(Sessions.layerWith(root))),
+    )
 
     expect(out.list.map((i) => i.title)).toEqual(['Demo chat'])
     expect(out.list[0]!.file).toBe(out.file)
@@ -163,18 +198,41 @@ describe('Sessions service', () => {
 
 describe('subagent persistence', () => {
   const line = (o: unknown) => JSON.stringify(o)
-  const msg = (id: string, parentId: string | null, message: unknown) => line({ type: 'message', id, parentId, timestamp: '2026-01-01T10:00:00.000Z', message })
+  const msg = (id: string, parentId: string | null, message: unknown) =>
+    line({ type: 'message', id, parentId, timestamp: '2026-01-01T10:00:00.000Z', message })
   it('subagent toolResult details become parts[i].agents with paired children; other tools get none', () => {
-    const child = [{ role: 'assistant', content: [{ type: 'toolCall', id: 'k1', name: 'bash', arguments: { command: 'ls' } }] }, { role: 'toolResult', toolCallId: 'k1', isError: false, content: [{ type: 'text', text: 'a.txt' }] }]
-    const text = [
-      line({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' }),
-      msg('u1', null, { role: 'user', content: 'go' }),
-      msg('a1', 'u1', { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'subagent', arguments: {} }, { type: 'toolCall', id: 't2', name: 'bash', arguments: {} }] }),
-      msg('r1', 'a1', { role: 'toolResult', toolCallId: 't1', content: [{ type: 'text', text: 'done' }], details: { results: [{ agent: 'scout', status: 'completed', task: 't', messages: child }] } }),
-      msg('r2', 'r1', { role: 'toolResult', toolCallId: 't2', content: [{ type: 'text', text: 'x' }], details: { results: [{ agent: 'scout', messages: child }] } }),
-    ].join('\n') + '\n'
+    const child = [
+      { role: 'assistant', content: [{ type: 'toolCall', id: 'k1', name: 'bash', arguments: { command: 'ls' } }] },
+      { role: 'toolResult', toolCallId: 'k1', isError: false, content: [{ type: 'text', text: 'a.txt' }] },
+    ]
+    const text =
+      [
+        line({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' }),
+        msg('u1', null, { role: 'user', content: 'go' }),
+        msg('a1', 'u1', {
+          role: 'assistant',
+          content: [
+            { type: 'toolCall', id: 't1', name: 'subagent', arguments: {} },
+            { type: 'toolCall', id: 't2', name: 'bash', arguments: {} },
+          ],
+        }),
+        msg('r1', 'a1', {
+          role: 'toolResult',
+          toolCallId: 't1',
+          content: [{ type: 'text', text: 'done' }],
+          details: { results: [{ agent: 'scout', status: 'completed', task: 't', messages: child }] },
+        }),
+        msg('r2', 'r1', {
+          role: 'toolResult',
+          toolCallId: 't2',
+          content: [{ type: 'text', text: 'x' }],
+          details: { results: [{ agent: 'scout', messages: child }] },
+        }),
+      ].join('\n') + '\n'
     const parts = viewOf(parseSession(text)).messages.find((m) => m.id === 'a1')!.parts as any[]
-    expect(parts[0].agents[0].items).toEqual([{ type: 'tool', id: 't1/0/k1', name: 'bash', args: { command: 'ls' }, result: 'a.txt', isError: false }])
+    expect(parts[0].agents[0].items).toEqual([
+      { type: 'tool', id: 't1/0/k1', name: 'bash', args: { command: 'ls' }, result: 'a.txt', isError: false },
+    ])
     expect(parts[1].agents).toBeUndefined()
   })
 })
@@ -184,26 +242,51 @@ describe('context tokens + rate limit', () => {
   const hdr = L({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' })
   let n = 0
   const a = (parent: string | null, message: object, id = `e${n}`) =>
-    L({ type: 'message', id, parentId: parent, timestamp: `2026-01-01T10:00:${String(++n).padStart(2, '0')}.000Z`, message: { role: 'assistant', ...message } })
+    L({
+      type: 'message',
+      id,
+      parentId: parent,
+      timestamp: `2026-01-01T10:00:${String(++n).padStart(2, '0')}.000Z`,
+      message: { role: 'assistant', ...message },
+    })
   const info = (text: string) => viewOf(parseSession(hdr + text)).info!
 
   it('skips aborted/error/zero usage; sums parts when totalTokens is missing', () => {
     n = 0
-    const t = a(null, { usage: { totalTokens: 500 } }, 'a') + a('a', { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } }, 'b')
+    const t =
+      a(null, { usage: { totalTokens: 500 } }, 'a') +
+      a('a', { usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } }, 'b')
     expect(info(t).contextTokens).toBe(10)
-    expect(info(t + a('b', { stopReason: 'aborted', usage: { totalTokens: 999 } }, 'c')
-      + a('c', { stopReason: 'error', usage: { totalTokens: 999 } }, 'd') + a('d', { usage: { totalTokens: 0 } }, 'e')).contextTokens).toBe(10)
+    expect(
+      info(
+        t +
+          a('b', { stopReason: 'aborted', usage: { totalTokens: 999 } }, 'c') +
+          a('c', { stopReason: 'error', usage: { totalTokens: 999 } }, 'd') +
+          a('d', { usage: { totalTokens: 0 } }, 'e'),
+      ).contextTokens,
+    ).toBe(10)
   })
 
   it('uses the active branch only', () => {
     n = 0
-    const t = a(null, { usage: { totalTokens: 100 } }, 'a') + a('a', { usage: { totalTokens: 900 } }, 'x') + a('a', { usage: { totalTokens: 200 } }, 'b')
+    const t =
+      a(null, { usage: { totalTokens: 100 } }, 'a') +
+      a('a', { usage: { totalTokens: 900 } }, 'x') +
+      a('a', { usage: { totalTokens: 200 } }, 'b')
     expect(info(t).contextTokens).toBe(200)
   })
 
   it('compaction without a later reply is null; a reply after it wins', () => {
     n = 0
-    const k = L({ type: 'compaction', id: 'k', parentId: 'a', timestamp: '2026-01-01T10:00:09.000Z', summary: 's', firstKeptEntryId: 'a', tokensBefore: 1 })
+    const k = L({
+      type: 'compaction',
+      id: 'k',
+      parentId: 'a',
+      timestamp: '2026-01-01T10:00:09.000Z',
+      summary: 's',
+      firstKeptEntryId: 'a',
+      tokensBefore: 1,
+    })
     const t = a(null, { usage: { totalTokens: 100 } }, 'a') + k
     expect(info(t).contextTokens).toBeNull()
     expect(info(t + a('k', { stopReason: 'error', usage: { totalTokens: 5 } }, 'b')).contextTokens).toBeNull()
@@ -212,8 +295,18 @@ describe('context tokens + rate limit', () => {
 
   it('parses the newest rate-limit diagnostic', () => {
     n = 0
-    const d = (u5: number, u7: number) => [{ type: 'other' }, { type: 'claude-code.rate-limit', details: { unifiedWindows: {
-      five_hour: { utilization: u5, resetsAt: 1000, status: 'allowed' }, seven_day: { utilization: u7, resetsAt: 2000, status: 'allowed' } } } }]
+    const d = (u5: number, u7: number) => [
+      { type: 'other' },
+      {
+        type: 'claude-code.rate-limit',
+        details: {
+          unifiedWindows: {
+            five_hour: { utilization: u5, resetsAt: 1000, status: 'allowed' },
+            seven_day: { utilization: u7, resetsAt: 2000, status: 'allowed' },
+          },
+        },
+      },
+    ]
     const t = a(null, { diagnostics: d(0.1, 0.2) }, 'a') + a('a', { diagnostics: d(0.5, 0.25) }, 'b') + a('b', {}, 'c')
     const r = info(t).rateLimit!
     expect(r.at).toBe(Date.parse('2026-01-01T10:00:02.000Z'))

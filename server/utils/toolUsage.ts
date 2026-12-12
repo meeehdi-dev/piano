@@ -6,20 +6,50 @@ import { PIANO_TOOLS, windowStart } from '../../shared/utils/features'
 
 // Counts tool calls in pi session files (toolResult messages only). Read-only; streams each file, never holds a whole one.
 
-export interface ToolHit { tool: string, at: number, isError: boolean, outcome?: string, viaSubagent?: boolean }
-export interface ToolStats { tool: string, d7: number, d30: number, all: number, errorRate: number, lastAt: number | null, viaSubagent: number, outcomes: Record<string, number> }
+export interface ToolHit {
+  tool: string
+  at: number
+  isError: boolean
+  outcome?: string
+  viaSubagent?: boolean
+}
+export interface ToolStats {
+  tool: string
+  d7: number
+  d30: number
+  all: number
+  errorRate: number
+  lastAt: number | null
+  viaSubagent: number
+  outcomes: Record<string, number>
+}
 
-const text = (m: any): string => (Array.isArray(m.content) ? m.content : []).map((c: any) => (typeof c?.text === 'string' ? c.text : '')).join('\n')
+const text = (m: any): string =>
+  (Array.isArray(m.content) ? m.content : []).map((c: any) => (typeof c?.text === 'string' ? c.text : '')).join('\n')
 
 /** Result strings come from pi-ext/piano.ts and pi's own "Tool … not found"; keep in sync. */
-export function classify(tool: string, isError: boolean, details: any, t: string): string | undefined {
+function classify(tool: string, isError: boolean, details: any, t: string): string | undefined {
   if (tool === 'questionnaire') return details?.cancelled === true ? 'cancelled' : isError ? 'error' : 'answered'
   if (tool === 'new_chat') {
-    if (isError) return t === 'aborted' || t === 'no answer from piano' ? 'aborted' : t === 'declined by the owner' ? 'declined' : 'error'
-    return t.startsWith('Started chat') ? 'accepted' : t.startsWith('Targets:') || t === 'No targets available' ? 'list' : 'other'
+    if (isError)
+      return t === 'aborted' || t === 'no answer from piano'
+        ? 'aborted'
+        : t === 'declined by the owner'
+          ? 'declined'
+          : 'error'
+    return t.startsWith('Started chat')
+      ? 'accepted'
+      : t.startsWith('Targets:') || t === 'No targets available'
+        ? 'list'
+        : 'other'
   }
   if (tool === 'send_chat') {
-    if (isError) return t === 'aborted' || t === 'no answer from piano' ? 'aborted' : t === 'declined by the owner' ? 'declined' : 'error'
+    if (isError)
+      return t === 'aborted' || t === 'no answer from piano'
+        ? 'aborted'
+        : t === 'declined by the owner'
+          ? 'declined'
+          : 'error'
     return t.startsWith('Sent to') ? 'sent' : t.startsWith('- <#chat:') || t === 'No chats available' ? 'list' : 'other'
   }
 }
@@ -28,7 +58,11 @@ export function classify(tool: string, isError: boolean, details: any, t: string
 function lineHit(line: string): ToolHit | null {
   if (!line.includes('"role":"toolResult"')) return null
   let m: any
-  try { m = JSON.parse(line)?.message } catch { return null }
+  try {
+    m = JSON.parse(line)?.message
+  } catch {
+    return null
+  }
   if (m?.role !== 'toolResult' || typeof m.toolName !== 'string') return null
   const isError = m.isError === true
   const outcome = classify(m.toolName, isError, m.details, text(m).trim())
@@ -40,7 +74,7 @@ function lineHit(line: string): ToolHit | null {
 export function scanText(src: string): ToolHit[] {
   const lines = src.split('\n')
   lines.pop() // after the last LF: empty, or a partial line
-  return lines.flatMap(l => lineHit(l) ?? [])
+  return lines.flatMap((l) => lineHit(l) ?? [])
 }
 
 /** Streams a file line by line (no whole-file or whole-chunk buffers); an unterminated last line is skipped, as scanText. */
@@ -52,7 +86,10 @@ async function scanFile(file: string): Promise<ToolHit[]> {
   await fh.read(last, 0, 1, size - 1).finally(() => fh.close())
   const hits: ToolHit[] = []
   let prev: string | undefined
-  const push = (l: string) => { const h = lineHit(l); if (h) hits.push(h) }
+  const push = (l: string) => {
+    const h = lineHit(l)
+    if (h) hits.push(h)
+  }
   const rl = createInterface({ input: createReadStream(file, { end: size - 1 }), crlfDelay: Infinity })
   for await (const line of rl) {
     if (prev !== undefined) push(prev)
@@ -71,7 +108,7 @@ async function walk(dir: string, out: string[]): Promise<void> {
 }
 
 // shortcut: in-memory cache, rescans after restart; cache per-file hits in SQLite if first load is too slow
-const cache = new Map<string, { size: number, mtimeMs: number, hits: ToolHit[] }>()
+const cache = new Map<string, { size: number; mtimeMs: number; hits: ToolHit[] }>()
 export const clearToolUsageCache = () => cache.clear()
 
 /** Layout: <root>/<cwd-dir>/<session>.jsonl; subagent children sit one folder deeper. */
@@ -81,7 +118,9 @@ let inflight: Promise<ToolStats[]> | undefined
 
 /** Concurrent callers share one scan (the first caller's `now`). */
 export function scanAll(root: string, now: number): Promise<ToolStats[]> {
-  return inflight ??= scan(root, now).finally(() => { inflight = undefined })
+  return (inflight ??= scan(root, now).finally(() => {
+    inflight = undefined
+  }))
 }
 
 async function scan(root: string, now: number): Promise<ToolStats[]> {
@@ -90,31 +129,40 @@ async function scan(root: string, now: number): Promise<ToolStats[]> {
   const seen = new Set(files)
   for (const f of cache.keys()) if (!seen.has(f)) cache.delete(f)
   let next = 0
-  await Promise.all(Array.from({ length: 4 }, async () => {
-    while (next < files.length) {
-      const f = files[next++]!
-      try {
-        const s = await stat(f)
-        const c = cache.get(f)
-        if (c && c.size === s.size && c.mtimeMs === s.mtimeMs) continue
-        const hits = await scanFile(f)
-        if (isChild(root, f)) for (const h of hits) h.viaSubagent = true
-        cache.set(f, { size: s.size, mtimeMs: s.mtimeMs, hits })
-      } catch { cache.delete(f) }
-    }
-  }))
-  return aggregate([...cache.values()].flatMap(c => c.hits), now)
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < files.length) {
+        const f = files[next++]!
+        try {
+          const s = await stat(f)
+          const c = cache.get(f)
+          if (c && c.size === s.size && c.mtimeMs === s.mtimeMs) continue
+          const hits = await scanFile(f)
+          if (isChild(root, f)) for (const h of hits) h.viaSubagent = true
+          cache.set(f, { size: s.size, mtimeMs: s.mtimeMs, hits })
+        } catch {
+          cache.delete(f)
+        }
+      }
+    }),
+  )
+  return aggregate(
+    [...cache.values()].flatMap((c) => c.hits),
+    now,
+  )
 }
 
 export function aggregate(hits: ToolHit[], now: number): ToolStats[] {
   const by = new Map<string, ToolStats>()
   const get = (tool: string) => {
     let s = by.get(tool)
-    if (!s) by.set(tool, s = { tool, d7: 0, d30: 0, all: 0, errorRate: 0, lastAt: null, viaSubagent: 0, outcomes: {} })
+    if (!s)
+      by.set(tool, (s = { tool, d7: 0, d30: 0, all: 0, errorRate: 0, lastAt: null, viaSubagent: 0, outcomes: {} }))
     return s
   }
   for (const t of PIANO_TOOLS) get(t)
-  const from7 = windowStart(new Date(now), 7).getTime(), from30 = windowStart(new Date(now), 30).getTime()
+  const from7 = windowStart(new Date(now), 7).getTime(),
+    from30 = windowStart(new Date(now), 30).getTime()
   const errors = new Map<string, number>()
   for (const h of hits) {
     const s = get(h.tool)
@@ -129,7 +177,8 @@ export function aggregate(hits: ToolHit[], now: number): ToolStats[] {
   for (const s of by.values()) s.errorRate = s.all ? (errors.get(s.tool) ?? 0) / s.all : 0
   const pin = (t: string) => (PIANO_TOOLS as readonly string[]).indexOf(t)
   return [...by.values()].sort((a, b) => {
-    const pa = pin(a.tool), pb = pin(b.tool)
+    const pa = pin(a.tool),
+      pb = pin(b.tool)
     return pa >= 0 || pb >= 0 ? (pa < 0 ? 1 : pb < 0 ? -1 : pa - pb) : b.all - a.all
   })
 }

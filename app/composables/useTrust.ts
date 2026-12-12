@@ -1,4 +1,8 @@
-export interface TrustPrompt { cwd: string; prompt: string; options: Array<{ choice: string; label: string }> }
+export interface TrustPrompt {
+  cwd: string
+  prompt: string
+  options: Array<{ choice: string; label: string }>
+}
 
 let resolver: ((choice: string | null) => void) | undefined
 
@@ -22,7 +26,10 @@ export const useTrust = () => {
         const t = await $fetch<TrustPrompt & { required: boolean }>('/api/trust', { query: { cwd: d.cwd } })
         if (t.required) {
           resolver?.(null)
-          const choice = await new Promise<string | null>((ok) => { resolver = ok; open.value = t })
+          const choice = await new Promise<string | null>((ok) => {
+            resolver = ok
+            open.value = t
+          })
           if (!choice) throw Object.assign(new Error('Cancelled'), { cancelled: true })
           await $fetch('/api/trust', { method: 'POST', body: { cwd: t.cwd, choice } })
         }

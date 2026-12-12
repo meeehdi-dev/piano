@@ -2,14 +2,17 @@
 import type { ChatStatus } from '#shared/types/chat'
 
 defineOptions({ inheritAttrs: false })
-defineProps<{ icon: string, count: number, tip: string, label: string, status?: ChatStatus }>()
+defineProps<{ icon: string; count: number; tip: string; label: string; status?: ChatStatus }>()
 </script>
 
 <template>
   <!-- Focus moves here after a click on the strip: only keyboard focus may open the tooltip. -->
   <UTooltip :text="tip" ignore-non-keyboard-focus>
     <button
-      v-bind="$attrs" type="button" :aria-label="label" aria-expanded="false"
+      v-bind="$attrs"
+      type="button"
+      :aria-label="label"
+      aria-expanded="false"
       class="flex h-6 shrink-0 items-center gap-1 rounded-md bg-(--ui-bg-base) px-1.5 text-xs tabular-nums text-muted hover:bg-elevated"
     >
       <ChatStatusDot v-if="status" :status="status" />

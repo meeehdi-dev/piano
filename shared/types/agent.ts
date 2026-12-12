@@ -2,19 +2,28 @@
 export type AgentMode = 'primary' | 'subagent' | 'all'
 /** <agentDir>/agents/<id>.md (pi subagent format + piano's icon/cwd/mode). */
 export interface Agent {
-  id: string                 // file stem (= name for files piano writes)
+  id: string // file stem (= name for files piano writes)
   name: string
   description: string
-  mode: AgentMode            // missing in the file = 'all'
+  mode: AgentMode // missing in the file = 'all'
   icon: string | null
-  cwd: string | null         // frontmatter value; null = default folder
-  folder: string             // effective canonical working folder (cwd ?? DATA_DIR/agents/<id>)
-  model: string | null       // 'provider/modelId[:thinking]'
-  tools: string[] | null     // null = pi defaults
-  instructions: string       // body
-  file: string               // absolute path
-  error?: string             // unreadable / missing name or description: listed, never in the sidebar
+  cwd: string | null // frontmatter value; null = default folder
+  folder: string // effective canonical working folder (cwd ?? DATA_DIR/agents/<id>)
+  model: string | null // 'provider/modelId[:thinking]'
+  tools: string[] | null // null = pi defaults
+  instructions: string // body
+  file: string // absolute path
+  error?: string // unreadable / missing name or description: listed, never in the sidebar
 }
 /** POST /api/agents (creates <name>.md; 400 if it exists) and PUT /api/agents/:id (replaces the managed keys + body; a new name renames the file). */
-export interface AgentInput { name: string; description: string; mode?: AgentMode; icon?: string | null; cwd?: string | null; model?: string | null; tools?: string[] | null; instructions?: string }
+export interface AgentInput {
+  name: string
+  description: string
+  mode?: AgentMode
+  icon?: string | null
+  cwd?: string | null
+  model?: string | null
+  tools?: string[] | null
+  instructions?: string
+}
 export const isSidebarAgent = (a: Agent) => !a.error && a.mode !== 'subagent'

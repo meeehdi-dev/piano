@@ -23,7 +23,12 @@ export class LineSplitter {
 /** What RpcClient needs from a child: a ChildProcess satisfies it, so does the pi-host socket adapter. */
 export interface RpcChild {
   readonly pid?: number
-  stdin: { write(s: string): boolean; end(): unknown; on(e: 'error', f: (err: Error) => void): unknown; once(e: 'drain', f: () => void): unknown }
+  stdin: {
+    write(s: string): boolean
+    end(): unknown
+    on(e: 'error', f: (err: Error) => void): unknown
+    once(e: 'drain', f: () => void): unknown
+  }
   stdout: { on(e: 'data', f: (c: Buffer) => void): unknown }
   stderr: { on(e: 'data', f: (c: Buffer) => void): unknown }
   kill(signal?: NodeJS.Signals): unknown
@@ -31,7 +36,10 @@ export interface RpcChild {
   once(e: 'close', f: (code: number | null, signal: NodeJS.Signals | null) => void): unknown
 }
 
-export interface RpcExit { code: number | null; signal: NodeJS.Signals | null }
+export interface RpcExit {
+  code: number | null
+  signal: NodeJS.Signals | null
+}
 
 /** Minimal JSONL client over a pi `--mode rpc` child: id correlation, event fan-out, exit handling. */
 export class RpcClient {
@@ -42,7 +50,10 @@ export class RpcClient {
   /** Random per client: a late response of an old client must not resolve a new client's request. */
   private readonly prefix = `${randomBytes(4).toString('hex')}-`
   private done = false
-  private readonly pending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>()
+  private readonly pending = new Map<
+    string,
+    { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
+  >()
   private readonly listeners = new Set<(r: RpcRecord) => void>()
 
   constructor(private readonly child: RpcChild) {
@@ -50,7 +61,9 @@ export class RpcClient {
     child.stdout.on('data', (chunk: Buffer) => {
       for (const line of split.push(chunk)) this.onLine(line)
     })
-    child.stderr.on('data', (c: Buffer) => { this.stderrTail = (this.stderrTail + c.toString('utf8')).slice(-2000) })
+    child.stderr.on('data', (c: Buffer) => {
+      this.stderrTail = (this.stderrTail + c.toString('utf8')).slice(-2000)
+    })
     child.stdin.on('error', () => {}) // EPIPE after exit is reported via `exited`
     this.exited = new Promise((resolve) => {
       let settled = false
@@ -58,9 +71,14 @@ export class RpcClient {
         if (settled) return
         settled = true
         this.done = true
-        const why = err?.message ?? `pi exited${e.code != null ? ` (code ${e.code})` : e.signal ? ` (${e.signal})` : ''}`
+        const why =
+          err?.message ?? `pi exited${e.code != null ? ` (code ${e.code})` : e.signal ? ` (${e.signal})` : ''}`
         const msg = this.stderrTail.trim() ? `${why}: ${this.stderrTail.trim().slice(-300)}` : why
-        for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.reject(new Error(msg)) }
+        for (const [id, p] of this.pending) {
+          clearTimeout(p.timer)
+          this.pending.delete(id)
+          p.reject(new Error(msg))
+        }
         resolve(e)
       }
       child.once('error', (err) => finish({ code: null, signal: null }, err))
@@ -68,8 +86,12 @@ export class RpcClient {
     })
   }
 
-  get alive() { return !this.done }
-  get pid() { return this.child.pid }
+  get alive() {
+    return !this.done
+  }
+  get pid() {
+    return this.child.pid
+  }
 
   /** Subscribe to events (everything that is not a correlated response). Returns unsubscribe. */
   on(listener: (r: RpcRecord) => void): () => void {
@@ -80,7 +102,11 @@ export class RpcClient {
   private onLine(line: string) {
     if (!line.trim()) return
     let rec: RpcRecord
-    try { rec = JSON.parse(line) } catch { return } // not protocol data
+    try {
+      rec = JSON.parse(line)
+    } catch {
+      return
+    } // not protocol data
     if (rec.type === 'response' && typeof rec.id === 'string') {
       const p = this.pending.get(rec.id)
       if (!p) return
@@ -97,7 +123,10 @@ export class RpcClient {
   async send(record: Record<string, unknown>): Promise<void> {
     if (this.done) throw new Error('pi is not running')
     if (!this.child.stdin.write(`${JSON.stringify(record)}\n`)) {
-      await new Promise<void>((r) => { this.child.stdin.once('drain', () => r()); void this.exited.then(() => r()) })
+      await new Promise<void>((r) => {
+        this.child.stdin.once('drain', () => r())
+        void this.exited.then(() => r())
+      })
     }
   }
 
@@ -125,7 +154,10 @@ export class RpcClient {
       this.child.stdin.end()
       const t1 = setTimeout(() => this.child.kill('SIGTERM'), termMs)
       const t2 = setTimeout(() => this.child.kill('SIGKILL'), termMs * 2)
-      void this.exited.then(() => { clearTimeout(t1); clearTimeout(t2) })
+      void this.exited.then(() => {
+        clearTimeout(t1)
+        clearTimeout(t2)
+      })
     }
     return this.exited
   }

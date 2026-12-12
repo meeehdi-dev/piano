@@ -7,13 +7,18 @@ import { Usage } from '../services/Usage'
 export default defineEventHandler(async (event) => {
   let feature: unknown
   try {
-    const parsed = JSON.parse(await readRawBody(event) ?? '')
+    const parsed = JSON.parse((await readRawBody(event)) ?? '')
     feature = typeof parsed === 'string' ? parsed : parsed?.feature
-  } catch { /* falls through to 400 */ }
-  await run(Effect.gen(function*() {
-    if (!isUiFeature(feature)) return yield* new BadRequest({ message: 'unknown feature' })
-    yield* (yield* Usage).bump(feature)
-  }), event)
+  } catch {
+    /* falls through to 400 */
+  }
+  await run(
+    Effect.gen(function* () {
+      if (!isUiFeature(feature)) return yield* new BadRequest({ message: 'unknown feature' })
+      yield* (yield* Usage).bump(feature)
+    }),
+    event,
+  )
   setResponseStatus(event, 204)
   return null
 })

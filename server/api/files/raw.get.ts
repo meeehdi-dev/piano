@@ -10,7 +10,12 @@ export default defineEventHandler(async (event) => {
   const media = mediaOf(real)
   if (!media) throw createError({ statusCode: 415, message: 'Not a previewable file' })
   const { size } = statSync(real)
-  setHeaders(event, { 'Content-Type': media.type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes' })
+  setHeaders(event, {
+    'Content-Type': media.type,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Accept-Ranges': 'bytes',
+  })
   const range = parseRange(getHeader(event, 'range'), size)
   if (range === 'bad') {
     setHeader(event, 'Content-Range', `bytes */${size}`)
@@ -18,7 +23,10 @@ export default defineEventHandler(async (event) => {
   }
   if (range) {
     setResponseStatus(event, 206)
-    setHeaders(event, { 'Content-Range': `bytes ${range.start}-${range.end}/${size}`, 'Content-Length': String(range.end - range.start + 1) })
+    setHeaders(event, {
+      'Content-Range': `bytes ${range.start}-${range.end}/${size}`,
+      'Content-Length': String(range.end - range.start + 1),
+    })
     return sendStream(event, createReadStream(real, range))
   }
   setHeader(event, 'Content-Length', size)

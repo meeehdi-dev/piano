@@ -8,6 +8,9 @@ export default defineEventHandler((event) => {
   // Only successful requests count (4xx/5xx are not use).
   event.node.res.once('finish', () => {
     if (event.node.res.statusCode >= 400) return
-    void run(Usage.use((u) => u.bump(feature)), event).catch((e) => console.error('[piano] usage', e))
+    void run(
+      Usage.use((u) => u.bump(feature)),
+      event,
+    ).catch((e) => console.error('[piano] usage', e))
   })
 })

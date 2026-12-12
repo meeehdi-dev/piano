@@ -57,11 +57,17 @@
 
 /* Header shadow once its sibling body is scrolled (scroll-driven; no shadow where unsupported or not scrollable). */
 @keyframes scroll-shadow {
-  to { box-shadow: 0 6px 12px -6px rgb(0 0 0 / 0.35); }
+  to {
+    box-shadow: 0 6px 12px -6px rgb(0 0 0 / 0.35);
+  }
 }
 @supports (animation-timeline: scroll()) {
-  .scroll-shadow { timeline-scope: --scroll-shadow; }
-  .scroll-shadow > [data-slot='body'] { scroll-timeline: --scroll-shadow y; }
+  .scroll-shadow {
+    timeline-scope: --scroll-shadow;
+  }
+  .scroll-shadow > [data-slot='body'] {
+    scroll-timeline: --scroll-shadow y;
+  }
   .scroll-shadow > :first-child {
     position: relative;
     z-index: 1;
@@ -77,13 +83,23 @@
   color: var(--shiki-dark) !important;
 }
 /* composer code blocks: shiki tokens as decorations */
-.code-tok { color: var(--shiki-light); }
-.dark .code-tok { color: var(--shiki-dark); }
+.code-tok {
+  color: var(--shiki-light);
+}
+.dark .code-tok {
+  color: var(--shiki-dark);
+}
 /* file viewer: light tokens, our panel background, one block per line */
-.file-code .shiki { background: transparent !important; }
-.file-code .shiki span { color: var(--shiki-light); }
+.file-code .shiki {
+  background: transparent !important;
+}
+.file-code .shiki span {
+  color: var(--shiki-light);
+}
 /* file viewer line numbers; --ln-w is set from the line count */
-.file-code .shiki { counter-reset: line; }
+.file-code .shiki {
+  counter-reset: line;
+}
 .file-code .line::before {
   counter-increment: line;
   content: counter(line);
@@ -98,7 +114,11 @@
 /* tool card status glow: an inverted ellipse (transparent inside, colour outside) gives a concave edge
    from ~40% along the bottom to ~80% along the top. On a status change the glow and the status icon
    slide off to the right while fading (so no sliver lingers at the bottom), swap, then come back. */
-.tool-glow { position: relative; isolation: isolate; overflow: hidden; }
+.tool-glow {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
 .tool-glow::before {
   content: '';
   position: absolute;
@@ -107,9 +127,20 @@
   pointer-events: none;
   background: radial-gradient(ellipse 84% 122% at 0% 0%, transparent 95%, var(--tool-glow) 150%);
 }
-.tool-glow::before, .tool-glow-icon { transition: transform 0.3s ease-in-out, opacity 0.3s ease-in-out; }
-.tool-glow-off::before { transform: translateX(100%); opacity: 0; }
-.tool-glow-off .tool-glow-icon { transform: translateX(0.75rem); opacity: 0; }
+.tool-glow::before,
+.tool-glow-icon {
+  transition:
+    transform 0.3s ease-in-out,
+    opacity 0.3s ease-in-out;
+}
+.tool-glow-off::before {
+  transform: translateX(100%);
+  opacity: 0;
+}
+.tool-glow-off .tool-glow-icon {
+  transform: translateX(0.75rem);
+  opacity: 0;
+}
 
 /* Subagent panel sheen: the tool-glow ellipse mirrored, so a faint white comes from the top-left. */
 .glass-sheen {

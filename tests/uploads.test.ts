@@ -1,5 +1,15 @@
 import { Effect } from 'effect'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
@@ -13,10 +23,14 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'up-root-')))
   outside = realpathSync(mkdtempSync(join(tmpdir(), 'up-out-')))
 })
-afterEach(() => { rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }) })
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+  rmSync(outside, { recursive: true, force: true })
+})
 
 const save = (name: unknown, body: Readable) => Effect.runPromise(saveUpload(name, body, root))
-const fail = (name: unknown, body: Readable) => Effect.runPromise(Effect.flip(saveUpload(name, body, root))) as Promise<any>
+const fail = (name: unknown, body: Readable) =>
+  Effect.runPromise(Effect.flip(saveUpload(name, body, root))) as Promise<any>
 const uuid = '123e4567-e89b-12d3-a456-426614174000'
 const uuid2 = '123e4567-e89b-12d3-a456-426614174001'
 
@@ -44,7 +58,8 @@ describe('saveUpload', () => {
   it('failing stream → BadRequest, no folder left', async () => {
     const s = new PassThrough()
     const p = fail('a.txt', s)
-    s.write('abc'); s.destroy(new Error('aborted'))
+    s.write('abc')
+    s.destroy(new Error('aborted'))
     expect((await p)._tag).toBe('BadRequest')
     expect(readdirSync(root)).toEqual([])
   })
@@ -52,13 +67,20 @@ describe('saveUpload', () => {
 
 describe('resolveUpload', () => {
   const ok = (p: unknown) => Effect.runPromise(resolveUpload(p, [root]))
-  const nf = async (p: unknown) => expect(((await Effect.runPromise(Effect.flip(resolveUpload(p, [root])))) as any)._tag).toBe('NotFound')
-  const mk = (rel: string, body = 'x') => { const f = join(root, rel); mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, body); return f }
+  const nf = async (p: unknown) =>
+    expect(((await Effect.runPromise(Effect.flip(resolveUpload(p, [root])))) as any)._tag).toBe('NotFound')
+  const mk = (rel: string, body = 'x') => {
+    const f = join(root, rel)
+    mkdirSync(join(f, '..'), { recursive: true })
+    writeFileSync(f, body)
+    return f
+  }
 
   it('serves piano and pi-clipboard files', async () => {
     const a = mk(`piano-${uuid}/shot.png`)
     const b = mk(`pi-clipboard-${uuid}.png`)
-    expect(await ok(a)).toBe(a); expect(await ok(b)).toBe(b)
+    expect(await ok(a)).toBe(a)
+    expect(await ok(b)).toBe(b)
   })
   it('rejects escapes, symlinks out, bad pattern, dirs, missing, non-strings', async () => {
     mk(`piano-${uuid}/a.txt`)
@@ -67,12 +89,15 @@ describe('resolveUpload', () => {
     mkdirSync(join(root, `piano-${uuid2}`))
     symlinkSync(join(outside, 'secret.txt'), join(root, `piano-${uuid2}`, 'link.txt'))
     await nf(join(root, `piano-${uuid2}`, 'link.txt'))
-    const o = join(outside, `piano-${uuid}`); mkdirSync(o); writeFileSync(join(o, 'f.txt'), 'x')
+    const o = join(outside, `piano-${uuid}`)
+    mkdirSync(o)
+    writeFileSync(join(o, 'f.txt'), 'x')
     await nf(join(o, 'f.txt'))
     await nf(mk('notes/readme.txt'))
     await nf(join(root, `piano-${uuid}`))
     await nf(join(root, `piano-${uuid}`, 'missing.txt'))
-    await nf(undefined); await nf('relative/piano-x/a.png')
+    await nf(undefined)
+    await nf('relative/piano-x/a.png')
   })
 })
 

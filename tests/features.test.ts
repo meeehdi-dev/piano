@@ -27,7 +27,7 @@ describe('matchRoute', () => {
 
 describe('ids', () => {
   it('are unique across route and UI features', () => {
-    const ids = [...ROUTE_FEATURES, ...UI_FEATURES].map(f => f.id)
+    const ids = [...ROUTE_FEATURES, ...UI_FEATURES].map((f) => f.id)
     expect(new Set(ids).size).toBe(ids.length)
   })
   it('isUiFeature is an allowlist', () => {
@@ -40,7 +40,7 @@ describe('ids', () => {
 describe('coverage', () => {
   it('every server/api file is a route feature or noise', () => {
     const root = new URL('../server/api/', import.meta.url).pathname
-    const known = new Set([...ROUTE_FEATURES, ...NOISE_ROUTES].map(r => `${r.method} ${r.route}`))
+    const known = new Set([...ROUTE_FEATURES, ...NOISE_ROUTES].map((r) => `${r.method} ${r.route}`))
     const missing: string[] = []
     for (const file of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
       const m = /^(.*?)(?:\/?index)?\.(get|post|patch|put|delete)\.ts$/.exec(file)

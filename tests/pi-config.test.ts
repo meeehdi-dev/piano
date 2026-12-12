@@ -1,5 +1,14 @@
 import { Effect } from 'effect'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -11,7 +20,13 @@ const setup = () => {
   mkdirSync(agentDir)
   const c = makePiConfig({ agentDir, dataDir: join(root, 'data'), homeDir: join(root, 'home') })
   const settings = join(agentDir, 'settings.json')
-  return { agentDir, c, settings, run: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(e)).catch(() => undefined), ok: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e) }
+  return {
+    agentDir,
+    c,
+    settings,
+    run: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(e)).catch(() => undefined),
+    ok: <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e),
+  }
 }
 const tag = async <A, E>(e: Effect.Effect<A, E>) => ((await Effect.runPromise(Effect.flip(e))) as { _tag: string })._tag
 
@@ -20,7 +35,8 @@ describe('writeFileAtomic', () => {
     const s = setup()
     const real = join(mkdtempSync(join(tmpdir(), 'piano-real-')), 'AGENTS.md')
     writeFileSync(real, 'old')
-    const link = join(s.agentDir, 'AGENTS.md'); symlinkSync(real, link)
+    const link = join(s.agentDir, 'AGENTS.md')
+    symlinkSync(real, link)
     writeFileAtomic(link, 'new')
     expect(lstatSync(link).isSymbolicLink()).toBe(true)
     expect(readFileSync(real, 'utf8')).toBe('new')
@@ -32,10 +48,22 @@ describe('writeFileAtomic', () => {
 describe('settings', () => {
   it('patches allow-listed keys, keeps unknown and nested keys, null deletes', async () => {
     const s = setup()
-    writeFileSync(s.settings, JSON.stringify({ packages: ['a'], retry: { provider: { maxRetries: 0 }, maxRetries: 5 }, modelOverrides: { x: 1 } }))
+    writeFileSync(
+      s.settings,
+      JSON.stringify({
+        packages: ['a'],
+        retry: { provider: { maxRetries: 0 }, maxRetries: 5 },
+        modelOverrides: { x: 1 },
+      }),
+    )
     const r = await s.ok(s.c.settings.patch({ defaultModel: 'm', retry: { enabled: false, maxRetries: null } }))
     expect(r.settings).toMatchObject({ defaultModel: 'm', retry: { enabled: false, maxRetries: null } })
-    expect(JSON.parse(readFileSync(s.settings, 'utf8'))).toEqual({ packages: ['a'], retry: { provider: { maxRetries: 0 }, enabled: false }, modelOverrides: { x: 1 }, defaultModel: 'm' })
+    expect(JSON.parse(readFileSync(s.settings, 'utf8'))).toEqual({
+      packages: ['a'],
+      retry: { provider: { maxRetries: 0 }, enabled: false },
+      modelOverrides: { x: 1 },
+      defaultModel: 'm',
+    })
     expect(readFileSync(s.settings, 'utf8').endsWith('}\n')).toBe(true)
     await s.ok(s.c.settings.patch({ defaultModel: null }))
     expect(JSON.parse(readFileSync(s.settings, 'utf8')).defaultModel).toBeUndefined()
@@ -81,12 +109,19 @@ describe('files', () => {
     const s = setup()
     const sk = (d: string) => `---\nname: ${d}\ndescription: from ${d}\n---\n`
     const home = join(s.agentDir, '..', 'home', '.agents', 'skills')
-    mkdirSync(join(s.agentDir, 'skills/dup'), { recursive: true }); writeFileSync(join(s.agentDir, 'skills/dup/SKILL.md'), sk('dup').replace('from dup', 'pi'))
-    mkdirSync(join(home, 'dup'), { recursive: true }); writeFileSync(join(home, 'dup/SKILL.md'), sk('dup').replace('from dup', 'agents'))
-    const real = join(s.agentDir, '..', 'dotfiles', 'linked'); mkdirSync(real, { recursive: true }); writeFileSync(join(real, 'SKILL.md'), sk('linked'))
+    mkdirSync(join(s.agentDir, 'skills/dup'), { recursive: true })
+    writeFileSync(join(s.agentDir, 'skills/dup/SKILL.md'), sk('dup').replace('from dup', 'pi'))
+    mkdirSync(join(home, 'dup'), { recursive: true })
+    writeFileSync(join(home, 'dup/SKILL.md'), sk('dup').replace('from dup', 'agents'))
+    const real = join(s.agentDir, '..', 'dotfiles', 'linked')
+    mkdirSync(real, { recursive: true })
+    writeFileSync(join(real, 'SKILL.md'), sk('linked'))
     symlinkSync(real, join(home, 'linked'))
     const list = await s.ok(s.c.skills.list())
-    expect(list.map((i) => [i.name, i.description, i.dir])).toEqual([['dup', 'pi', join(s.agentDir, 'skills')], ['linked', 'from linked', home]])
+    expect(list.map((i) => [i.name, i.description, i.dir])).toEqual([
+      ['dup', 'pi', join(s.agentDir, 'skills')],
+      ['linked', 'from linked', home],
+    ])
     await s.ok(s.c.skills.update('linked', { text: sk('linked') + 'more\n' }))
     expect(lstatSync(join(home, 'linked')).isSymbolicLink()).toBe(true)
     expect(readFileSync(join(real, 'SKILL.md'), 'utf8')).toContain('more')
@@ -101,7 +136,9 @@ describe('files', () => {
     expect((await s.ok(s.c.skills.create({ name: 'my-skill', text }))).body).toBe('Steps')
     expect(await tag(s.c.skills.create({ name: 'my-skill', text }))).toBe('BadRequest')
     expect(await tag(s.c.skills.create({ name: '../x', text }))).toBe('BadRequest')
-    expect(await tag(s.c.skills.update('my-skill', { text: '---\nname: other\ndescription: d\n---\n' }))).toBe('BadRequest')
+    expect(await tag(s.c.skills.update('my-skill', { text: '---\nname: other\ndescription: d\n---\n' }))).toBe(
+      'BadRequest',
+    )
     await s.ok(s.c.skills.update('my-skill', { text: text + 'more\n' }))
     expect(existsSync(join(s.agentDir, 'skills/my-skill/SKILL.md'))).toBe(true)
     await s.ok(s.c.skills.remove('my-skill'))
@@ -113,7 +150,9 @@ describe('files', () => {
     mkdirSync(join(s.agentDir, 'prompts'))
     writeFileSync(join(s.agentDir, 'prompts/p.md'), '---\ndescription: old\nargument-hint: <x>\n---\n\nbody\n')
     await s.ok(s.c.prompts.update('p', { description: 'new', body: 'b2' }))
-    expect(readFileSync(join(s.agentDir, 'prompts/p.md'), 'utf8')).toBe('---\ndescription: new\nargument-hint: <x>\n---\n\nb2\n')
+    expect(readFileSync(join(s.agentDir, 'prompts/p.md'), 'utf8')).toBe(
+      '---\ndescription: new\nargument-hint: <x>\n---\n\nb2\n',
+    )
     await s.ok(s.c.prompts.create({ name: 'q', description: 'd', body: 'x' }))
     expect((await s.ok(s.c.prompts.list())).map((p) => p.name)).toEqual(['p', 'q'])
   })
@@ -121,11 +160,21 @@ describe('files', () => {
     const s = setup()
     mkdirSync(join(s.agentDir, 'agents'))
     writeFileSync(join(s.agentDir, 'agents/bad.md'), '---\nname: bad\n---\nx\n')
-    writeFileSync(join(s.agentDir, 'agents/sub.md'), '---\nname: sub\ndescription: D\nmode: subagent\ntools: read, bash\nextra: keep\n---\n\nHello\n')
+    writeFileSync(
+      join(s.agentDir, 'agents/sub.md'),
+      '---\nname: sub\ndescription: D\nmode: subagent\ntools: read, bash\nextra: keep\n---\n\nHello\n',
+    )
     const list = await s.ok(s.c.agents.list())
     expect(list.find((a) => a.id === 'bad')?.error).toBeTruthy()
-    expect(list.find((a) => a.id === 'sub')).toMatchObject({ mode: 'subagent', tools: ['read', 'bash'], instructions: 'Hello', cwd: null })
-    const u = await s.ok(s.c.agents.update('sub', { name: 'sub2', description: 'D2', mode: 'primary', cwd: '/x', instructions: 'Bye' }))
+    expect(list.find((a) => a.id === 'sub')).toMatchObject({
+      mode: 'subagent',
+      tools: ['read', 'bash'],
+      instructions: 'Hello',
+      cwd: null,
+    })
+    const u = await s.ok(
+      s.c.agents.update('sub', { name: 'sub2', description: 'D2', mode: 'primary', cwd: '/x', instructions: 'Bye' }),
+    )
     expect(u).toMatchObject({ id: 'sub2', mode: 'primary', cwd: '/x', folder: '/x', tools: null, instructions: 'Bye' })
     const t = readFileSync(join(s.agentDir, 'agents/sub2.md'), 'utf8')
     expect(t).toContain('extra: keep')

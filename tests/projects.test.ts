@@ -13,14 +13,19 @@ const fail = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Ef
 
 const setup = () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'projects-')))
-  const dataDir = join(home, '.piano'); mkdirSync(dataDir)
+  const dataDir = join(home, '.piano')
+  mkdirSync(dataDir)
   const raw = new DatabaseSync(':memory:')
   migrate(raw)
   const fake = fakeGit()
   const p = makeProjects(makeDb(raw), fake.exec, { home, dataDir })
   const folder = (name: string, git = false) => {
-    const r = join(home, name); mkdirSync(r, { recursive: true })
-    if (git) { fake.repos.add(r); fake.branches.add('main') }
+    const r = join(home, name)
+    mkdirSync(r, { recursive: true })
+    if (git) {
+      fake.repos.add(r)
+      fake.branches.add('main')
+    }
     return r
   }
   return { home, dataDir, raw, p, fake, folder }
@@ -29,9 +34,14 @@ const setup = () => {
 describe('Db', () => {
   it('migrates twice and creates project_folder + agent_order', () => {
     const raw = new DatabaseSync(':memory:')
-    migrate(raw); migrate(raw)
-    expect(raw.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r: any) => r.name))
-      .toEqual(expect.arrayContaining(['project_folder', 'agent_order', 'session_seen']))
+    migrate(raw)
+    migrate(raw)
+    expect(
+      raw
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+        .all()
+        .map((r: any) => r.name),
+    ).toEqual(expect.arrayContaining(['project_folder', 'agent_order', 'session_seen']))
   })
 })
 
@@ -40,7 +50,15 @@ describe('project path rules', () => {
     const s = setup()
     const outside = realpathSync(mkdtempSync(join(tmpdir(), 'outside-')))
     mkdirSync(join(s.dataDir, 'agents'))
-    for (const bad of ['relative/path', join(s.home, 'nope'), 42, outside, s.home, s.dataDir, join(s.dataDir, 'agents')])
+    for (const bad of [
+      'relative/path',
+      join(s.home, 'nope'),
+      42,
+      outside,
+      s.home,
+      s.dataDir,
+      join(s.dataDir, 'agents'),
+    ])
       expect((await fail(s.p.create({ path: bad })))._tag).toBe('BadRequest')
     const a = s.folder('a')
     await go(s.p.create({ path: a }))
@@ -50,8 +68,11 @@ describe('project path rules', () => {
 
   it('canonicalizes symlinks; git flag only for a git top-level', async () => {
     const s = setup()
-    const repo = s.folder('repo', true); s.folder('repo/sub'); const plain = s.folder('plain')
-    const link = join(s.home, 'link'); symlinkSync(repo, link)
+    const repo = s.folder('repo', true)
+    s.folder('repo/sub')
+    const plain = s.folder('plain')
+    const link = join(s.home, 'link')
+    symlinkSync(repo, link)
     const a = await go(s.p.create({ path: link }))
     expect([a.path, a.git, a.name]).toEqual([repo, true, 'repo'])
     expect((await go(s.p.create({ path: join(repo, 'sub') }))).git).toBe(false)
@@ -80,7 +101,8 @@ describe('project CRUD', () => {
 
   it('reorder needs every path exactly once', async () => {
     const s = setup()
-    const a = await go(s.p.create({ path: s.folder('a') })); const b = await go(s.p.create({ path: s.folder('b') }))
+    const a = await go(s.p.create({ path: s.folder('a') }))
+    const b = await go(s.p.create({ path: s.folder('b') }))
     await go(s.p.reorder([b.path, a.path]))
     expect((await go(s.p.list())).map((x) => x.name)).toEqual(['b', 'a'])
     for (const bad of ['x', [a.path], [a.path, a.path], [a.path, '/nope'], [a.path, b.path, a.path]])
@@ -91,14 +113,17 @@ describe('project CRUD', () => {
 describe('cwds / byCwd', () => {
   it('cwds lists only git projects (head) and their worktrees (branch, missing); byCwd resolves both', async () => {
     const s = setup()
-    const repo = s.folder('repo', true); const plain = s.folder('plain')
-    const wt = join(s.home, 'wt'); s.fake.worktrees.push({ repo, path: wt, branch: 'feat' })
-    await go(s.p.create({ path: repo })); await go(s.p.create({ path: plain }))
+    const repo = s.folder('repo', true)
+    const plain = s.folder('plain')
+    const wt = join(s.home, 'wt')
+    s.fake.worktrees.push({ repo, path: wt, branch: 'feat' })
+    await go(s.p.create({ path: repo }))
+    await go(s.p.create({ path: plain }))
     expect(await go(s.p.cwds())).toEqual([
       { cwd: repo, project: repo, head: 'main' },
       { cwd: wt, project: repo, branch: 'feat', missing: true },
     ])
-    expect((await go(s.p.byCwd(repo)))).toMatchObject({ project: { path: repo, git: true } })
+    expect(await go(s.p.byCwd(repo))).toMatchObject({ project: { path: repo, git: true } })
     expect((await go(s.p.byCwd(repo)))?.branch).toBeUndefined()
     expect(await go(s.p.byCwd(plain))).toMatchObject({ project: { path: plain, git: false } })
     expect(await go(s.p.byCwd(wt))).toMatchObject({ project: { path: repo }, branch: 'feat' })
@@ -109,7 +134,8 @@ describe('cwds / byCwd', () => {
     const s = setup()
     const repo = s.folder('repo', true)
     s.fake.worktrees.push({ repo, path: join(s.home, 'wt'), branch: 'feat' })
-    await go(s.p.create({ path: repo })); await go(s.p.cwds())
+    await go(s.p.create({ path: repo }))
+    await go(s.p.cwds())
     expect(s.raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 1 })
     await go(s.p.remove(repo))
     expect(s.raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 0 })

@@ -5,5 +5,7 @@ import { expect, it } from 'vitest'
 const req = createRequire(createRequire(`${process.cwd()}/package.json`).resolve('nuxt/package.json'))
 const { parse } = req('vue/compiler-sfc') as typeof import('vue/compiler-sfc')
 it.each(globSync('app/**/*.vue'))('%s parses', (f) => {
-  expect(parse(readFileSync(f, 'utf8'), { filename: f }).errors.map(e => String((e as Error).message ?? e))).toEqual([])
+  expect(parse(readFileSync(f, 'utf8'), { filename: f }).errors.map((e) => String((e as Error).message ?? e))).toEqual(
+    [],
+  )
 })

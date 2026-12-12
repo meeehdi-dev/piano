@@ -47,7 +47,7 @@ export const MIGRATIONS: ReadonlyArray<string> = [
   `CREATE TABLE IF NOT EXISTS agent_order (name TEXT PRIMARY KEY, position INTEGER NOT NULL)`,
 ]
 
-export const openDb = (dataDir: string): DatabaseSync => {
+const openDb = (dataDir: string): DatabaseSync => {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   chmodSync(dataDir, 0o700)
   const db = new DatabaseSync(join(dataDir, 'piano.sqlite'))
@@ -57,15 +57,25 @@ export const openDb = (dataDir: string): DatabaseSync => {
 
 export const migrate = (db: DatabaseSync): void => {
   for (const sql of MIGRATIONS) {
-    try { db.exec(sql) } catch (e) { if (!/duplicate column/i.test(String(e))) throw e }
+    try {
+      db.exec(sql)
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e))) throw e
+    }
   }
 }
 
 export interface DbShape {
   /** The shared handle. Don't close it. */
   readonly raw: DatabaseSync
-  readonly all: <T = Record<string, unknown>>(sql: string, ...params: Array<SQLInputValue>) => Effect.Effect<Array<T>, DbError>
-  readonly get: <T = Record<string, unknown>>(sql: string, ...params: Array<SQLInputValue>) => Effect.Effect<T | undefined, DbError>
+  readonly all: <T = Record<string, unknown>>(
+    sql: string,
+    ...params: Array<SQLInputValue>
+  ) => Effect.Effect<Array<T>, DbError>
+  readonly get: <T = Record<string, unknown>>(
+    sql: string,
+    ...params: Array<SQLInputValue>
+  ) => Effect.Effect<T | undefined, DbError>
   readonly run: (sql: string, ...params: Array<SQLInputValue>) => Effect.Effect<{ changes: number }, DbError>
 }
 
@@ -84,7 +94,7 @@ export class Db extends Context.Service<Db, DbShape>()('piano/services/Db') {
   /** Opens, migrates (idempotent) and closes on runtime disposal. */
   static readonly layer = Layer.effect(
     Db,
-    Effect.gen(function*() {
+    Effect.gen(function* () {
       const { dataDir } = yield* AppConfig
       const raw = yield* Effect.acquireRelease(
         Effect.try({

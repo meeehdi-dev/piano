@@ -6,10 +6,14 @@ const model = defineModel<ChatModel | null>({ default: null })
 const { models, defaultModel, load } = useModels()
 await load()
 
-const current = computed(() => models.value.find(m => model.value && sameModel(model.value, m)))
+const current = computed(() => models.value.find((m) => model.value && sameModel(model.value, m)))
 const levels = computed(() => selectableLevels(current.value))
 const pick = (m: (typeof models.value)[number]) => {
-  model.value = { provider: m.provider, modelId: m.modelId, thinkingLevel: levelFor(m, model.value?.thinkingLevel, defaultModel.value?.thinkingLevel) }
+  model.value = {
+    provider: m.provider,
+    modelId: m.modelId,
+    thinkingLevel: levelFor(m, model.value?.thinkingLevel, defaultModel.value?.thinkingLevel),
+  }
 }
 const setLevel = (thinkingLevel: string) => {
   if (model.value) model.value = { ...model.value, thinkingLevel }
@@ -36,13 +40,15 @@ const items = computed<DropdownMenuItem[][]>(() => {
   return [first]
 })
 
-const levelItems = computed<DropdownMenuItem[]>(() => levels.value.map(l => ({
-  label: capitalise(l),
-  type: 'checkbox' as const,
-  checked: model.value?.thinkingLevel === l,
-  onUpdateChecked: () => setLevel(l),
-  onSelect: (e: Event) => e.preventDefault(),
-})))
+const levelItems = computed<DropdownMenuItem[]>(() =>
+  levels.value.map((l) => ({
+    label: capitalise(l),
+    type: 'checkbox' as const,
+    checked: model.value?.thinkingLevel === l,
+    onUpdateChecked: () => setLevel(l),
+    onSelect: (e: Event) => e.preventDefault(),
+  })),
+)
 </script>
 
 <template>

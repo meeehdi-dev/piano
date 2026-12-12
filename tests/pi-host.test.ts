@@ -10,13 +10,21 @@ import { compact } from '../pi-host/host.mjs'
 const HOST = join(__dirname, '../pi-host/host.mjs')
 const FAKE = join(__dirname, 'fixtures/fake-pi.mjs')
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const until = async (f: () => boolean, ms = 4000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timeout'); await sleep(10) } }
+const until = async (f: () => boolean, ms = 4000) => {
+  const t = Date.now()
+  while (!f()) {
+    if (Date.now() - t > ms) throw new Error('timeout')
+    await sleep(10)
+  }
+}
 
 describe('compact', () => {
   const as = { type: 'agent_start' }
   const ast = { type: 'message_start', message: { role: 'assistant' } }
-  const q1 = { type: 'queue_update', n: 1 }, q2 = { type: 'queue_update', n: 2 }
-  const ui = { type: 'extension_ui_request', id: 'u1' }, ui2 = { type: 'extension_ui_request', id: 'u2' }
+  const q1 = { type: 'queue_update', n: 1 },
+    q2 = { type: 'queue_update', n: 2 }
+  const ui = { type: 'extension_ui_request', id: 'u1' },
+    ui2 = { type: 'extension_ui_request', id: 'u2' }
   it('response is not stored', () => expect(compact([as], { type: 'response' })).toEqual([as]))
   it('agent_start / agent_settled reset', () => {
     expect(compact([ui, q1], as)).toEqual([as])
@@ -35,8 +43,17 @@ describe('compact', () => {
     expect(compact([as, ui, ui2], { type: 'extension_ui_response', id: 'u1' })).toEqual([as, ui2])
   })
   it('queue_update replaces older', () => expect(compact([as, q1, ui], q2)).toEqual([as, ui, q2]))
-  describe.each([['setStatus', 'statusKey', 'statusText'], ['setWidget', 'widgetKey', 'widgetLines']])('%s', (method, key, val) => {
-    const r = (k: string, v?: string) => ({ type: 'extension_ui_request', id: `${k}${v}`, method, [key]: k, ...(v ? { [val]: v } : {}) })
+  describe.each([
+    ['setStatus', 'statusKey', 'statusText'],
+    ['setWidget', 'widgetKey', 'widgetLines'],
+  ])('%s', (method, key, val) => {
+    const r = (k: string, v?: string) => ({
+      type: 'extension_ui_request',
+      id: `${k}${v}`,
+      method,
+      [key]: k,
+      ...(v ? { [val]: v } : {}),
+    })
     const settled = { type: 'agent_settled' }
     it('survives resets', () => {
       expect(compact([as, r('a', 'x'), ui], settled)).toEqual([r('a', 'x'), settled])
@@ -51,13 +68,18 @@ describe('compact', () => {
 })
 
 let hosts: ChildProcess[] = []
-afterEach(() => { for (const h of hosts) h.kill('SIGKILL'); hosts = [] })
+afterEach(() => {
+  for (const h of hosts) h.kill('SIGKILL')
+  hosts = []
+})
 
 const rig = (extra: string[] = []) => {
   const dir = mkdtempSync(join(tmpdir(), 'ph-'))
   const socket = join(dir, 's')
   const logFile = join(dir, 'log')
-  const host = spawn(process.execPath, [HOST, '--socket', socket, '--pi-bin', FAKE, '--log', logFile, ...extra], { stdio: 'ignore' })
+  const host = spawn(process.execPath, [HOST, '--socket', socket, '--pi-bin', FAKE, '--log', logFile, ...extra], {
+    stdio: 'ignore',
+  })
   hosts.push(host)
   const exited = new Promise<number | null>((r) => host.on('exit', (c) => r(c)))
   return { dir, socket, logFile, host, exited }
@@ -66,13 +88,29 @@ const rig = (extra: string[] = []) => {
 const connect = async (socket: string) => {
   let s!: net.Socket
   for (let i = 0; i < 100; i++) {
-    try { s = await new Promise<net.Socket>((res, rej) => { const c = net.connect(socket); c.once('connect', () => res(c)); c.once('error', rej) }); break } catch { await sleep(20) }
+    try {
+      s = await new Promise<net.Socket>((res, rej) => {
+        const c = net.connect(socket)
+        c.once('connect', () => res(c))
+        c.once('error', rej)
+      })
+      break
+    } catch {
+      await sleep(20)
+    }
   }
   if (!s) throw new Error('no connect')
   const msgs: any[] = []
   let buf = ''
   s.setEncoding('utf8')
-  s.on('data', (d: string) => { buf += d; let i; while ((i = buf.indexOf('\n')) !== -1) { msgs.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1) } })
+  s.on('data', (d: string) => {
+    buf += d
+    let i
+    while ((i = buf.indexOf('\n')) !== -1) {
+      msgs.push(JSON.parse(buf.slice(0, i)))
+      buf = buf.slice(i + 1)
+    }
+  })
   const closed = new Promise<void>((r) => s.on('close', () => r()))
   const send = (o: unknown) => s.write(JSON.stringify(o) + '\n')
   return { s, msgs, send, closed, find: (f: (m: any) => boolean) => until(() => msgs.some(f)).then(() => msgs.find(f)) }
@@ -85,7 +123,15 @@ const hello = async (socket: string) => {
   return { ...c, h }
 }
 
-const spawnMsg = (dir: string, extra: object = {}) => ({ type: '__host', op: 'spawn', args: ['--mode', 'rpc'], cwd: dir, env: { ...process.env, FAKE_PI_DIR: dir }, meta: { a: 1 }, ...extra })
+const spawnMsg = (dir: string, extra: object = {}) => ({
+  type: '__host',
+  op: 'spawn',
+  args: ['--mode', 'rpc'],
+  cwd: dir,
+  env: { ...process.env, FAKE_PI_DIR: dir },
+  meta: { a: 1 },
+  ...extra,
+})
 const prompt = (message: string) => ({ id: 'p1', type: 'prompt', message })
 
 describe('pi-host', () => {
@@ -191,7 +237,9 @@ describe('pi-host', () => {
   it('exits 0 when another host is alive', async () => {
     const r = rig()
     await hello(r.socket)
-    const second = spawn(process.execPath, [HOST, '--socket', r.socket, '--pi-bin', FAKE, '--log', r.logFile], { stdio: 'ignore' })
+    const second = spawn(process.execPath, [HOST, '--socket', r.socket, '--pi-bin', FAKE, '--log', r.logFile], {
+      stdio: 'ignore',
+    })
     hosts.push(second)
     expect(await new Promise((res) => second.on('exit', res))).toBe(0)
   })

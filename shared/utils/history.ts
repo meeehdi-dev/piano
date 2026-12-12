@@ -13,7 +13,12 @@ export function promptHistory(texts: string[]): string[] {
 }
 
 /** dir -1 = older (Up), 1 = newer (Down); index -1 = not browsing. null = nothing to do: only an empty input or an unedited recalled entry navigates. */
-export function navigateHistory(index: number, history: string[], dir: -1 | 1, current: string): { index: number; text: string } | null {
+export function navigateHistory(
+  index: number,
+  history: string[],
+  dir: -1 | 1,
+  current: string,
+): { index: number; text: string } | null {
   if (current !== history[index]) {
     if (current) return null // typed or edited text: arrows move the caret only
     index = -1

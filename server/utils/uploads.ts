@@ -11,7 +11,11 @@ import { BadRequest, NotFound } from '../services/Errors'
 import { parseAttachmentPath, safeName } from '../../shared/utils/attachments'
 
 /** Streams `body` to `<root>/piano-<uuid>/<safe name>` (mode 0600, no size cap). The path stays under `root` as given (not realpath'd), like pi. */
-export const saveUpload = (name: unknown, body: Readable, root: string = tmpdir()): Effect.Effect<{ path: string; name: string }, BadRequest> =>
+export const saveUpload = (
+  name: unknown,
+  body: Readable,
+  root: string = tmpdir(),
+): Effect.Effect<{ path: string; name: string }, BadRequest> =>
   Effect.tryPromise({
     try: async () => {
       body.on('error', () => {}) // errors before pipeline attaches (during mkdir) must not be unhandled
@@ -34,14 +38,21 @@ export const saveUpload = (name: unknown, body: Readable, root: string = tmpdir(
 
 let roots: Promise<string[]> | undefined
 /** Real temp roots: `tmpdir()` plus macOS's per-user temp dir (where terminal pi writes when TMPDIR differs). */
-export const uploadRoots = (): Promise<string[]> => (roots ??= (async () => {
-  const found = [await realpath(tmpdir())]
-  if (process.platform === 'darwin') {
-    const dir = await new Promise<string>((res) => execFile('getconf', ['DARWIN_USER_TEMP_DIR'], (err, out) => res(err ? '' : out.trim())))
-    try { if (dir) found.push(await realpath(dir)) } catch { /* ignore */ }
-  }
-  return [...new Set(found)]
-})())
+export const uploadRoots = (): Promise<string[]> =>
+  (roots ??= (async () => {
+    const found = [await realpath(tmpdir())]
+    if (process.platform === 'darwin') {
+      const dir = await new Promise<string>((res) =>
+        execFile('getconf', ['DARWIN_USER_TEMP_DIR'], (err, out) => res(err ? '' : out.trim())),
+      )
+      try {
+        if (dir) found.push(await realpath(dir))
+      } catch {
+        /* ignore */
+      }
+    }
+    return [...new Set(found)]
+  })())
 
 /** Real path of a servable upload, or NotFound (bad pattern, outside the roots, not a regular file). */
 export const resolveUpload = (path: unknown, rootList: string[]): Effect.Effect<string, NotFound> =>
@@ -57,7 +68,13 @@ export const resolveUpload = (path: unknown, rootList: string[]): Effect.Effect<
     catch: () => new NotFound({ message: 'File not found' }),
   })
 
-const IMAGES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
+const IMAGES: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+}
 
 export const fileHeaders = (file: string): Record<string, string> => {
   const type = IMAGES[extname(file).toLowerCase()]

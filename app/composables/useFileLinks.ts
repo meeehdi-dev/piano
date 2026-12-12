@@ -1,5 +1,10 @@
 type Exists = 'ok' | 'missing'
-export interface FileView { path: string; line?: number; lineEnd?: number; cwd?: string }
+export interface FileView {
+  path: string
+  line?: number
+  lineEnd?: number
+  cwd?: string
+}
 
 const key = (cwd: string | undefined, path: string) => `${cwd ?? ''}\0${path}`
 const queue = new Map<string, Set<string>>() // cwd -> paths waiting for the next flush
@@ -7,7 +12,10 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const asked = new Set<string>() // asked this page load; a failed check is retried only after forgetMissing
 
 /** Existence of paths found in text: queued, then one POST /api/files/check per cwd. Unknown (error/pending) = not linked. */
-export function useFileExists(path: MaybeRefOrGetter<string>, cwd: MaybeRefOrGetter<string | undefined>): ComputedRef<boolean> {
+export function useFileExists(
+  path: MaybeRefOrGetter<string>,
+  cwd: MaybeRefOrGetter<string | undefined>,
+): ComputedRef<boolean> {
   const states = useState<Record<string, Exists>>('file-exists', () => ({}))
   watchEffect(() => {
     const p = toValue(path)
@@ -32,8 +40,14 @@ function flush(states: Ref<Record<string, Exists>>) {
     for (let i = 0; i < all.length; i += 200) {
       const paths = all.slice(i, i + 200)
       $fetch<{ exists: boolean[] }>('/api/files/check', { method: 'POST', body: { ...(c ? { cwd: c } : {}), paths } })
-        .then((r) => { paths.forEach((p, j) => { states.value[key(c || undefined, p)] = r.exists[j] ? 'ok' : 'missing' }) })
-        .catch(() => { /* stay unknown */ })
+        .then((r) => {
+          paths.forEach((p, j) => {
+            states.value[key(c || undefined, p)] = r.exists[j] ? 'ok' : 'missing'
+          })
+        })
+        .catch(() => {
+          /* stay unknown */
+        })
     }
   }
 }
@@ -46,4 +60,6 @@ export function forgetMissing() {
 }
 
 export const useFileView = () => useState<FileView | null>('file-view', () => null)
-export const openFile = (path: string, line?: number, cwd?: string, lineEnd?: number) => { useFileView().value = { path, line, lineEnd, cwd } }
+export const openFile = (path: string, line?: number, cwd?: string, lineEnd?: number) => {
+  useFileView().value = { path, line, lineEnd, cwd }
+}

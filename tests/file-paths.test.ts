@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { findPaths, parseFileRef } from '../shared/utils/filePaths'
 
-const paths = (t: string, whole = false) => findPaths(t, { whole }).map(f => [f.path, f.line])
+const paths = (t: string, whole = false) => findPaths(t, { whole }).map((f) => [f.path, f.line])
 
 describe('findPaths', () => {
   it.each([
     ['foo.ts:12:3', true, [['foo.ts', 12]]],
     ['see src/a.ts.', false, [['src/a.ts', undefined]]],
     ['(src/a.ts)', false, [['src/a.ts', undefined]]],
-    ['open ~/x and ./y/z.ts#L4-L9', false, [['~/x', undefined], ['./y/z.ts', 4]]],
+    [
+      'open ~/x and ./y/z.ts#L4-L9',
+      false,
+      [
+        ['~/x', undefined],
+        ['./y/z.ts', 4],
+      ],
+    ],
     ['https://x/y', false, []],
     ['www.x.com/a', false, []],
     ['//c', false, []],
@@ -41,7 +48,17 @@ describe('parseFileRef', () => {
     ['/abs/a.ts:3:1', { path: '/abs/a.ts', line: 3 }],
     ['~/x.md', { path: '~/x.md' }],
     ['a%20b.ts', { path: 'a b.ts' }],
-    ['#intro', null], ['https://x', null], ['//cdn/x', null], ['mailto:a@b', null], ['?q=1', null],
-    ['javascript:alert(1)', null], ['C:/x', null], ['', null], ['/', null], ['~', null], ['.', null], ['..', null],
+    ['#intro', null],
+    ['https://x', null],
+    ['//cdn/x', null],
+    ['mailto:a@b', null],
+    ['?q=1', null],
+    ['javascript:alert(1)', null],
+    ['C:/x', null],
+    ['', null],
+    ['/', null],
+    ['~', null],
+    ['.', null],
+    ['..', null],
   ])('%s', (s, want) => expect(parseFileRef(s)).toEqual(want))
 })

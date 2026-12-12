@@ -12,8 +12,5 @@ export interface ThinkingModel {
 export const thinkingLevels = (model: ThinkingModel): string[] => {
   if (!model.reasoning) return ['off']
   const map = model.thinkingLevelMap ?? {}
-  return [
-    ...BASE.filter((l) => map[l] !== null),
-    ...OPT_IN.filter((l) => typeof map[l] === 'string'),
-  ]
+  return [...BASE.filter((l) => map[l] !== null), ...OPT_IN.filter((l) => typeof map[l] === 'string')]
 }

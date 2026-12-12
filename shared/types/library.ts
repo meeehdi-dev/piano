@@ -13,6 +13,13 @@ export interface LibraryItem {
   error?: string
 }
 /** POST /api/prompts (`name` required) and PUT /api/prompts/:name. */
-export interface LibraryInput { name?: string; description: string; body: string }
+export interface LibraryInput {
+  name?: string
+  description: string
+  body: string
+}
 /** POST /api/skills (`name` required) and PUT /api/skills/:name (`name` ignored): the whole SKILL.md. */
-export interface SkillInput { name?: string; text: string }
+export interface SkillInput {
+  name?: string
+  text: string
+}

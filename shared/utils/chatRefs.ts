@@ -3,7 +3,9 @@ export type FoundChat = { id: string; start: number; end: number }
 const ID = '[A-Za-z0-9][A-Za-z0-9._-]{0,99}'
 const CHAT_REF = new RegExp(`<#chat:(${ID})>`, 'g')
 const BARE_ID = new RegExp(`^${ID}$`)
-const FROM = new RegExp(`^\\[from <#chat:(${ID})> "[^\\n]*" in ([^\\n]*) \\(an agent, not the owner\\); reply with send_chat chat="\\1"\\]\\n\\n`)
+const FROM = new RegExp(
+  `^\\[from <#chat:(${ID})> "[^\\n]*" in ([^\\n]*) \\(an agent, not the owner\\); reply with send_chat chat="\\1"\\]\\n\\n`,
+)
 
 export const chatToken = (id: string) => `<#chat:${id}>`
 

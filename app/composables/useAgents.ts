@@ -4,7 +4,11 @@ import type { Agent, AgentInput } from '#shared/types/agent'
 export const useAgents = () => {
   const agents = useState<Agent[]>('agents', () => [])
   const refresh = async () => {
-    try { agents.value = await $fetch<Agent[]>('/api/agents') } catch { /* keep the stale list */ }
+    try {
+      agents.value = await $fetch<Agent[]>('/api/agents')
+    } catch {
+      /* keep the stale list */
+    }
   }
   const create = async (body: AgentInput) => {
     const a = await $fetch<Agent>('/api/agents', { method: 'POST', body })
@@ -22,9 +26,13 @@ export const useAgents = () => {
   }
   /** Optimistic: `ids` = the agents in the new order. */
   const reorder = async (ids: string[]) => {
-    const by = new Map(agents.value.map(a => [a.id, a]))
-    agents.value = ids.flatMap(id => by.get(id) ?? [])
-    try { await $fetch('/api/agents/order', { method: 'PUT', body: { ids } }) } catch { useToast().add({ title: 'Could not reorder agents', color: 'error' }) }
+    const by = new Map(agents.value.map((a) => [a.id, a]))
+    agents.value = ids.flatMap((id) => by.get(id) ?? [])
+    try {
+      await $fetch('/api/agents/order', { method: 'PUT', body: { ids } })
+    } catch {
+      useToast().add({ title: 'Could not reorder agents', color: 'error' })
+    }
     await refresh()
   }
   return { agents, refresh, create, update, remove, reorder }

@@ -3,7 +3,16 @@ import type { Editor } from '@tiptap/core'
 import type { ChatModel } from '#shared/types/chat'
 import type { MarkdownLike } from '~/utils/composer-editor'
 
-const props = withDefaults(defineProps<{ status?: 'ready' | 'submitted' | 'streaming'; disabled?: boolean; error?: string; history?: string[]; dequeue?: boolean }>(), { status: 'ready', history: () => [] })
+const props = withDefaults(
+  defineProps<{
+    status?: 'ready' | 'submitted' | 'streaming'
+    disabled?: boolean
+    error?: string
+    history?: string[]
+    dequeue?: boolean
+  }>(),
+  { status: 'ready', history: () => [] },
+)
 const emit = defineEmits<{ submit: []; stop: []; dequeue: []; command: [name: 'new'] }>()
 // RAW markdown with full temp paths: what is submitted, drafted and recalled from history.
 const text = defineModel<string>({ default: '' })
@@ -17,12 +26,19 @@ const md = () => (editor() as unknown as { markdown: MarkdownLike }).markdown
 let lastEmitted = text.value
 const track = useTrack()
 let nav = -1 // ArrowUp/Down prompt history index, -1 = not browsing
-watch(() => props.history, (h) => { if (nav >= 0) nav = h.indexOf(text.value) }) // keep place when the list refreshes
+watch(
+  () => props.history,
+  (h) => {
+    if (nav >= 0) nav = h.indexOf(text.value)
+  },
+) // keep place when the list refreshes
 
 const paths = ref<string[]>([]) // attachment paths in the doc, in order, no repeats
 function refresh() {
   const found = new Set<string>()
-  editor()?.state.doc.descendants((n) => { if (n.type.name === 'attachment') found.add(n.attrs.path) })
+  editor()?.state.doc.descendants((n) => {
+    if (n.type.name === 'attachment') found.add(n.attrs.path)
+  })
   paths.value = [...found]
 }
 
@@ -59,18 +75,26 @@ function onHistory(dir: 'up' | 'down') {
 }
 
 // Slash commands piano handles itself; anything else (e.g. pi's own /commands) is sent as typed.
-const commands = [{ kind: 'command', name: 'new', label: '/new', description: 'Start a new chat', icon: 'i-lucide-square-pen' }] as const
+const commands = [
+  { kind: 'command', name: 'new', label: '/new', description: 'Start a new chat', icon: 'i-lucide-square-pen' },
+] as const
 function runCommand(name: 'new') {
   text.value = ''
   emit('command', name)
 }
-const handlers = { command: { canExecute: () => true, isActive: () => false, execute: (_e: Editor, item: { name: 'new' }) => ({ run: () => runCommand(item.name) }) } }
+const handlers = {
+  command: {
+    canExecute: () => true,
+    isActive: () => false,
+    execute: (_e: Editor, item: { name: 'new' }) => ({ run: () => runCommand(item.name) }),
+  },
+}
 // Only a `/` at the very start of the message opens the menu.
 const menuRoot = () => document.body // outside the scrolling wrapper, so the menu isn't clipped
 const suggestion = { allow: ({ range }: { range: { from: number } }) => range.from === 1 }
 
 function onSubmit() {
-  const cmd = commands.find(c => text.value.trim() === c.label)
+  const cmd = commands.find((c) => text.value.trim() === c.label)
   if (cmd) return runCommand(cmd.name)
   if (!uploading.value.length) emit('submit')
 }
@@ -87,13 +111,20 @@ function insertAttachment(path: string) {
   if (!e) return
   const { $from, $to } = e.state.selection
   if (e.isActive('codeBlock')) return void e.chain().focus().insertContent(path).run()
-  const before = $from.parentOffset > 0 && !/\s/.test($from.parent.textBetween($from.parentOffset - 1, $from.parentOffset, undefined, '\0'))
-  const after = $to.parentOffset >= $to.parent.content.size || !/\s/.test($to.parent.textBetween($to.parentOffset, $to.parentOffset + 1, undefined, '\0'))
-  e.chain().focus().insertContent([
-    ...before ? [{ type: 'text', text: ' ' }] : [],
-    { type: 'attachment', attrs: { path } },
-    ...after ? [{ type: 'text', text: ' ' }] : [],
-  ]).run()
+  const before =
+    $from.parentOffset > 0 &&
+    !/\s/.test($from.parent.textBetween($from.parentOffset - 1, $from.parentOffset, undefined, '\0'))
+  const after =
+    $to.parentOffset >= $to.parent.content.size ||
+    !/\s/.test($to.parent.textBetween($to.parentOffset, $to.parentOffset + 1, undefined, '\0'))
+  e.chain()
+    .focus()
+    .insertContent([
+      ...(before ? [{ type: 'text', text: ' ' }] : []),
+      { type: 'attachment', attrs: { path } },
+      ...(after ? [{ type: 'text', text: ' ' }] : []),
+    ])
+    .run()
 }
 
 // Tile ✕: drop the first chip with that path plus one adjacent space (after, else before).
@@ -116,25 +147,31 @@ function removeAttachment(path: string) {
 }
 
 async function upload(files: File[]) {
-  await Promise.all(files.map(async (f) => {
-    const id = nextId++
-    uploading.value.push({ id, name: f.name || 'image.png' })
-    try {
-      const { path } = await uploadFile(f)
-      insertAttachment(path)
-    } catch (e) {
-      toast.add({ title: `Couldn't attach ${f.name || 'file'}`, description: e instanceof Error ? e.message : undefined, color: 'error' })
-    } finally {
-      uploading.value = uploading.value.filter(u => u.id !== id)
-    }
-  }))
+  await Promise.all(
+    files.map(async (f) => {
+      const id = nextId++
+      uploading.value.push({ id, name: f.name || 'image.png' })
+      try {
+        const { path } = await uploadFile(f)
+        insertAttachment(path)
+      } catch (e) {
+        toast.add({
+          title: `Couldn't attach ${f.name || 'file'}`,
+          description: e instanceof Error ? e.message : undefined,
+          color: 'error',
+        })
+      } finally {
+        uploading.value = uploading.value.filter((u) => u.id !== id)
+      }
+    }),
+  )
 }
 
 // Files upload; text/plain goes through pasteText (formatted when lossless, else literal); HTML-only pastes are dropped.
 const editorProps = {
   attributes: { enterkeyhint: 'send', 'aria-label': 'Message', 'aria-multiline': 'true' },
   handlePaste(view: unknown, e: ClipboardEvent) {
-    const files = [...e.clipboardData?.files ?? []]
+    const files = [...(e.clipboardData?.files ?? [])]
     if (files.length) {
       e.preventDefault()
       void upload(files)
@@ -145,7 +182,10 @@ const editorProps = {
     const id = e.clipboardData?.getData('text/plain').trim()
     if (e2 && id && !e2.isActive('codeBlock') && chatTitle(id) !== undefined) {
       e.preventDefault()
-      return e2.commands.insertContent([{ type: 'chatRef', attrs: { id } }, { type: 'text', text: ' ' }])
+      return e2.commands.insertContent([
+        { type: 'chatRef', attrs: { id } },
+        { type: 'text', text: ' ' },
+      ])
     }
     if (e2 && e.clipboardData?.getData('text/plain')) return pasteText(e2)(view, e)
     e.preventDefault()
@@ -165,12 +205,12 @@ const editorProps = {
 
 function onDrop(e: DragEvent) {
   dragging.value = false
-  upload([...e.dataTransfer?.files ?? []])
+  upload([...(e.dataTransfer?.files ?? [])])
 }
 
 function onPick(e: Event) {
   const input = e.target as HTMLInputElement
-  upload([...input.files ?? []])
+  upload([...(input.files ?? [])])
   input.value = ''
 }
 
@@ -179,19 +219,35 @@ const nuxtApp = useNuxtApp()
 const scope = effectScope()
 type FileState = 'unknown' | 'ok' | 'missing'
 const states = shallowReactive(new Map<string, ComputedRef<FileState>>()) // reactive so chips update when a state arrives
-watch(paths, (ps) => {
-  for (const p of ps) {
-    if (!states.has(p)) states.set(p, nuxtApp.runWithContext(() => scope.run(() => useFileState(p))!) as ComputedRef<FileState>)
-  }
-}, { immediate: true })
+watch(
+  paths,
+  (ps) => {
+    for (const p of ps) {
+      if (!states.has(p))
+        states.set(p, nuxtApp.runWithContext(() => scope.run(() => useFileState(p))!) as ComputedRef<FileState>)
+    }
+  },
+  { immediate: true },
+)
 const isMissing = (p: string) => states.get(p)?.value === 'missing'
 const { chats } = useChats()
-const chatTitle = (id: string) => { const c = chats.value.find(x => x.id === id); return c && (c.title || 'New chat') }
-const extensions = composerExtensions({ onSubmit, onHistory, isMissing, chatTitle, onDequeue: () => props.dequeue ? (emit('dequeue'), true) : false })
-const tiles = computed(() => paths.value.flatMap((p) => {
-  const file = parseAttachmentPath(p)
-  return file ? [{ file, missing: isMissing(p) }] : []
-}))
+const chatTitle = (id: string) => {
+  const c = chats.value.find((x) => x.id === id)
+  return c && (c.title || 'New chat')
+}
+const extensions = composerExtensions({
+  onSubmit,
+  onHistory,
+  isMissing,
+  chatTitle,
+  onDequeue: () => (props.dequeue ? (emit('dequeue'), true) : false),
+})
+const tiles = computed(() =>
+  paths.value.flatMap((p) => {
+    const file = parseAttachmentPath(p)
+    return file ? [{ file, missing: isMissing(p) }] : []
+  }),
+)
 
 // Grow with the content up to half the window; the wrapper's height transitions.
 function fit() {
@@ -202,23 +258,30 @@ function fit() {
     contentH: e.view.dom.offsetHeight,
     maxH: window.innerHeight / 2,
     selEnd: e.state.selection.to,
-    len: e.state.doc.content.size - 1
+    len: e.state.doc.content.size - 1,
   })
   el.style.height = `${height}px`
   if (pin) el.scrollTop = el.scrollHeight
 }
 
-watch(() => props.disabled, d => editor()?.setEditable(!d))
-watch(() => ed.value?.editor, (e, _, onCleanup) => {
-  if (!e) return
-  if (text.value) load(text.value)
-  else refresh()
-  if (!props.disabled) e.commands.focus('end')
-  fit()
-  const ro = new ResizeObserver(fit)
-  ro.observe(e.view.dom)
-  onCleanup(() => ro.disconnect())
-}, { immediate: true })
+watch(
+  () => props.disabled,
+  (d) => editor()?.setEditable(!d),
+)
+watch(
+  () => ed.value?.editor,
+  (e, _, onCleanup) => {
+    if (!e) return
+    if (text.value) load(text.value)
+    else refresh()
+    if (!props.disabled) e.commands.focus('end')
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(e.view.dom)
+    onCleanup(() => ro.disconnect())
+  },
+  { immediate: true },
+)
 onMounted(() => window.addEventListener('resize', fit))
 onBeforeUnmount(() => {
   scope.stop()
@@ -239,22 +302,49 @@ onBeforeUnmount(() => {
       <template v-if="tiles.length || uploading.length" #header>
         <ul class="flex flex-wrap gap-3 pb-2">
           <li v-for="t in tiles" :key="t.file.path" class="relative flex w-16 flex-col gap-1">
-            <div class="grid size-16 place-items-center overflow-hidden rounded-md bg-(--ui-bg-panel)" :class="t.missing && 'bg-error/20 text-error'">
+            <div
+              class="grid size-16 place-items-center overflow-hidden rounded-md bg-(--ui-bg-panel)"
+              :class="t.missing && 'bg-error/20 text-error'"
+            >
               <UIcon v-if="t.missing" name="i-lucide-triangle-alert" class="size-6" />
-              <img v-else-if="t.file.image" :src="uploadUrl(t.file.path)" :alt="t.file.name" class="size-full object-cover" @error="markMissing(t.file.path)">
+              <img
+                v-else-if="t.file.image"
+                :src="uploadUrl(t.file.path)"
+                :alt="t.file.name"
+                class="size-full object-cover"
+                @error="markMissing(t.file.path)"
+              />
               <UIcon v-else name="i-lucide-paperclip" class="size-6" />
             </div>
-            <span class="truncate text-center text-xs" :class="t.missing ? 'text-error' : 'text-muted'" :title="t.file.name">{{ t.missing ? 'File missing' : t.file.name }}</span>
-            <UButton icon="i-lucide-x" size="xs" color="neutral" variant="solid" class="absolute -right-1.5 -top-1.5 rounded-full" :aria-label="`Remove ${t.file.name}`" @click="removeAttachment(t.file.path)" />
+            <span
+              class="truncate text-center text-xs"
+              :class="t.missing ? 'text-error' : 'text-muted'"
+              :title="t.file.name"
+              >{{ t.missing ? 'File missing' : t.file.name }}</span
+            >
+            <UButton
+              icon="i-lucide-x"
+              size="xs"
+              color="neutral"
+              variant="solid"
+              class="absolute -right-1.5 -top-1.5 rounded-full"
+              :aria-label="`Remove ${t.file.name}`"
+              @click="removeAttachment(t.file.path)"
+            />
           </li>
           <li v-for="u in uploading" :key="u.id" class="flex w-16 flex-col gap-1">
-            <div class="grid size-16 place-items-center rounded-md bg-(--ui-bg-panel)"><UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-muted" /></div>
+            <div class="grid size-16 place-items-center rounded-md bg-(--ui-bg-panel)">
+              <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-muted" />
+            </div>
             <span class="truncate text-center text-xs text-muted" :title="u.name">{{ u.name }}</span>
           </li>
         </ul>
       </template>
       <template #body>
-        <div ref="wrap" class="max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none">
+        <div
+          ref="wrap"
+          class="max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none"
+        >
           <UEditor
             ref="ed"
             content-type="markdown"
@@ -271,16 +361,38 @@ onBeforeUnmount(() => {
             @update:model-value="onUpdate"
           >
             <template #default="{ editor: e }">
-              <UEditorSuggestionMenu :editor="e" :items="[...commands] as any" :suggestion="suggestion" :filter-fields="['name']" :append-to="menuRoot" :options="{ placement: 'top-start' }" />
+              <UEditorSuggestionMenu
+                :editor="e"
+                :items="[...commands] as any"
+                :suggestion="suggestion"
+                :filter-fields="['name']"
+                :append-to="menuRoot"
+                :options="{ placement: 'top-start' }"
+              />
             </template>
           </UEditor>
         </div>
       </template>
       <template #footer>
-        <UButton icon="i-lucide-paperclip" color="neutral" variant="ghost" aria-label="Attach files" class="mr-auto" @click="picker?.click()" />
-        <input ref="picker" type="file" multiple hidden @change="onPick">
+        <UButton
+          icon="i-lucide-paperclip"
+          color="neutral"
+          variant="ghost"
+          aria-label="Attach files"
+          class="mr-auto"
+          @click="picker?.click()"
+        />
+        <input ref="picker" type="file" multiple hidden @change="onPick" />
         <ChatModelPicker v-model="model" />
-        <UChatPromptSubmit :status="props.status" streaming-color="error" streaming-variant="soft" submitted-color="error" submitted-variant="soft" :disabled="(!text.trim() && props.status === 'ready') || uploading.length > 0" @stop="emit('stop')" />
+        <UChatPromptSubmit
+          :status="props.status"
+          streaming-color="error"
+          streaming-variant="soft"
+          submitted-color="error"
+          submitted-variant="soft"
+          :disabled="(!text.trim() && props.status === 'ready') || uploading.length > 0"
+          @stop="emit('stop')"
+        />
       </template>
     </UChatPrompt>
     <p v-if="error" class="mt-2 text-sm text-error" role="alert">{{ error }}</p>

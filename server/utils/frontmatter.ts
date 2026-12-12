@@ -1,10 +1,18 @@
 /** Tiny YAML-subset frontmatter: `key: value` scalars (plain, "json-quoted" or 'single'), lists (`[a, b]` or `- item` lines), `|` / `>` blocks. Values are strings or string[]. */
 export type FmValue = string | string[]
 export type FmAttrs = Record<string, FmValue>
-export class FrontmatterError extends Error {}
+class FrontmatterError extends Error {}
 
 const unquote = (v: string): string => {
-  if (v.startsWith('"')) { try { const s = JSON.parse(v); if (typeof s === 'string') return s } catch { /* fall through */ } throw new FrontmatterError(`Bad quoted value: ${v}`) }
+  if (v.startsWith('"')) {
+    try {
+      const s = JSON.parse(v)
+      if (typeof s === 'string') return s
+    } catch {
+      /* fall through */
+    }
+    throw new FrontmatterError(`Bad quoted value: ${v}`)
+  }
   if (v.startsWith("'") && v.endsWith("'") && v.length > 1) return v.slice(1, -1).replace(/''/g, "'")
   return v
 }
@@ -14,12 +22,20 @@ const inline = (v: string): FmValue => {
   const inner = v.slice(1, -1).trim()
   if (!inner) return []
   // split on commas outside double quotes
-  const out: string[] = []; let cur = ''; let q = false
+  const out: string[] = []
+  let cur = ''
+  let q = false
   for (let i = 0; i < inner.length; i++) {
     const c = inner[i]!
-    if (c === '\\' && q) { cur += c + (inner[++i] ?? ''); continue }
+    if (c === '\\' && q) {
+      cur += c + (inner[++i] ?? '')
+      continue
+    }
     if (c === '"') q = !q
-    if (c === ',' && !q) { out.push(cur); cur = '' } else cur += c
+    if (c === ',' && !q) {
+      out.push(cur)
+      cur = ''
+    } else cur += c
   }
   out.push(cur)
   return out.map((x) => unquote(x.trim()))
@@ -47,9 +63,17 @@ export const parseFrontmatter = (text: string, opts: { keys?: string[] } = {}): 
     const [, key, val] = m as unknown as [string, string, string]
     if (val === '' || /^[|>][+-]?$/.test(val)) {
       const block: string[] = []
-      while (i + 1 < end && (lines[i + 1]!.startsWith(' ') || lines[i + 1]!.startsWith('\t') || lines[i + 1]!.trim() === '' || lines[i + 1]!.startsWith('- '))) block.push(lines[++i]!)
+      while (
+        i + 1 < end &&
+        (lines[i + 1]!.startsWith(' ') ||
+          lines[i + 1]!.startsWith('\t') ||
+          lines[i + 1]!.trim() === '' ||
+          lines[i + 1]!.startsWith('- '))
+      )
+        block.push(lines[++i]!)
       const items = block.filter((l) => l.trim())
-      if (val === '' && items.length && items.every((l) => /^\s*- /.test(l))) attrs[key] = items.map((l) => unquote(l.replace(/^\s*- /, '').trim()))
+      if (val === '' && items.length && items.every((l) => /^\s*- /.test(l)))
+        attrs[key] = items.map((l) => unquote(l.replace(/^\s*- /, '').trim()))
       else if (val === '') attrs[key] = items.length ? items.map((l) => l.trim()).join(' ') : ''
       else {
         const pad = Math.min(...items.map((l) => /^\s*/.exec(l)![0].length), Infinity)
@@ -63,25 +87,35 @@ export const parseFrontmatter = (text: string, opts: { keys?: string[] } = {}): 
       attrs[key] = cont.length ? [val, ...cont].join(' ') : inline(val)
     }
   }
-  return { attrs, body: lines.slice(end + 1).join('\n').replace(/^\n+/, '').trimEnd() }
+  return {
+    attrs,
+    body: lines
+      .slice(end + 1)
+      .join('\n')
+      .replace(/^\n+/, '')
+      .trimEnd(),
+  }
 }
 
 // Plain scalars must survive parseFrontmatter unchanged; anything else is JSON-quoted.
-const needsQuote = (s: string) =>
-  s === '' || /^[\s"'[\]{}&*!|>%@`#,?:-]/.test(s) || /:(\s|$)|\s#|\s$|\n|\r/.test(s)
+const needsQuote = (s: string) => s === '' || /^[\s"'[\]{}&*!|>%@`#,?:-]/.test(s) || /:(\s|$)|\s#|\s$|\n|\r/.test(s)
 const scalar = (s: string) => (needsQuote(s) ? JSON.stringify(s) : s)
 
 /** `---` block + blank line + body. Empty-string / undefined attrs are omitted; lists are written inline. Body is written trimmed. */
 export const serializeFrontmatter = (attrs: Record<string, FmValue | undefined>, body: string): string => {
   const lines = Object.entries(attrs).flatMap(([k, v]) =>
-    v === undefined || v === '' ? [] : [`${k}: ${Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(', ')}]` : scalar(v)}`])
+    v === undefined || v === ''
+      ? []
+      : [`${k}: ${Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(', ')}]` : scalar(v)}`],
+  )
   const b = body.replace(/\r\n/g, '\n').replace(/^\n+/, '').trimEnd()
   return `---\n${lines.join('\n')}${lines.length ? '\n' : ''}---\n${b ? `\n${b}\n` : ''}`
 }
 
 export const frontmatterErrorText = (e: unknown): string => (e instanceof Error ? e.message : 'Unreadable file')
 
-const fmLine = (k: string, v: FmValue) => `${k}: ${Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(', ')}]` : scalar(v)}`
+const fmLine = (k: string, v: FmValue) =>
+  `${k}: ${Array.isArray(v) ? `[${v.map((x) => JSON.stringify(x)).join(', ')}]` : scalar(v)}`
 
 /** Edits only the given top-level keys (`undefined` removes one) and keeps every other line, comment and the line endings byte-identical.
  *  A key's continuation lines (indented, `- ` items, blank lines inside) go with it; new keys are appended before the closing `---`.
@@ -91,7 +125,10 @@ export const spliceFrontmatter = (text: string, set: Record<string, FmValue | un
   const t = text.slice(bom.length)
   const nl = t.includes('\r\n') ? '\r\n' : '\n'
   const cr = nl === '\r\n' ? '\r' : ''
-  const bodyText = (b: string) => { const x = b.replace(/\r\n/g, '\n').replace(/^\n+/, '').trimEnd(); return x ? `${nl}${x.replace(/\n/g, nl)}${nl}` : '' }
+  const bodyText = (b: string) => {
+    const x = b.replace(/\r\n/g, '\n').replace(/^\n+/, '').trimEnd()
+    return x ? `${nl}${x.replace(/\n/g, nl)}${nl}` : ''
+  }
   const lines = t.split('\n')
   if (!/^---[ \t]*\r?$/.test(lines[0]!)) {
     const add = Object.entries(set).flatMap(([k, v]) => (v === undefined ? [] : [fmLine(k, v)]))
@@ -114,5 +151,9 @@ export const spliceFrontmatter = (text: string, set: Record<string, FmValue | un
     else fm.push(...repl)
   }
   const head = [lines[0]!, ...fm, lines[end]!].join('\n')
-  return bom + head + (body === undefined ? (end + 1 < lines.length ? '\n' + lines.slice(end + 1).join('\n') : '') : nl + bodyText(body))
+  return (
+    bom +
+    head +
+    (body === undefined ? (end + 1 < lines.length ? '\n' + lines.slice(end + 1).join('\n') : '') : nl + bodyText(body))
+  )
 }

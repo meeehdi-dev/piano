@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { groupModels, isPiDefault, levelFor, shortName } from '../app/utils/modelLabel'
 
-const m = (name: string, levels: string[], reasoning = true) => ({ provider: 'p', modelId: 'x', name, reasoning, thinkingLevels: levels })
+const m = (name: string, levels: string[], reasoning = true) => ({
+  provider: 'p',
+  modelId: 'x',
+  name,
+  reasoning,
+  thinkingLevels: levels,
+})
 
 describe('modelLabel', () => {
   it('shortens names', () => {
@@ -16,25 +22,45 @@ describe('modelLabel', () => {
     expect(levelFor(m('B', ['off']), 'high', 'low')).toBe('off')
   })
   it('groups models by family', () => {
-    const o = (name: string, modelId: string, provider = 'anthropic') => ({ provider, modelId, name, reasoning: true, thinkingLevels: ['off'] })
+    const o = (name: string, modelId: string, provider = 'anthropic') => ({
+      provider,
+      modelId,
+      name,
+      reasoning: true,
+      thinkingLevels: ['off'],
+    })
     const list = [
-      o('Default (Claude Opus 5.5)', 'default'), o('Claude Opus 4.6', 'opus-4-6'), o('Claude Opus 5.5', 'opus-5-5'),
-      o('Claude Sonnet 4.5', 's45'), o('Claude Sonnet 5.5', 's55'), o('Claude Opus 5.1', 'opus-5-1'),
-      o('Claude Haiku 4.5', 'claude-haiku-4-5-20251001'), o('Claude Haiku 5.5', 'h55'),
+      o('Default (Claude Opus 5.5)', 'default'),
+      o('Claude Opus 4.6', 'opus-4-6'),
+      o('Claude Opus 5.5', 'opus-5-5'),
+      o('Claude Sonnet 4.5', 's45'),
+      o('Claude Sonnet 5.5', 's55'),
+      o('Claude Opus 5.1', 'opus-5-1'),
+      o('Claude Haiku 4.5', 'claude-haiku-4-5-20251001'),
+      o('Claude Haiku 5.5', 'h55'),
       o('Fable', 'fable'),
     ]
     const { top, other } = groupModels(list)
-    expect(top.map(x => x.modelId)).toEqual(['opus-5-5', 's55', 'h55', 'fable'])
-    expect(other.map(x => x.modelId)).toEqual(['default', 'opus-5-1', 'opus-4-6', 's45', 'claude-haiku-4-5-20251001'])
-    expect(list.filter(isPiDefault).map(x => x.modelId)).toEqual(['default'])
+    expect(top.map((x) => x.modelId)).toEqual(['opus-5-5', 's55', 'h55', 'fable'])
+    expect(other.map((x) => x.modelId)).toEqual(['default', 'opus-5-1', 'opus-4-6', 's45', 'claude-haiku-4-5-20251001'])
+    expect(list.filter(isPiDefault).map((x) => x.modelId)).toEqual(['default'])
   })
   it('keeps the family suffix after the version', () => {
-    const o = (name: string, modelId: string) => ({ provider: 'g', modelId, name, reasoning: true, thinkingLevels: ['off'] })
+    const o = (name: string, modelId: string) => ({
+      provider: 'g',
+      modelId,
+      name,
+      reasoning: true,
+      thinkingLevels: ['off'],
+    })
     const { top, other } = groupModels([
-      o('Gemini 2.5 Pro', 'pro'), o('Gemini 2.5 Flash', 'flash'), o('Gemini 2.0 Flash', 'flash-2'),
-      o('Sonnet 4.5', 's'), o('Sonnet 4.5 (1M)', 's1m'),
+      o('Gemini 2.5 Pro', 'pro'),
+      o('Gemini 2.5 Flash', 'flash'),
+      o('Gemini 2.0 Flash', 'flash-2'),
+      o('Sonnet 4.5', 's'),
+      o('Sonnet 4.5 (1M)', 's1m'),
     ])
-    expect(top.map(x => x.modelId)).toEqual(['pro', 'flash', 's', 's1m'])
-    expect(other.map(x => x.modelId)).toEqual(['flash-2'])
+    expect(top.map((x) => x.modelId)).toEqual(['pro', 'flash', 's', 's1m'])
+    expect(other.map((x) => x.modelId)).toEqual(['flash-2'])
   })
 })
