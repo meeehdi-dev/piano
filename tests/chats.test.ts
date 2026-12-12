@@ -1034,7 +1034,7 @@ describe('Chats: close worktree', () => {
   })
 })
 
-describe('Chats: context + limits', () => {
+describe('Chats: context', () => {
   const diag = (u: number) => ({
     diagnostics: [
       {
@@ -1058,15 +1058,6 @@ describe('Chats: context + limits', () => {
     expect((await Effect.runPromise(r.chats.get(ID))).context).toEqual({ tokens: 1234, autoCompact: true })
     writeFileSync(join(r.dir, 'settings.json'), JSON.stringify({ compaction: { enabled: false } }))
     expect((await Effect.runPromise(r.chats.get(ID))).context.autoCompact).toBe(false)
-    await r.close()
-  })
-
-  it('limits: newest reading across files wins', async () => {
-    const r = rig()
-    r.chatFile('c-old', user('u1', null, 'hi') + withLimit('2026-01-01T10:00:02.000Z', 0.1))
-    r.chatFile('c-new', user('u1', null, 'hi') + withLimit('2026-01-02T10:00:02.000Z', 0.7))
-    const l = await Effect.runPromise(r.chats.limits())
-    expect(l).toMatchObject({ at: Date.parse('2026-01-02T10:00:02.000Z'), fiveHour: { pct: 70, resetsAt: 1_000_000 } })
     await r.close()
   })
 })

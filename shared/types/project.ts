@@ -22,13 +22,6 @@ export interface ProjectReorder {
   paths: string[]
 } // PUT /api/projects/order → { ok: true }; every path once
 
-/** GET /api/status */
-export interface PianoStatus {
-  chatsCwd?: string
-  /** Newest Claude rate-limit reading across piano's chats. `pct` 0-100, times in epoch ms. */
-  limits?: { at: number; fiveHour?: { pct: number; resetsAt: number }; sevenDay?: { pct: number; resetsAt: number } }
-}
-
 /** GET /api/fs/list */
 export interface DirEntry {
   name: string

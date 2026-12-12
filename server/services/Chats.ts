@@ -14,7 +14,7 @@ import type {
   ChatUpdate,
   ModelsResponse,
 } from '../../shared/types/chat'
-import { firstLine, pageOf, stripFrom, type RateLimit, type SessionView } from '../utils/sessionFile'
+import { firstLine, pageOf, stripFrom, type SessionView } from '../utils/sessionFile'
 import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
@@ -355,19 +355,6 @@ export const makeChats = (d: MakeChatsDeps) => {
       }
       return detail
     })
-
-  /** Newest rate-limit reading across the chats `list` scans (infos are cached by (size, mtime)). */
-  const limits = () =>
-    knownCwds.pipe(
-      Effect.flatMap((l) =>
-        Effect.forEach([...new Set(l.map((k) => k.cwd))], (c) => sessions.list(c), { concurrency: 4 }),
-      ),
-      Effect.map((all) => {
-        let best: RateLimit | undefined
-        for (const i of all.flat()) if (i.rateLimit && (!best || i.rateLimit.at > best.at)) best = i.rateLimit
-        return best
-      }),
-    )
 
   const entries = (id: string, beforeIn?: unknown, limit = 50): Effect.Effect<ChatEntriesPage, NotFound | BadRequest> =>
     Effect.gen(function* () {
@@ -1206,7 +1193,6 @@ export const makeChats = (d: MakeChatsDeps) => {
 
   return {
     list,
-    limits,
     get,
     entries,
     create,

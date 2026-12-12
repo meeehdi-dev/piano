@@ -237,7 +237,7 @@ describe('subagent persistence', () => {
   })
 })
 
-describe('context tokens + rate limit', () => {
+describe('context tokens', () => {
   const L = (o: object) => JSON.stringify(o) + '\n'
   const hdr = L({ type: 'session', version: 3, id: 's', timestamp: '2026-01-01T10:00:00.000Z', cwd: '/w' })
   let n = 0
@@ -291,28 +291,6 @@ describe('context tokens + rate limit', () => {
     expect(info(t).contextTokens).toBeNull()
     expect(info(t + a('k', { stopReason: 'error', usage: { totalTokens: 5 } }, 'b')).contextTokens).toBeNull()
     expect(info(t + a('k', { usage: { totalTokens: 42 } }, 'b')).contextTokens).toBe(42)
-  })
-
-  it('parses the newest rate-limit diagnostic', () => {
-    n = 0
-    const d = (u5: number, u7: number) => [
-      { type: 'other' },
-      {
-        type: 'claude-code.rate-limit',
-        details: {
-          unifiedWindows: {
-            five_hour: { utilization: u5, resetsAt: 1000, status: 'allowed' },
-            seven_day: { utilization: u7, resetsAt: 2000, status: 'allowed' },
-          },
-        },
-      },
-    ]
-    const t = a(null, { diagnostics: d(0.1, 0.2) }, 'a') + a('a', { diagnostics: d(0.5, 0.25) }, 'b') + a('b', {}, 'c')
-    const r = info(t).rateLimit!
-    expect(r.at).toBe(Date.parse('2026-01-01T10:00:02.000Z'))
-    expect(r.fiveHour).toEqual({ pct: 50, resetsAt: 1_000_000 })
-    expect(r.sevenDay).toEqual({ pct: 25, resetsAt: 2_000_000 })
-    expect(info(a(null, {}, 'z')).rateLimit).toBeUndefined()
   })
 })
 

@@ -62,18 +62,6 @@ export interface SessionInfo {
   lastAssistantAt?: number
   /** Context tokens per pi's last valid assistant usage on the active branch; null after a compaction with no reply yet. */
   contextTokens: number | null
-  /** Newest `claude-code.rate-limit` diagnostic in the file (any branch). */
-  rateLimit?: RateLimit
-}
-
-interface RateWindow {
-  pct: number
-  /** Epoch ms. */ resetsAt: number
-}
-export interface RateLimit {
-  /** Epoch ms of the entry that carried it. */ at: number
-  fiveHour?: RateWindow
-  sevenDay?: RateWindow
 }
 
 export interface SessionView {
@@ -270,24 +258,6 @@ const contextTokensOf = (path: SessionEntry[]): number | null => {
   return 0
 }
 
-const rateLimitOf = (entries: SessionEntry[]): RateLimit | undefined => {
-  const win = (w: Json | undefined): RateWindow | undefined =>
-    w && typeof w.utilization === 'number' && typeof w.resetsAt === 'number'
-      ? { pct: w.utilization * 100, resetsAt: w.resetsAt * 1000 }
-      : undefined
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i]!
-    const diags = e.type === 'message' && Array.isArray(e.message?.diagnostics) ? e.message.diagnostics : []
-    for (let j = diags.length - 1; j >= 0; j--) {
-      const w = diags[j]?.type === 'claude-code.rate-limit' ? diags[j].details?.unifiedWindows : undefined
-      const fiveHour = win(w?.five_hour)
-      const sevenDay = win(w?.seven_day)
-      if (fiveHour || sevenDay)
-        return { at: ts(e.timestamp), ...(fiveHour ? { fiveHour } : {}), ...(sevenDay ? { sevenDay } : {}) }
-    }
-  }
-}
-
 const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage[]): SessionView['info'] => {
   const h = index.header
   if (!h) return null
@@ -314,7 +284,6 @@ const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage
   model ??= fallback
   const first = messages.find((m) => m.role === 'user')?.parts[0]
   const firstText = first?.type === 'text' ? firstLine(stripFrom(first.text)) : ''
-  const rateLimit = rateLimitOf(index.entries)
   return {
     id: h.id,
     cwd: h.cwd,
@@ -325,7 +294,6 @@ const infoOf = (index: SessionIndex, path: SessionEntry[], messages: ChatMessage
     updatedAt: ts(index.entries.at(-1)?.timestamp ?? h.timestamp),
     ...(lastAssistantAt ? { lastAssistantAt } : {}),
     contextTokens: contextTokensOf(path),
-    ...(rateLimit ? { rateLimit } : {}),
   }
 }
 

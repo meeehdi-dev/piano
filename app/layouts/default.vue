@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { ChatStatus, ChatSummary } from '#shared/types/chat'
-import type { PianoStatus } from '#shared/types/project'
 
 const { chats } = useChats()
 const nuxtApp = useNuxtApp()
@@ -29,38 +28,12 @@ onMounted(() => {
   void fetchGit()
 })
 
-const status = ref<PianoStatus>()
-const loadStatus = async () => {
-  status.value = await $fetch<PianoStatus>('/api/status').catch(() => undefined)
-}
-usePoll(loadStatus, 15000)
 const { muted, play } = useChime()
 let prev = new Map<string, ChatStatus>()
 watch(chats, (list) => {
   if (finished(prev, list).length) play()
   prev = new Map(list.map((c) => [c.id, c.status]))
 })
-const fmt = (t: number) => new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
-const windows = computed(() => {
-  const l = status.value?.limits
-  if (!l) return []
-  const now = Date.now()
-  return [
-    { label: '5h', icon: 'i-lucide-clock', w: l.fiveHour },
-    { label: '7d', icon: 'i-lucide-calendar', w: l.sevenDay },
-  ].flatMap(({ label, icon, w }) =>
-    w && w.resetsAt >= now
-      ? [{ label, icon, left: Math.round(remaining(w.pct)), until: timeLeft(w.resetsAt, now), resetsAt: w.resetsAt }]
-      : [],
-  )
-})
-const limitsTip = computed(
-  () =>
-    `Claude usage, as of ${fmt(status.value?.limits?.at ?? 0)}` +
-    windows.value
-      .map((w) => `\n${w.label} ${w.left}% left (used ${100 - w.left}%), resets ${fmt(w.resetsAt)}`)
-      .join(''),
-)
 const route = useRoute()
 const newIn = (k: 'project' | 'agent' | 'worktree', v: string) => route.path === '/' && route.query[k] === v
 const projectTo = (p: { path: string }) => `/?project=${encodeURIComponent(p.path)}`
@@ -552,7 +525,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
         </nav>
       </template>
       <template #footer="{ collapsed }">
-        <div class="w-full items-center gap-2" :class="collapsed ? 'flex flex-col' : 'grid grid-cols-[auto_1fr_auto]'">
+        <div class="w-full items-center gap-2" :class="collapsed ? 'flex flex-col' : 'flex justify-between'">
           <UTooltip :text="muted ? 'Unmute sound' : 'Mute sound'" :content="{ side: collapsed ? 'right' : 'top' }">
             <UButton
               :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
@@ -563,37 +536,6 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               @click="muted = !muted"
             />
           </UTooltip>
-          <div v-if="windows.length || !collapsed" class="flex justify-center">
-            <template v-if="windows.length">
-              <UTooltip v-if="collapsed" :content="{ side: 'right' }">
-                <UIcon name="i-lucide-gauge" class="size-4 text-muted" role="img" aria-label="Claude usage" />
-                <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
-              </UTooltip>
-              <UTooltip v-else>
-                <span class="flex min-w-0 items-center gap-2 text-xs tabular-nums text-muted">
-                  <span
-                    v-for="w in windows"
-                    :key="w.label"
-                    class="flex items-center gap-1"
-                    :aria-label="`${w.label}: ${w.left}% left, resets in ${w.until}`"
-                  >
-                    <UIcon :name="w.icon" class="size-5 shrink-0" aria-hidden="true" />
-                    <span class="flex min-w-20 flex-col gap-0.5 text-center">
-                      <span class="whitespace-nowrap" aria-hidden="true">{{ w.until }} · {{ w.left }}%</span>
-                      <UProgress
-                        :model-value="w.left"
-                        size="xs"
-                        :color="remainingColor(w.left)"
-                        :aria-label="`${w.label} remaining`"
-                        :ui="{ base: 'bg-accented' }"
-                      />
-                    </span>
-                  </span>
-                </span>
-                <template #content><span class="whitespace-pre-line">{{ limitsTip }}</span></template>
-              </UTooltip>
-            </template>
-          </div>
           <div class="flex items-center gap-1">
             <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
               <UButton
