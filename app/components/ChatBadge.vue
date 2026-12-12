@@ -18,7 +18,7 @@ const open = () => {
     <button
       type="button"
       :aria-label="`Open ${title}`"
-      class="flex h-6 shrink-0 items-center rounded-md bg-(--ui-bg-base) px-1.5 hover:bg-elevated"
+      class="flex h-5 shrink-0 items-center rounded-md bg-(--ui-bg-base) px-1.5 hover:bg-elevated"
       @click.stop.prevent="open"
     >
       <ChatStatusDot :status="chat.status" :icon="chat.icon" />

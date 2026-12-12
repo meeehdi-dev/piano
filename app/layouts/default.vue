@@ -347,7 +347,17 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         ><UIcon
                           :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`"
                           class="size-4 shrink-0"
+                          :class="(projectChats(p.path).length || worktreesOf(p.path).length) && 'cursor-pointer'"
                           aria-hidden="true"
+                          @click="
+                            (e: MouseEvent) => {
+                              // mouse shortcut for the strip/badge, which stay the keyboard path
+                              if (!projectChats(p.path).length && !worktreesOf(p.path).length) return
+                              e.preventDefault()
+                              e.stopPropagation()
+                              toggle(`project:${p.path}`)
+                            }
+                          "
                         /><span class="truncate">{{ p.name }}</span>
                         <GitStat
                           v-if="p.git && gitStats[p.path]"
@@ -429,7 +439,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                               <button
                                 type="button"
                                 :aria-label="`branch ${wtName(w)}, worktree removed`"
-                                class="inline-flex min-h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs text-dimmed"
+                                class="inline-flex h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 text-xs text-dimmed"
                               >
                                 removed
                               </button>

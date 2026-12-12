@@ -63,7 +63,7 @@ const split = (p: string) => {
       type="button"
       :title="tip"
       :aria-label="tip"
-      class="inline-flex min-h-5 min-w-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 py-0.5 text-xs tabular-nums text-muted shrink-999"
+      class="inline-flex h-5 min-w-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 text-xs tabular-nums text-muted shrink-999"
       @click.stop.prevent
     >
       <span aria-hidden="true" class="inline-flex min-w-0 max-w-full items-center gap-1">
