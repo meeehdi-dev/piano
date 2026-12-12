@@ -76,16 +76,13 @@ const projectLive = (path: string) => isCollapsed(`project:${path}`) ? live(proj
 const worktreeLive = (cwd: string) => isCollapsed(`worktree:${cwd}`) ? live(worktreeChats(cwd)) : []
 const agentLive = (a: { id: string }) => isCollapsed(`agent:${a.id}`) ? live(agentChats(a)) : []
 const chatsBadge = (list: ChatSummary[], name: string) => {
-  const shown = shownOf(list)
-  // No active chat: count them all (the branch only held the "more chats" search).
-  const n = shown || list.length
-  const what = shown ? 'active ' : ''
+  const n = shownOf(list)
   const blocked = list.filter(c => c.status === 'blocked').length
   const running = list.filter(c => c.status === 'running').length
   const note = [blocked && `${blocked} waiting`, running && `${running} running`].filter(Boolean).join(', ')
   return {
     n, status: blocked ? 'blocked' as const : running ? 'running' as const : undefined,
-    tip: `${n} ${what}${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
+    tip: `${n} active ${n === 1 ? 'chat' : 'chats'}${note && ` (${note})`}`,
     label: `Show ${n} ${n === 1 ? 'chat' : 'chats'} of ${name}${note && `, ${note}`}`,
   }
 }
@@ -178,7 +175,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         :aria-current="agentActive(a) ? 'page' : undefined"
                       ><UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ a.name }}</span>
                         <TreeBadge
-                          v-if="isCollapsed(`agent:${a.id}`) && agentChats(a).length" :id="`ag-${a.id}-badge`" icon="i-lucide-message-square"
+                          v-if="isCollapsed(`agent:${a.id}`) && chatsBadge(agentChats(a), a.name).n" :id="`ag-${a.id}-badge`" icon="i-lucide-message-square"
                           :count="chatsBadge(agentChats(a), a.name).n" :tip="chatsBadge(agentChats(a), a.name).tip" :label="chatsBadge(agentChats(a), a.name).label"
                           @click.stop.prevent="toggle(`agent:${a.id}`, `ag-${a.id}-strip`)"
                         />
@@ -226,7 +223,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       ><UIcon :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ p.name }}</span>
                         <GitStat v-if="p.git && gitStats[p.path]" :branch="gitStats[p.path]?.branch" :stat="gitStats[p.path]" :cwd="p.path" />
                         <TreeBadge
-                          v-if="isCollapsed(`project:${p.path}`) && (projectChats(p.path).length || worktreesOf(p.path).length)" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
+                          v-if="isCollapsed(`project:${p.path}`) && (projectBadge(p).n || worktreesOf(p.path).length)" :id="`pr-${p.path}-badge`" icon="i-lucide-message-square"
                           :count="projectBadge(p).n" :tip="projectBadge(p).tip" :label="projectBadge(p).label"
                           @click.stop.prevent="toggle(`project:${p.path}`, `pr-${p.path}-strip`)"
                         />
@@ -256,7 +253,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                         ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ wtName(w) }}</span>
                           <GitStat :branch="w.branch" :stat="gitStats[w.cwd]" :cwd="w.cwd" />
                           <TreeBadge
-                            v-if="isCollapsed(`worktree:${w.cwd}`) && worktreeChats(w.cwd).length" :id="`wt-${w.cwd}-badge`" icon="i-lucide-message-square"
+                            v-if="isCollapsed(`worktree:${w.cwd}`) && chatsBadge(worktreeChats(w.cwd), wtName(w)).n" :id="`wt-${w.cwd}-badge`" icon="i-lucide-message-square"
                             :count="chatsBadge(worktreeChats(w.cwd), wtName(w)).n" :tip="chatsBadge(worktreeChats(w.cwd), wtName(w)).tip" :label="chatsBadge(worktreeChats(w.cwd), wtName(w)).label"
                             @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
                           />
@@ -274,7 +271,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             </template>
                           </UPopover>
                           <TreeBadge
-                            v-if="isCollapsed(`worktree:${w.cwd}`) && worktreeChats(w.cwd).length" :id="`wt-${w.cwd}-badge`" icon="i-lucide-message-square"
+                            v-if="isCollapsed(`worktree:${w.cwd}`) && chatsBadge(worktreeChats(w.cwd), wtName(w)).n" :id="`wt-${w.cwd}-badge`" icon="i-lucide-message-square"
                             :count="chatsBadge(worktreeChats(w.cwd), wtName(w)).n" :tip="chatsBadge(worktreeChats(w.cwd), wtName(w)).tip" :label="chatsBadge(worktreeChats(w.cwd), wtName(w)).label"
                             @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
                           />
