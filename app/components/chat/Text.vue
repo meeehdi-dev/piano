@@ -52,7 +52,7 @@ onBeforeUnmount(() => {
     :streaming="streaming"
     :effects="effects"
     :components="streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge }"
-    class="min-w-0 space-y-2 break-words"
+    class="min-w-0 space-y-2 wrap-anywhere"
   />
-  <p v-else class="min-w-0 whitespace-pre-wrap break-words">{{ text }}</p>
+  <p v-else class="min-w-0 whitespace-pre-wrap wrap-anywhere">{{ text }}</p>
 </template>
