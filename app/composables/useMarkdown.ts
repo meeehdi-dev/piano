@@ -25,17 +25,27 @@ const fnv1a = (s: string) => {
 
 const isFn = (v: unknown): v is string => typeof v === 'string' && /^#?fn(ref)?-/.test(v)
 
-/** Images become links; footnote ids/hrefs get a per-content prefix so two messages never collide. Replaces nodes, never mutates. */
+/** Images become links; an inline code span holding only a URL gets wrapped in a link; footnote ids/hrefs get a per-content prefix so two messages never collide. Replaces nodes, never mutates. */
 const chatLinks = defineComarkPlugin(() => ({
   name: 'chat-links',
   post(state) {
     const nodes = state.tree.nodes
     const skip = state.reusableNodes?.length ?? 0
-    const plain = (n: Node): Node => {
+    const plain = (n: Node, inLink = false): Node => {
       if (!Array.isArray(n)) return n
       const [tag, attrs, ...kids] = n
       if (tag === 'img') return ['a', { href: attrs.src }, String(attrs.alt || attrs.src)]
-      return [tag, attrs, ...kids.map(plain)] as Node
+      if (tag === 'pre') return n
+      // no nested links
+      if (
+        !inLink &&
+        tag === 'code' &&
+        kids.length === 1 &&
+        typeof kids[0] === 'string' &&
+        /^https?:\/\/\S+$/i.test(kids[0])
+      )
+        return ['a', { href: kids[0] }, n]
+      return [tag, attrs, ...kids.map((k) => plain(k as Node, inLink || tag === 'a'))] as Node
     }
     const section = nodes.slice(skip).find((n) => Array.isArray(n) && n[0] === 'section' && n[1]?.class === 'footnotes')
     // shortcut: identical footnote lists in two messages share ids, upgrade to a message-id prefix if that shows up

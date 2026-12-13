@@ -61,6 +61,18 @@ describe('parseMarkdown', () => {
     expect(fn.every((l) => l[1].target === undefined)).toBe(true)
   })
 
+  it('links an inline code span that is only a URL, in a new tab, keeping the code', async () => {
+    const doc = await parseMarkdown('at `https://a.dev` and `curl https://b.dev` and [`https://c.dev`](https://d.dev)')
+    const links = tags(doc, 'a')
+    expect(links.map((l) => l[1].href)).toEqual(['https://a.dev', 'https://d.dev'])
+    expect(links[0]![1].target).toBe('_blank')
+    expect(links[0]![2][0]).toBe('code')
+  })
+
+  it('turns an image inside a link into a link too', async () => {
+    expect(tags(await parseMarkdown('[![alt](https://x/i.png)](https://l.dev)'), 'img')).toEqual([])
+  })
+
   it('renders footnotes with a prefixed id scheme and no hr', async () => {
     const doc = await parseMarkdown('Hi[^x]\n\n[^x]: the note')
     const ref = tags(doc, 'sup')[0]!
