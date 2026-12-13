@@ -92,26 +92,19 @@ const usageLine = (a: SubagentView) => {
             </template>
           </UCollapsible>
           <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
-          <template v-else>
-            <p v-if="a.skipped > 0" class="text-muted">… {{ a.skipped }} earlier items</p>
-            <!-- Absolute index: when the window slides, rows keep their own component (no status flash). -->
-            <template v-for="(it, j) in a.items" :key="a.skipped + j">
-              <ChatText
-                v-if="it.type === 'text'"
-                :text="it.text"
-                :streaming="false"
-                class="text-toned [&_*]:text-xs!"
-              />
-              <ChatToolCall
-                v-else
-                :tool="it"
-                :running="active(a.status) && it.result === undefined"
-                class="bg-(--ui-bg-panel)"
-                @open="childId = it.id"
-              />
-            </template>
-            <p v-if="!a.items.length && !a.skipped" class="text-muted">(no output)</p>
+          <p v-if="a.skipped > 0" class="text-muted">… {{ a.skipped }} earlier items</p>
+          <!-- Absolute index: when the window slides, rows keep their own component (no status flash). -->
+          <template v-for="(it, j) in a.items" :key="a.skipped + j">
+            <ChatText v-if="it.type === 'text'" :text="it.text" :streaming="false" class="text-toned [&_*]:text-xs!" />
+            <ChatToolCall
+              v-else
+              :tool="it"
+              :running="active(a.status) && it.result === undefined"
+              class="bg-(--ui-bg-panel)"
+              @open="childId = it.id"
+            />
           </template>
+          <p v-if="!a.error && !a.items.length && !a.skipped" class="text-muted">(no output)</p>
           <div
             class="mt-auto flex items-center gap-1.5 pt-1"
             :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
