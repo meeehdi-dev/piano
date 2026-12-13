@@ -62,7 +62,7 @@ const levelItems = computed<DropdownMenuItem[]>(() =>
         trailing-icon="i-lucide-chevron-down"
         :title="isDefault ? 'pi default' : undefined"
         :aria-label="`Model: ${label}${isDefault ? ', pi default' : ''}`"
-        :ui="{ label: 'truncate max-w-24 sm:max-w-64' }"
+        :ui="{ label: 'truncate max-w-24 sm:max-w-64', trailingIcon: 'max-sm:hidden' }"
         :label="label"
       />
       <template #item-label="{ item }">
@@ -77,6 +77,7 @@ const levelItems = computed<DropdownMenuItem[]>(() =>
         icon="i-lucide-brain"
         trailing-icon="i-lucide-chevron-down"
         :aria-label="`Thinking: ${level}`"
+        :ui="{ trailingIcon: 'max-sm:hidden' }"
         :label="level"
       />
     </UDropdownMenu>

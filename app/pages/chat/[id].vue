@@ -456,7 +456,7 @@ watch(
             <UButton label="Try again" color="neutral" variant="soft" @click="refreshNuxtData(`chat-${id}`)" />
           </div>
         </div>
-        <UContainer v-else class="w-full flex-1 py-4">
+        <UContainer v-else class="w-full flex-1 px-2 py-2 sm:px-6 sm:py-4 lg:px-8">
           <div v-if="above" class="sticky top-2 z-10 flex h-0 items-start justify-center">
             <UButton
               class="rounded-full shadow-xl shadow-black/10 dark:shadow-black/50"
@@ -473,7 +473,7 @@ watch(
             <UChatMessages
               :messages="rows"
               :status="chatStatus"
-              :user="{ variant: 'soft', ui: { actions: 'gap-1' } }"
+              :user="{ variant: 'soft', ui: { actions: 'gap-1', container: 'max-sm:max-w-[88%]' } }"
               :assistant="{ variant: 'naked' }"
               :should-auto-scroll="false"
               :should-scroll-to-bottom="false"
@@ -615,7 +615,9 @@ watch(
             aria-label="Jump to latest"
             @click="stick(true)"
           />
-          <UContainer class="w-full space-y-2 pb-[max(--spacing(4),env(safe-area-inset-bottom))]">
+          <UContainer
+            class="w-full space-y-2 px-2 sm:px-6 lg:px-8 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:pb-[max(--spacing(4),env(safe-area-inset-bottom))]"
+          >
             <pre
               v-for="[key, w] in widgetsAt('aboveEditor')"
               :key="key"

@@ -54,7 +54,8 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
     title="Settings"
     description="Edits pi's own config files."
     :ui="{
-      content: 'sm:h-[85dvh] sm:max-w-6xl',
+      content:
+        'sm:h-[85dvh] sm:max-w-6xl max-sm:inset-0 max-sm:size-full max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
       body: 'flex min-h-0 flex-col p-0 sm:p-0 md:flex-row',
     }"
   >
@@ -65,11 +66,11 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
           :items="items"
           orientation="vertical"
           highlight
-          :ui="{ list: 'max-md:grid max-md:grid-cols-2' }"
+          :ui="{ list: 'max-md:flex max-md:overflow-x-auto', link: 'shrink-0 whitespace-nowrap' }"
         />
       </nav>
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        <div class="min-h-0 flex-1 overflow-y-auto p-2 sm:p-6">
           <UCard
             variant="soft"
             :ui="{
@@ -102,7 +103,10 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
           </UCard>
         </div>
         <!-- Save bar slot: outside the scroll area, so it is always visible and never covers content. -->
-        <div id="settings-save" class="shrink-0 px-4 py-3 empty:hidden sm:px-6 sm:py-4" />
+        <div
+          id="settings-save"
+          class="shrink-0 px-4 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] empty:hidden sm:px-6 sm:pt-4 sm:pb-4"
+        />
       </div>
     </template>
   </UModal>

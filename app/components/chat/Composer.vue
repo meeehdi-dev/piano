@@ -253,14 +253,16 @@ const tiles = computed(() =>
 function fit() {
   const el = wrap.value
   const e = editor()
+  const maxH = (window.visualViewport?.height ?? window.innerHeight) / 2
   if (!el || !e) return
   const { height, pin } = fitComposer({
     contentH: e.view.dom.offsetHeight,
-    maxH: window.innerHeight / 2,
+    maxH,
     selEnd: e.state.selection.to,
     len: e.state.doc.content.size - 1,
   })
   el.style.height = `${height}px`
+  el.style.maxHeight = `${maxH}px`
   if (pin) el.scrollTop = el.scrollHeight
 }
 
@@ -282,10 +284,14 @@ watch(
   },
   { immediate: true },
 )
-onMounted(() => window.addEventListener('resize', fit))
+onMounted(() => {
+  window.addEventListener('resize', fit)
+  window.visualViewport?.addEventListener('resize', fit)
+})
 onBeforeUnmount(() => {
   scope.stop()
   window.removeEventListener('resize', fit)
+  window.visualViewport?.removeEventListener('resize', fit)
 })
 </script>
 
@@ -295,7 +301,7 @@ onBeforeUnmount(() => {
       v-model="text"
       class="[--ui-bg-field:var(--ui-bg-base)]"
       :class="dragging && 'bg-elevated'"
-      :ui="{ footer: 'w-full flex items-center justify-end gap-1' }"
+      :ui="{ root: 'max-sm:px-2 max-sm:py-1.5', footer: 'w-full flex items-center justify-end gap-1' }"
       :disabled="disabled"
       @submit="onSubmit"
     >
@@ -341,10 +347,7 @@ onBeforeUnmount(() => {
         </ul>
       </template>
       <template #body>
-        <div
-          ref="wrap"
-          class="max-h-[50dvh] overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none"
-        >
+        <div ref="wrap" class="overflow-y-auto transition-[height] duration-150 ease-out motion-reduce:transition-none">
           <UEditor
             ref="ed"
             content-type="markdown"
@@ -391,6 +394,7 @@ onBeforeUnmount(() => {
           submitted-color="error"
           submitted-variant="soft"
           :disabled="(!text.trim() && props.status === 'ready') || uploading.length > 0"
+          @mousedown.prevent
           @stop="emit('stop')"
         />
       </template>

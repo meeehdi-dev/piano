@@ -101,7 +101,8 @@ watch(raw, async (r) => {
     :title="name"
     :ui="{
       overlay: 'z-60',
-      content: 'z-60 sm:max-w-5xl',
+      content:
+        'z-60 sm:max-w-5xl max-sm:inset-0 max-sm:size-full max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
       header: 'gap-3 pt-5 pb-4',
       wrapper: 'min-w-0 flex-1 pe-4',
       description: 'mt-1.5',

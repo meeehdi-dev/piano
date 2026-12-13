@@ -54,7 +54,10 @@ defineShortcuts({
     v-model:open="open"
     :title="tool?.name"
     :description="toolLabel(tool?.args)"
-    :ui="{ overlay: z, content: `${z ?? ''} sm:max-w-5xl` }"
+    :ui="{
+      overlay: z,
+      content: `${z ?? ''} sm:max-w-5xl max-sm:inset-0 max-sm:size-full max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none`,
+    }"
   >
     <template #content="{ close }">
       <template v-if="tool">

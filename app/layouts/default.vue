@@ -28,6 +28,24 @@ onMounted(() => {
   void fetchGit()
 })
 
+// iOS pans the layout viewport when the keyboard opens instead of resizing it: size the fixed root to the visual viewport and translate it by the pan offset.
+onMounted(() => {
+  const vv = window.visualViewport
+  if (!vv) return
+  const sync = () => {
+    const s = document.documentElement.style
+    s.setProperty('--app-height', `${vv.height}px`)
+    s.setProperty('--app-top', `${vv.offsetTop}px`)
+  }
+  sync()
+  vv.addEventListener('resize', sync)
+  vv.addEventListener('scroll', sync)
+  onScopeDispose(() => {
+    vv.removeEventListener('resize', sync)
+    vv.removeEventListener('scroll', sync)
+  })
+})
+
 const { muted, play } = useChime()
 let prev = new Map<string, ChatStatus>()
 watch(chats, (list) => {
@@ -164,7 +182,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
 
 <template>
   <!-- Width and collapsed state persist in a cookie (as spk). -->
-  <UDashboardGroup unit="px" :storage-options="{ maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' }">
+  <UDashboardGroup
+    class="bottom-auto h-(--app-height,100dvh) translate-y-(--app-top,0px)"
+    unit="px"
+    :storage-options="{ maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' }"
+  >
     <UDashboardSidebar
       id="main"
       resizable
@@ -174,7 +196,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       :default-size="288"
       :collapsed-size="64"
       class="bg-(--ui-bg-base)"
-      :ui="{ body: 'gap-2 px-2 pt-0', header: 'justify-center px-2', footer: 'px-2', content: 'bg-(--ui-bg-base)' }"
+      :ui="{
+        body: 'gap-2 px-2 pt-0',
+        header: 'justify-center px-2',
+        footer: 'px-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))]',
+        content: 'bg-(--ui-bg-base)',
+      }"
     >
       <template #resize-handle="{ onMouseDown, onTouchStart, onDoubleClick, ui }">
         <UDashboardResizeHandle
@@ -273,7 +300,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             variant="ghost"
                             size="xs"
                             :aria-label="`Options for ${a.name}`"
-                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
                           />
                         </UDropdownMenu>
                       </div>
@@ -365,7 +392,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             variant="ghost"
                             size="xs"
                             :aria-label="`Options for ${p.name}`"
-                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100"
+                            class="lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100 lg:data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
                           />
                         </UDropdownMenu>
                       </div>

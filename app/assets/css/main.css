@@ -6,6 +6,12 @@
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+@media (width < 40rem) {
+  :root {
+    --ui-header-height: 3rem;
+  }
+}
+
 /* White text on amber-500 is ~2:1; amber-700 gives ~5:1. Dark mode keeps amber-400 with dark text. */
 :root {
   --ui-primary: var(--color-amber-700);
@@ -69,6 +75,11 @@
   }
   html {
     -webkit-tap-highlight-color: transparent;
+  }
+  /* App-like: no pull-to-refresh or rubber-band on the page; inner panels still scroll. */
+  html,
+  body {
+    overscroll-behavior: none;
   }
 }
 
