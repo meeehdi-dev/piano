@@ -8,6 +8,7 @@ import {
   composerProps,
   fenceLanguage,
   loadLang,
+  mentionDecorations,
   pasteText,
   shiftEnterKeydown,
   tableFromLines,
@@ -365,5 +366,19 @@ describe('code highlighting', () => {
     expect(d.map((x) => e.state.doc.textBetween(x.from, x.to)).join('')).toBe('{"a": 1}')
     expect(d.every((x) => x.to < e.state.doc.child(0).nodeSize)).toBe(true)
     expect(d[0].attrs.style).toContain('--shiki-dark')
+  })
+})
+
+describe('mentionDecorations', () => {
+  const known = (n: string) => ['piano', 'my repo'].includes(n.toLowerCase())
+  const marked = (md: string) => {
+    const doc = make(md).state.doc
+    return mentionDecorations(doc, known).map((d) => doc.textBetween(d.from, d.to))
+  }
+  it('marks known mentions, not in inline code', () => {
+    expect(marked('ask @piano and @"My repo" `@piano`')).toEqual(['@piano', '@"My repo"'])
+  })
+  it('skips code blocks', () => {
+    expect(marked('```\n@piano\n```')).toEqual([])
   })
 })

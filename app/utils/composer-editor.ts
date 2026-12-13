@@ -8,6 +8,7 @@ import { watchEffect } from 'vue'
 
 import { leadingPath, parseAttachmentPath, pathRe, tokenFor } from '../../shared/utils/attachments'
 import { chatToken, findChatRefs } from '../../shared/utils/chatRefs'
+import { mentionClass, mentionRanges } from './mentions'
 
 /** The two things of TipTap's MarkdownManager the composer uses. */
 export interface MarkdownLike {
@@ -331,6 +332,28 @@ const CodeHighlight = Extension.create({
   },
 })
 
+/** Inline decorations over the known `@mentions` in text, except in code. */
+export function mentionDecorations(doc: Editor['state']['doc'], isKnown: (name: string) => boolean): Decoration[] {
+  const out: Decoration[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name === 'codeBlock') return false
+    if (!node.isText || node.marks.some((m) => m.type.name === 'code')) return
+    for (const r of mentionRanges(node.text!, isKnown))
+      out.push(Decoration.Inline(pos + r.from, pos + r.to, { class: mentionClass }))
+  })
+  return out
+}
+
+/** Highlights known `@mentions` (UI only: the text is unchanged). */
+const MentionHighlight = Extension.create<{ isKnown: (name: string) => boolean }>({
+  name: 'mentionHighlight',
+  addOptions: () => ({ isKnown: () => false }),
+  addDecorations() {
+    const { isKnown } = this.options
+    return { shouldUpdate: ({ tr }) => tr.docChanged, create: ({ state }) => mentionDecorations(state.doc, isKnown) }
+  },
+})
+
 /** A pasted/uploaded file's path, shown as a `[name.ext]` chip and written as the bare path. */
 const Attachment = Node.create<{ isMissing?: (path: string) => boolean }, { labels: Map<string, string> }>({
   name: 'attachment',
@@ -556,7 +579,11 @@ const composerKeys = (o: ComposerKeyOptions) =>
 
 /** The extensions the composer adds on top of StarterKit (configured with `composerProps.starterKit`). */
 export const composerExtensions = (
-  o: ComposerKeyOptions & { isMissing?: (path: string) => boolean; chatTitle?: (id: string) => string | undefined },
+  o: ComposerKeyOptions & {
+    isMissing?: (path: string) => boolean
+    chatTitle?: (id: string) => string | undefined
+    isMention?: (name: string) => boolean
+  },
 ) => [
   RawText,
   HardBreak.extend({ renderMarkdown: () => '\n' }),
@@ -567,6 +594,7 @@ export const composerExtensions = (
   TaskList,
   TaskItem.configure({ nested: true }),
   CodeHighlight,
+  MentionHighlight.configure({ isKnown: (n) => o.isMention?.(n) ?? false }),
   composerKeys(o),
 ]
 

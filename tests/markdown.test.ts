@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createLiveParser, parseLiveMarkdown, parseMarkdown } from '../app/composables/useMarkdown'
+import {
+  createLiveParser,
+  parseLiveMarkdown,
+  parseMarkdown,
+  peekMarkdown,
+  setKnownMentions,
+} from '../app/composables/useMarkdown'
 
 const find = (n: any, pred: (n: any[]) => boolean, out: any[][] = []): any[][] => {
   if (Array.isArray(n)) {
@@ -198,6 +204,32 @@ describe('file links', () => {
       expect(refs(await parseMarkdown('```\n<#chat:abc>\n```'))).toHaveLength(0)
       expect(refs(await parseMarkdown('[<#chat:abc>](https://e.com)'))).toHaveLength(0)
       expect(refs(await parseMarkdown('`x <#chat:abc>`'))).toHaveLength(0)
+    })
+  })
+
+  describe('mentions', () => {
+    const spans = (doc: any) => tags(doc, 'span').filter((n) => String(n[1]?.class).includes('text-primary'))
+    it('wraps known mentions in a classed span that survives security(), not in code or links', async () => {
+      setKnownMentions(['piano', 'my repo'])
+      try {
+        const doc = await parseMarkdown('ask @piano and @"My repo" `@piano` [@piano](https://e.com) @nope a@piano.com')
+        expect(spans(doc).map((n) => n[2])).toEqual(['@piano', '@"My repo"'])
+        expect(spans(await parseMarkdown('```\n@piano\n```'))).toHaveLength(0)
+      } finally {
+        setKnownMentions([])
+      }
+    })
+    it('keeps the cache when the name set is unchanged (any order)', async () => {
+      setKnownMentions(['a', 'B'])
+      try {
+        await parseMarkdown('hello @a')
+        expect(setKnownMentions(['b', 'a'])).toBe(false)
+        expect(peekMarkdown('hello @a')).toBeDefined()
+        expect(setKnownMentions(['a'])).toBe(true)
+        expect(peekMarkdown('hello @a')).toBeUndefined()
+      } finally {
+        setKnownMentions([])
+      }
     })
   })
 })

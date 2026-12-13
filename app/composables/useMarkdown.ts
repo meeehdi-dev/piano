@@ -14,6 +14,7 @@ import taskList from 'comark/plugins/task-list'
 import { parseAttachmentPath, pathRe } from '../../shared/utils/attachments'
 import { findChatRefs, chatIdOf } from '../../shared/utils/chatRefs'
 import { findPaths, parseFileRef, type FileRef } from '../../shared/utils/filePaths'
+import { mentionClass, mentionRanges } from '../utils/mentions'
 import shiki from '@comark/plugin-shiki/core'
 
 const fnv1a = (s: string) => {
@@ -174,6 +175,59 @@ const chatRefs = defineComarkPlugin(() => ({
   },
 }))
 
+/** Names (lowercased) the sidebar and project lists know; set by the app, empty in tests. */
+let knownMentions: ReadonlySet<string> = new Set()
+let knownKey = ''
+/** Returns true when the name set changed (and the cache was dropped). */
+export const setKnownMentions = (names: Iterable<string>): boolean => {
+  const set = new Set([...names].map((n) => n.toLowerCase()))
+  const key = [...set].sort().join('\n')
+  if (key === knownKey) return false
+  knownKey = key
+  knownMentions = set
+  cache.clear() // cached trees were built with the old names
+  lastLive = undefined
+  return true
+}
+
+/** Known `@name` / `@"name"` in text become a highlighted span (UI only), not in code, links or file links. Replaces nodes, never mutates. */
+const mentions = defineComarkPlugin(() => ({
+  name: 'mentions',
+  post(state) {
+    if (!knownMentions.size) return
+    const nodes = state.tree.nodes
+    const skip = state.reusableNodes?.length ?? 0
+    const isKnown = (n: string) => knownMentions.has(n.toLowerCase())
+    const walk = (n: Node): Node | Node[] => {
+      if (typeof n === 'string') {
+        const found = mentionRanges(n, isKnown)
+        if (!found.length) return n
+        const out: Node[] = []
+        let at = 0
+        for (const f of found) {
+          if (f.from > at) out.push(n.slice(at, f.from))
+          out.push(['span', { class: mentionClass }, n.slice(f.from, f.to)] as Node)
+          at = f.to
+        }
+        if (at < n.length) out.push(n.slice(at))
+        return out
+      }
+      if (!Array.isArray(n)) return n
+      const [tag, attrs, ...kids] = n
+      if (tag === 'pre' || tag === 'code' || tag === 'a' || tag === 'file-link' || tag === 'chat-ref') return n
+      return [
+        tag,
+        attrs,
+        ...kids.flatMap((k) => {
+          const w = walk(k as Node)
+          return typeof k === 'string' ? (w as Node[]) : [w as Node]
+        }),
+      ] as Node
+    }
+    for (let i = skip; i < nodes.length; i++) nodes[i] = walk(nodes[i]!) as Node
+  },
+}))
+
 /** footnotes() expects `[^x]` as a span token that only components() emits (and components() also eats `[x]`, `:x`). This emits just that. */
 const footnoteRefs = defineComarkPlugin(() => ({
   name: 'footnote-refs',
@@ -203,6 +257,7 @@ const basePlugins = [
   attachments(),
   filePaths(),
   chatRefs(),
+  mentions(),
   externalLinks({ target: '_blank' }),
   security(),
 ]

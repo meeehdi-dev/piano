@@ -2,6 +2,7 @@
 import type { Editor } from '@tiptap/core'
 import type { ChatModel } from '#shared/types/chat'
 import type { MarkdownLike } from '~/utils/composer-editor'
+import { mentionItems, mentionToken } from '~/utils/mentions'
 
 const props = withDefaults(
   defineProps<{
@@ -83,6 +84,18 @@ function runCommand(name: 'new') {
   emit('command', name)
 }
 const handlers = {
+  mention: {
+    canExecute: () => true,
+    isActive: () => false,
+    execute: (e: Editor, item: { name: string }) => ({
+      run: () =>
+        e
+          .chain()
+          .focus()
+          .insertContent({ type: 'text', text: `${mentionToken(item.name)} ` })
+          .run(),
+    }),
+  },
   command: {
     canExecute: () => true,
     isActive: () => false,
@@ -91,6 +104,15 @@ const handlers = {
 }
 // Only a `/` at the very start of the message opens the menu.
 const menuRoot = () => document.body // outside the scrolling wrapper, so the menu isn't clipped
+// `@` mentions: sidebar agents, then projects (new_chat's targets); the sidebar keeps both lists fresh.
+const { agents } = useAgents()
+const { projects } = useProjects()
+const mentions = computed(() => mentionItems(agents.value, projects.value))
+const known = computed(() => new Set(mentions.value.map((i) => i.name.toLowerCase())))
+const mentionSuggestion = {
+  allow: ({ editor: e }: { editor: Editor }) => !e.isActive('code') && !e.isActive('codeBlock'),
+}
+watch(known, () => editor()?.commands.updateDecorations('mentionHighlight'))
 const suggestion = { allow: ({ range }: { range: { from: number } }) => range.from === 1 }
 
 function onSubmit() {
@@ -240,6 +262,7 @@ const extensions = composerExtensions({
   onHistory,
   isMissing,
   chatTitle,
+  isMention: (n: string) => known.value.has(n.toLowerCase()),
   onDequeue: () => (props.dequeue ? (emit('dequeue'), true) : false),
 })
 const tiles = computed(() =>
@@ -368,6 +391,16 @@ onBeforeUnmount(() => {
                 :editor="e"
                 :items="[...commands] as any"
                 :suggestion="suggestion"
+                :filter-fields="['name']"
+                :append-to="menuRoot"
+                :options="{ placement: 'top-start' }"
+              />
+              <UEditorSuggestionMenu
+                :editor="e"
+                char="@"
+                plugin-key="mentionMenu"
+                :items="mentions as any"
+                :suggestion="mentionSuggestion"
                 :filter-fields="['name']"
                 :append-to="menuRoot"
                 :options="{ placement: 'top-start' }"

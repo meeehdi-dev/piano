@@ -4,9 +4,22 @@ import type { MarkdownDocument } from 'comark'
 import AttachmentBadge from './AttachmentBadge.vue'
 import ChatRef from './ChatRef.vue'
 import FileLink from './FileLink.vue'
-import { createLiveParser, parseLiveMarkdown, parseMarkdown, peekMarkdown } from '~/composables/useMarkdown'
+import { mentionItems } from '~/utils/mentions'
+import {
+  createLiveParser,
+  parseLiveMarkdown,
+  parseMarkdown,
+  peekMarkdown,
+  setKnownMentions,
+} from '~/composables/useMarkdown'
 
 const props = withDefaults(defineProps<{ text: string; streaming?: boolean }>(), { streaming: false })
+
+// Known @mentions are highlighted; a changed list re-parses (setKnownMentions drops the cache).
+const { agents } = useAgents()
+const { projects } = useProjects()
+const names = computed(() => mentionItems(agents.value, projects.value).map((i) => i.name.toLowerCase()))
+setKnownMentions(names.value)
 
 const effects = [fade({ delay: 0, duration: 350, easing: 'ease-out' })]
 const live = createLiveParser()
@@ -39,6 +52,9 @@ async function parse() {
 }
 
 watch(() => [props.text, props.streaming] as const, parse)
+watch(names, (n) => {
+  if (setKnownMentions(n)) parse()
+})
 if (!tree.value && props.text) parse()
 onBeforeUnmount(() => {
   dead = true
