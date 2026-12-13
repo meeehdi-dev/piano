@@ -9,6 +9,7 @@ import {
   refreshIndex,
   sessionDirName,
   viewOf,
+  withOrphanAgents,
   type SessionInfo,
   type SessionIndex,
   type SessionView,
@@ -63,6 +64,15 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
         infos.set(file, { size: r.index.size, mtimeMs: r.index.mtimeMs, info })
         return info
       }
+      // Own small LRU for orphaned subagent children, so they never evict the followed chat from `cache`.
+      const kids = new Map<string, SessionIndex>()
+      const loadChild = async (f: string) => {
+        const r = await refreshIndex(f, kids.get(f))
+        kids.delete(f)
+        kids.set(f, r.index)
+        if (kids.size > MAX_CACHED) kids.delete(kids.keys().next().value!)
+        return r.index
+      }
       const dirFor = (cwd: string) => join(root, sessionDirName(cwd))
 
       const list: SessionsShape['list'] = (cwd) =>
@@ -93,14 +103,24 @@ export class Sessions extends Context.Service<Sessions, SessionsShape>()('piano/
               return f ? Effect.succeed(f) : Effect.fail(new NotFound({ message: 'Chat not found' }))
             }),
           ),
-        read: (file) => load(file).pipe(Effect.map((r) => ({ ...viewOf(r.index), index: r.index }))),
+        read: (file) =>
+          load(file).pipe(
+            Effect.flatMap((r) =>
+              Effect.promise(() => withOrphanAgents(file, viewOf(r.index), loadChild)).pipe(
+                Effect.map((v) => ({ ...v, index: r.index })),
+              ),
+            ),
+          ),
         follow: (file, prev) =>
           load(file).pipe(
-            Effect.map((r) => {
-              const view = viewOf(r.index)
-              const d = diffViews(prev, view, r.shrunk)
-              return { view, changed: d.changed, reset: d.reset }
-            }),
+            Effect.flatMap((r) =>
+              Effect.promise(() => withOrphanAgents(file, viewOf(r.index), loadChild)).pipe(
+                Effect.map((view) => {
+                  const d = diffViews(prev, view, r.shrunk)
+                  return { view, changed: d.changed, reset: d.reset }
+                }),
+              ),
+            ),
           ),
       }
     })

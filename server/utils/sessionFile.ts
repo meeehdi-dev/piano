@@ -1,6 +1,6 @@
-import { open, readdir, stat } from 'node:fs/promises'
+import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { subagentView } from './subagent'
 import { toolDiff } from './toolDiff'
 import type { ChatMessage, ChatModel, ChatPart } from '../../shared/types/chat'
@@ -337,4 +337,107 @@ export const listFiles = async (dir: string): Promise<string[]> => {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw e
   }
+}
+
+const exists = (f: string) =>
+  stat(f).then(
+    () => true,
+    () => false,
+  )
+const real = (f: string) => realpath(f).catch(() => f)
+
+/** Child session files of a call, like the subagent extension finds them. */
+const childFiles = async (parent: string, cwd: string, p: ToolPart, a: Json): Promise<string[]> => {
+  const dir = dirname(parent)
+  if (a.session) {
+    // Same rule as the extension: a resumed child must sit one level below the parent's dir.
+    const f = await real(resolve(cwd, String(a.session)))
+    return f.endsWith('.jsonl') && dirname(dirname(f)) === (await real(dir)) ? [f] : []
+  }
+  const count = Math.min(Number(a.chain?.length || a.tasks?.length || 1), 50)
+  const name = `${p.id.replace(/[^\w.-]/g, '_')}-`
+  const own = join(dir, basename(parent, '.jsonl'))
+  let sibs: string[] | undefined // read at most once per call
+  const out: string[] = []
+  for (let i = 0; i < count; i++) {
+    let found = join(own, `${name}${i}.jsonl`)
+    if (!(await exists(found))) {
+      // After /fork or /clone the parent file changes, so also look in sibling child dirs.
+      sibs ??= (await readdir(dir, { withFileTypes: true }).catch(() => []))
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+      for (const d of sibs) {
+        const c = join(dir, d, `${name}${i}.jsonl`)
+        if (await exists(c)) {
+          found = c
+          break
+        }
+      }
+    }
+    out.push(found)
+  }
+  return out
+}
+
+/** Loads a child file's index through the caller's cache; throws when unreadable. */
+export type LoadIndex = (file: string) => Promise<SessionIndex>
+
+const childResult = async (load: LoadIndex, file: string, agent: string, task: string, step?: number) => {
+  let index: SessionIndex
+  try {
+    index = await load(file)
+  } catch {
+    return undefined
+  }
+  const v = viewOf(index)
+  const msgs = v.path.flatMap((e) => (e.type === 'message' && e.message ? [e.message as Json] : []))
+  const last = msgs.findLast((m) => m.role === 'assistant')
+  // shortcut: an unfinished child reads as 'aborted'; fine as live state overrides it in piano, wrong only if pi runs the chat outside piano
+  const status = last?.stopReason === 'stop' ? 'completed' : last?.stopReason === 'error' ? 'failed' : 'aborted'
+  const model = v.info?.model
+  return { agent, task, status, messages: msgs, ...(step ? { step } : {}), ...(model ? { model: model.modelId } : {}) }
+}
+
+/**
+ * Subagent calls with no toolResult (pi killed mid-call) get `agents` rebuilt from the children's own session
+ * files. Returns new objects only where changed: `view` is WeakMap-cached and must not be mutated.
+ */
+export const withOrphanAgents = async <V extends { messages: ChatMessage[]; info: SessionView['info'] }>(
+  file: string,
+  view: V,
+  load: LoadIndex,
+): Promise<V> => {
+  const orphan = (p: ChatPart): p is ToolPart => p.type === 'tool' && p.name === 'subagent' && p.result === undefined
+  let changed = false
+  const messages = await Promise.all(
+    view.messages.map(async (m) => {
+      if (!m.parts.some(orphan)) return m
+      const parts = await Promise.all(
+        m.parts.map(async (p) => {
+          if (!orphan(p)) return p
+          const a: Json = p.args && typeof p.args === 'object' ? (p.args as Json) : {}
+          const files = await childFiles(file, view.info?.cwd ?? dirname(file), p, a)
+          const results = (
+            await Promise.all(
+              files.map((f, i) =>
+                childResult(
+                  load,
+                  f,
+                  String(a.chain?.[i]?.agent ?? a.tasks?.[i]?.agent ?? a.agent ?? ''),
+                  String(a.chain?.[i]?.task ?? a.tasks?.[i]?.task ?? a.task ?? ''),
+                  a.chain?.length ? i + 1 : undefined,
+                ),
+              ),
+            )
+          ).filter((r) => r !== undefined)
+          const agents = subagentView('subagent', { results }, p.id)
+          if (!agents?.length) return p
+          changed = true
+          return { ...p, agents }
+        }),
+      )
+      return { ...m, parts }
+    }),
+  )
+  return changed ? { ...view, messages } : view
 }

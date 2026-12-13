@@ -301,3 +301,92 @@ describe('firstLine', () => {
     expect(firstLine(' \n ')).toBe('')
   })
 })
+
+describe('orphaned subagent calls', () => {
+  const line = (o: unknown) => JSON.stringify(o) + '\n'
+  const parent = (args: unknown) =>
+    line({ type: 'session', id: 's1', cwd: '/w', timestamp: '2026-01-01T10:00:00.000Z' }) +
+    line({
+      type: 'message',
+      id: 'a1',
+      parentId: null,
+      timestamp: '2026-01-01T10:00:01.000Z',
+      message: { role: 'assistant', content: [{ type: 'toolCall', id: 'call/1', name: 'subagent', arguments: args }] },
+    })
+  const child =
+    line({ type: 'session', id: 'c1', cwd: '/w', timestamp: '2026-01-01T10:00:02.000Z' }) +
+    line({
+      type: 'message',
+      id: 'm1',
+      parentId: null,
+      timestamp: '2026-01-01T10:00:03.000Z',
+      message: {
+        role: 'assistant',
+        stopReason: 'stop',
+        content: [{ type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'ls' } }],
+      },
+    })
+  let cached: unknown
+  const run = async (file: string) => {
+    const s = Effect.runSync(
+      Effect.gen(function* () {
+        return yield* Sessions
+      }).pipe(Effect.provide(Sessions.layerWith(tmp()))),
+    )
+    const r = await Effect.runPromise(s.read(file))
+    cached = viewOf(r.index).messages[0]!.parts[0]
+    return r.messages[0]!.parts[0] as Extract<(typeof r.messages)[0]['parts'][0], { type: 'tool' }>
+  }
+
+  it('rebuilds agents from the child file, own dir then sibling dir', async () => {
+    const d = tmp()
+    const f = join(d, 'p.jsonl')
+    writeFileSync(f, parent({ agent: 'scout', task: 'look' }))
+    mkdirSync(join(d, 'p'))
+    writeFileSync(join(d, 'p', 'call_1-0.jsonl'), child)
+    const part = await run(f)
+    expect(part.result).toBeUndefined()
+    expect(cached).not.toHaveProperty('agents') // the cached view is not mutated
+    expect(part.agents).toMatchObject([
+      { agent: 'scout', task: 'look', status: 'completed', items: [{ name: 'bash' }] },
+    ])
+
+    const g = join(d, 'forked.jsonl') // child lives in the old parent's dir
+    writeFileSync(g, parent({ agent: 'scout', task: 'look' }))
+    expect((await run(g)).agents).toHaveLength(1)
+  })
+
+  it('uses a resumed session only inside a sibling child dir; no child file leaves the part alone', async () => {
+    const d = tmp()
+    const out = tmp()
+    writeFileSync(join(out, 'x.jsonl'), child)
+    mkdirSync(join(d, 'p'))
+    writeFileSync(join(d, 'p', 'r.jsonl'), child)
+    const bad = join(d, 'bad.jsonl')
+    writeFileSync(bad, parent({ agent: 'a', task: 't', session: join(out, 'x.jsonl') }))
+    expect((await run(bad)).agents).toBeUndefined()
+    const dots = join(d, 'dots.jsonl')
+    writeFileSync(join(d, 'x.jsonl'), child)
+    writeFileSync(dots, parent({ agent: 'a', task: 't', session: join(d, 'p', '..', 'x.jsonl') }))
+    expect((await run(dots)).agents).toBeUndefined()
+    const ok = join(d, 'ok.jsonl')
+    writeFileSync(ok, parent({ agent: 'a', task: 't', session: join(d, 'p', 'r.jsonl') }))
+    expect((await run(ok)).agents).toHaveLength(1)
+    const none = join(d, 'none.jsonl')
+    writeFileSync(none, parent({ agent: 'a', task: 't' }))
+    expect((await run(none)).agents).toBeUndefined()
+  })
+
+  it('chain: missing steps are skipped, steps keep their number', async () => {
+    const d = tmp()
+    const f = join(d, 'p.jsonl')
+    const chain = [1, 2, 3].map((n) => ({ agent: `a${n}`, task: `t${n}` }))
+    writeFileSync(f, parent({ chain }))
+    mkdirSync(join(d, 'p'))
+    for (const i of [0, 1]) writeFileSync(join(d, 'p', `call_1-${i}.jsonl`), child)
+    expect((await run(f)).agents).toMatchObject([
+      { agent: 'a1', step: 1 },
+      { agent: 'a2', step: 2 },
+    ])
+  })
+})
