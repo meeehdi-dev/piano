@@ -10,6 +10,8 @@ export default defineNuxtConfig({
   typescript: { strict: true },
   // Bind to loopback only; `tailscale serve` is the single way in (see README).
   devServer: { host: '127.0.0.1' },
+  // Vite dev blocks unknown Host headers; let the tailnet name through (access.ts still enforces PIANO_HOSTS).
+  vite: { server: { allowedHosts: ['.ts.net'] } },
   app: {
     head: {
       title: 'piano',
