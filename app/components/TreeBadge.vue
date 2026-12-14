@@ -17,8 +17,8 @@ defineProps<{ parts: { status: ChatStatus; count: number }[]; tip: string; label
     >
       <template v-for="(p, i) in parts" :key="p.status">
         <USeparator v-if="i" orientation="vertical" class="mx-0.5 h-3" />
-        <span class="inline-flex items-center gap-0.5" aria-hidden="true"
-          ><ChatStatusDot :status="p.status" />{{ p.count }}</span
+        <span class="inline-flex items-center gap-1" aria-hidden="true"
+          ><ChatStatusDot :status="p.status" small />{{ p.count }}</span
         >
       </template>
     </button>

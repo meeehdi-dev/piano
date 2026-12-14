@@ -1,28 +1,33 @@
 <script setup lang="ts">
 import type { ChatStatus } from '#shared/types/chat'
 
-defineProps<{ status: ChatStatus; icon?: string }>()
+// small: size-3, matching the other inline badge icons (GitStat).
+const props = defineProps<{ status: ChatStatus; icon?: string; small?: boolean }>()
+const size = computed(() => (props.small ? 'size-3' : 'size-4'))
 </script>
 
 <template>
-  <span class="grid size-4 shrink-0 place-items-center">
+  <span class="grid shrink-0 place-items-center" :class="size">
     <UIcon
       v-if="status === 'running'"
       name="i-lucide-loader-circle"
-      class="size-4 animate-spin text-muted motion-reduce:animate-none"
+      class="animate-spin text-muted motion-reduce:animate-none"
+      :class="size"
       aria-hidden="true"
     />
     <UIcon
       v-else-if="status === 'blocked'"
       name="i-lucide-circle-help"
-      class="size-4 text-warning"
+      class="text-warning"
+      :class="size"
       aria-hidden="true"
     />
     <span v-else class="relative grid place-items-center">
-      <UIcon :name="`i-lucide-${icon ?? 'message-square'}`" class="size-4 text-secondary" aria-hidden="true" />
+      <UIcon :name="`i-lucide-${icon ?? 'message-square'}`" class="text-secondary" :class="size" aria-hidden="true" />
       <span
         v-if="status === 'done'"
-        class="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary"
+        class="absolute -top-0.5 -right-0.5 rounded-full bg-primary"
+        :class="small ? 'size-1' : 'size-1.5'"
         aria-hidden="true"
       />
     </span>

@@ -75,16 +75,16 @@ const split = (p: string) => {
         >
         <USeparator v-if="branch && sync" orientation="vertical" class="mx-0.5 h-3" />
         <template v-if="sync">
-          <span v-if="s?.behind" class="inline-flex shrink-0 items-center gap-0.5 text-warning"
+          <span v-if="s?.behind" class="inline-flex shrink-0 items-center gap-1 text-warning"
             ><UIcon name="i-lucide-arrow-down" class="size-3" />{{ s.behind }}</span
           >
-          <span v-if="s?.ahead" class="inline-flex shrink-0 items-center gap-0.5 text-info"
+          <span v-if="s?.ahead" class="inline-flex shrink-0 items-center gap-1 text-info"
             ><UIcon name="i-lucide-arrow-up" class="size-3" />{{ s.ahead }}</span
           >
         </template>
         <USeparator v-if="(branch || sync) && s?.files" orientation="vertical" class="mx-0.5 h-3" />
         <template v-if="s?.files">
-          <span class="inline-flex shrink-0 items-center gap-0.5"
+          <span class="inline-flex shrink-0 items-center gap-1"
             ><UIcon name="i-lucide-file" class="size-3" />{{ s.files }}</span
           >
           <span v-if="s.added" class="shrink-0 text-success">+{{ s.added }}</span>
