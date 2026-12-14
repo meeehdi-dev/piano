@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Fake `pi --mode rpc` for tests. Logs argv, env and every received record to $FAKE_PI_LOG (JSONL).
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 
 const log = (o) => process.env.FAKE_PI_LOG && appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify(o) + '\n')
@@ -18,7 +19,7 @@ const fi = argv.indexOf('--fork')
 if (fi >= 0) {
   const src = argv[fi + 1]
   const [header, ...entries] = readFileSync(src, 'utf8').split('\n').filter(Boolean)
-  sessionId = `fork-${process.pid}`
+  sessionId = `fork-${randomUUID()}`
   const cwd = process.cwd()
   const d = join(
     process.env.FAKE_PI_SESSIONS || dir,

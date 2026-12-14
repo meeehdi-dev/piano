@@ -202,7 +202,7 @@ describe('Chats: create', () => {
     const r = rig()
     const { id } = await Effect.runPromise(
       r.chats.create({
-        text: 'first message',
+        text: 'hold first message',
         model: { provider: 'claude-code', modelId: 'claude-opus-5-5', thinkingLevel: 'high' },
       }),
     )
@@ -213,11 +213,13 @@ describe('Chats: create', () => {
       .map((l) => l.type)
     expect(cmds.indexOf('set_model')).toBeLessThan(cmds.indexOf('prompt'))
     expect(r.piLogs().find((l) => l.kind === 'start').argv).not.toContain('--session')
-    expect(await Effect.runPromise(r.chats.list())).toMatchObject([{ id, title: 'first message', status: 'running' }])
+    expect(await Effect.runPromise(r.chats.list())).toMatchObject([
+      { id, title: 'hold first message', status: 'running' },
+    ])
     expect(await Effect.runPromise(r.chats.get(id))).toMatchObject({
       cwd: r.chatsCwd,
-      title: 'first message',
-      prompts: ['first message'],
+      title: 'hold first message',
+      prompts: ['hold first message'],
     })
     await r.close()
   })
