@@ -6,6 +6,7 @@ import { Chats } from '../services/Chats'
 import { Db } from '../services/Db'
 import { Pi } from '../services/Pi'
 import { PiConfig } from '../services/PiConfig'
+import { Prune } from '../services/Prune'
 import { Projects } from '../services/Projects'
 import { Sessions } from '../services/Sessions'
 import { Trust } from '../services/Trust'
@@ -21,7 +22,8 @@ const Agent = Agents.layer.pipe(Layer.provideMerge(Proj))
 const Mid = Pi.layer.pipe(Layer.provideMerge(Agent))
 const Top = Chats.layer.pipe(Layer.provideMerge(Mid))
 
-const AppLayer = Top
+// Prune only runs its daily timer (started on build, stopped on disposal).
+const AppLayer = Prune.layer.pipe(Layer.provideMerge(Top))
 export type AppServices = Layer.Success<typeof AppLayer>
 
 const g = globalThis as { __pianoRuntime?: ManagedRuntime.ManagedRuntime<AppServices, unknown> }

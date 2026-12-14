@@ -208,4 +208,43 @@ describe('files', () => {
     await s.ok(s.c.agents.remove('sub2'))
     expect(existsSync(join(s.agentDir, 'agents/sub2.md'))).toBe(false)
   })
+  it('agents: pi-format model is kept raw and round-trips on save', async () => {
+    const s = setup()
+    mkdirSync(join(s.agentDir, 'agents'))
+    writeFileSync(join(s.agentDir, 'agents/pf.md'), '---\nname: pf\ndescription: D\nmodel: sonnet\n---\nB\n')
+    const a = (await s.ok(s.c.agents.list())).find((x) => x.id === 'pf')!
+    expect(a).toMatchObject({ model: 'sonnet' })
+    expect(a.readOnly).toBeUndefined()
+    await s.ok(s.c.agents.update('pf', { name: 'pf', description: 'D', model: a.model }))
+    expect(readFileSync(join(s.agentDir, 'agents/pf.md'), 'utf8')).toContain('model: sonnet')
+  })
+  it('agents: Claude-format and symlinked files are read-only subagents', async () => {
+    const s = setup()
+    const dir = join(s.agentDir, 'agents')
+    mkdirSync(dir)
+    const cl = '---\nname: cl\ndescription: D\nmodel: sonnet\neffort: high\n---\nBody\n'
+    writeFileSync(join(dir, 'cl.md'), cl)
+    writeFileSync(join(dir, 'inh.md'), '---\nname: inh\ndescription: D\nmodel: inherit\nskills: a\n---\n')
+    const real = join(mkdtempSync(join(tmpdir(), 'piano-real-')), 'ln.md')
+    const ln = '---\nname: ln\ndescription: D\nmodel: openai/gpt-5\n---\nB\n'
+    writeFileSync(real, ln)
+    symlinkSync(real, join(dir, 'ln.md'))
+    const list = await s.ok(s.c.agents.list())
+    const get = (id: string) => list.find((a) => a.id === id)!
+    expect(get('cl')).toMatchObject({ mode: 'subagent', model: 'claude-code/sonnet:high' })
+    expect(get('cl').readOnly).toBeTruthy()
+    expect(get('inh')).toMatchObject({ mode: 'subagent', model: null })
+    expect(get('ln')).toMatchObject({ mode: 'primary', model: 'openai/gpt-5' })
+    expect(get('ln').readOnly).toBeTruthy()
+    for (const [id, text] of [
+      ['cl', cl],
+      ['ln', ln],
+    ] as const) {
+      expect(await tag(s.c.agents.update(id, { name: id, description: 'X' }))).toBe('BadRequest')
+      expect(await tag(s.c.agents.remove(id))).toBe('BadRequest')
+      expect(readFileSync(join(dir, `${id}.md`), 'utf8')).toBe(text)
+    }
+    expect(lstatSync(join(dir, 'ln.md')).isSymbolicLink()).toBe(true)
+    expect(readFileSync(real, 'utf8')).toBe(ln)
+  })
 })

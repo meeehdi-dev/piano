@@ -14,6 +14,7 @@ export interface Agent {
   instructions: string // <folder>/AGENTS.md ('' when missing); pi loads it natively
   body: string // the agent file's body (the subagent-extension prompt)
   file: string // absolute path
+  readOnly?: string // reason: symlinked or Claude-format file; piano never writes it
   error?: string // unreadable / missing name or description: listed, never in the sidebar
 }
 /** POST /api/agents (creates <name>.md; 400 if it exists) and PUT /api/agents/:id (replaces the managed keys + body; a new name renames the file). */

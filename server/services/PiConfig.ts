@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import {
   existsSync,
   lstatSync,
+  readlinkSync,
   mkdirSync,
   readdirSync,
   realpathSync,
@@ -434,6 +435,8 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
 
   // ---- agent files
   const agentFile = (id: string) => join(P.agents, `${id}.md`)
+  const writable = (a: Agent | undefined) =>
+    a?.readOnly ? Effect.fail(new BadRequest({ message: a.readOnly })) : Effect.void
   const parseAgent = (id: string, t: string): Agent => {
     const folder = join(dataDir, 'agents', id)
     const base: Agent = {
@@ -450,18 +453,39 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
       body: '',
       file: agentFile(id),
     }
+    const target = (() => {
+      try {
+        return lstatSync(agentFile(id)).isSymbolicLink() ? readlinkSync(agentFile(id)) : undefined
+      } catch {
+        return undefined
+      }
+    })()
+    const linkReason = target === undefined ? undefined : `Symlink to ${target}; edit it there`
     try {
       const { attrs, body } = parseFrontmatter(t, {
-        keys: ['name', 'description', 'mode', 'icon', 'cwd', 'model', 'tools'],
+        keys: ['name', 'description', 'mode', 'icon', 'cwd', 'model', 'tools', 'effort', 'disallowedTools', 'skills'],
       })
       const name = str(attrs, 'name')
       const description = str(attrs, 'description')
-      const mode = (str(attrs, 'mode') === 'all' ? 'primary' : (str(attrs, 'mode') ?? 'primary')) as AgentMode
+      const claude = attrs.effort !== undefined || attrs.disallowedTools !== undefined || attrs.skills !== undefined
+      const mode = (
+        str(attrs, 'mode') === 'all' ? 'primary' : (str(attrs, 'mode') ?? (claude ? 'subagent' : 'primary'))
+      ) as AgentMode
       if (!(MODES as readonly string[]).includes(mode)) throw new Error(`Unknown mode: ${mode}`)
       const cwd = str(attrs, 'cwd') ?? null
       const tl = attrs.tools
       const tools =
         tl === undefined ? null : (Array.isArray(tl) ? tl : tl.split(',')).map((x) => x.trim()).filter(Boolean)
+      const effort = str(attrs, 'effort')
+      const m = str(attrs, 'model')
+      // Display mapping only for Claude-format files; pi-format keeps its raw value (round-trips on save).
+      const model = !claude
+        ? (m ?? null)
+        : !m || m === 'inherit'
+          ? null
+          : m.includes('/')
+            ? m
+            : `claude-code/${m}${effort && !m.includes(':') ? `:${effort}` : ''}`
       const a: Agent = {
         ...base,
         name: name ?? id,
@@ -470,15 +494,17 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
         icon: str(attrs, 'icon') ?? null,
         cwd,
         folder: cwd ?? folder,
-        model: str(attrs, 'model') ?? null,
+        model,
         tools: tools?.length ? tools : null,
         body,
       }
       if (!name) a.error = 'name is required'
       else if (!description) a.error = 'description is required'
+      if (linkReason || claude)
+        a.readOnly = linkReason ?? "Claude Code agent file; edit it in Claude Code's format by hand"
       return a
     } catch (e) {
-      return { ...base, error: frontmatterErrorText(e) }
+      return { ...base, error: frontmatterErrorText(e), ...(linkReason ? { readOnly: linkReason } : {}) }
     }
   }
   const getAgent = (id: string) => {
@@ -539,7 +565,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
     /** Replaces the managed keys and the body, keeps every other line; a new `name` renames the file. */
     update: (id: string, b: Partial<AgentInput>) =>
       Effect.gen(function* () {
-        yield* found('Agent', getAgent(id))
+        yield* writable(yield* found('Agent', getAgent(id)))
         const a = yield* checkAgent(b)
         if (a.name !== id && existsSync(agentFile(a.name)))
           return yield* new BadRequest({ message: 'Agent already exists' })
@@ -553,7 +579,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
     /** The file only. */
     remove: (id: string) =>
       Effect.gen(function* () {
-        yield* found('Agent', getAgent(id))
+        yield* writable(yield* found('Agent', getAgent(id)))
         yield* Effect.try({
           try: () => {
             unlinkSync(agentFile(id))

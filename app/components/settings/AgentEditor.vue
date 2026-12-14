@@ -136,98 +136,108 @@ const del = async () => {
     <p v-if="agent?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-error">
       This file is broken: {{ agent.error }}. Saving rewrites its managed keys.
     </p>
-    <div class="flex items-center gap-2">
-      <IconPicker v-model="f.icon" label="Agent icon" fallback="bot" />
-      <UInput v-model="f.name" placeholder="Agent name (a-z, 0-9, -)" aria-label="Agent name" class="flex-1" />
-    </div>
-    <SettingsDeleteButton
-      v-if="agent"
-      label="Delete agent"
-      note="Removes the file only; the folder and its chats stay."
-      :busy="saving"
-      @confirm="del"
-    />
-    <UFormField label="Description"><SettingsLineArea v-model="f.description" /></UFormField>
-    <UFormField label="Mode"><USelect v-model="f.mode" :items="modes" class="w-full" /></UFormField>
-    <UFormField label="Model">
-      <USelectMenu
-        :model-value="f.model ?? undefined"
-        :items="modelItems"
-        value-key="value"
-        placeholder="pi default"
-        class="w-full"
-        @update:model-value="f.model = $event ?? null"
-      />
-    </UFormField>
-    <UFormField v-if="levelItems.length" label="Thinking">
+    <p v-if="agent?.readOnly" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-muted">{{ agent.readOnly }}</p>
+    <fieldset :disabled="!!agent?.readOnly" class="flex min-w-0 flex-col gap-3 border-0 p-0">
       <div class="flex items-center gap-2">
-        <USelect
-          :model-value="f.thinking ?? undefined"
-          :items="levelItems.map((l) => ({ label: capitalise(l), value: l }))"
+        <IconPicker v-model="f.icon" label="Agent icon" fallback="bot" />
+        <UInput v-model="f.name" placeholder="Agent name (a-z, 0-9, -)" aria-label="Agent name" class="flex-1" />
+      </div>
+      <SettingsDeleteButton
+        v-if="agent && !agent.readOnly"
+        label="Delete agent"
+        note="Removes the file only; the folder and its chats stay."
+        :busy="saving"
+        @confirm="del"
+      />
+      <UFormField label="Description"><SettingsLineArea v-model="f.description" /></UFormField>
+      <UFormField label="Mode"><USelect v-model="f.mode" :items="modes" class="w-full" /></UFormField>
+      <UFormField label="Model">
+        <USelectMenu
+          :model-value="f.model ?? undefined"
+          :items="modelItems"
+          value-key="value"
           placeholder="pi default"
-          class="flex-1"
-          @update:model-value="f.thinking = $event ?? null"
+          class="w-full"
+          @update:model-value="f.model = $event ?? null"
         />
-        <UButton
-          v-if="f.thinking"
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          aria-label="Use pi's default thinking level"
-          @click="f.thinking = null"
+      </UFormField>
+      <UFormField v-if="levelItems.length" label="Thinking">
+        <div class="flex items-center gap-2">
+          <USelect
+            :model-value="f.thinking ?? undefined"
+            :items="levelItems.map((l) => ({ label: capitalise(l), value: l }))"
+            placeholder="pi default"
+            class="flex-1"
+            @update:model-value="f.thinking = $event ?? null"
+          />
+          <UButton
+            v-if="f.thinking"
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            aria-label="Use pi's default thinking level"
+            @click="f.thinking = null"
+          />
+        </div>
+      </UFormField>
+      <UFormField label="Tools">
+        <USelectMenu
+          v-model="f.tools"
+          :items="toolItems"
+          multiple
+          create-item
+          placeholder="pi default"
+          class="w-full"
+          @create="(t: string) => f.tools.push(t.trim())"
         />
-      </div>
-    </UFormField>
-    <UFormField label="Tools">
-      <USelectMenu
-        v-model="f.tools"
-        :items="toolItems"
-        multiple
-        create-item
-        placeholder="pi default"
-        class="w-full"
-        @create="(t: string) => f.tools.push(t.trim())"
+      </UFormField>
+      <UFormField label="Working folder">
+        <div class="flex items-center gap-2">
+          <UButton
+            label="Choose folder…"
+            icon="i-lucide-folder-open"
+            color="neutral"
+            variant="soft"
+            @click="pickerOpen = true"
+          />
+          <span class="min-w-0 flex-1 truncate text-sm" :class="f.cwd ? 'text-toned' : 'text-muted'">{{
+            f.cwd || agent?.folder || 'Default'
+          }}</span>
+          <UButton
+            v-if="f.cwd"
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            aria-label="Use the default folder"
+            @click="f.cwd = null"
+          />
+        </div>
+      </UFormField>
+      <FolderPicker
+        v-model:open="pickerOpen"
+        :exclude="[]"
+        :busy="false"
+        @select="
+          (p: string) => {
+            f.cwd = p
+            pickerOpen = false
+          }
+        "
       />
-    </UFormField>
-    <UFormField label="Working folder">
-      <div class="flex items-center gap-2">
-        <UButton
-          label="Choose folder…"
-          icon="i-lucide-folder-open"
-          color="neutral"
-          variant="soft"
-          @click="pickerOpen = true"
-        />
-        <span class="min-w-0 flex-1 truncate text-sm" :class="f.cwd ? 'text-toned' : 'text-muted'">{{
-          f.cwd || agent?.folder || 'Default'
-        }}</span>
-        <UButton
-          v-if="f.cwd"
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          aria-label="Use the default folder"
-          @click="f.cwd = null"
-        />
-      </div>
-    </UFormField>
-    <FolderPicker
-      v-model:open="pickerOpen"
-      :exclude="[]"
-      :busy="false"
-      @select="
-        (p: string) => {
-          f.cwd = p
-          pickerOpen = false
-        }
-      "
+      <template v-if="f.mode === 'primary'">
+        <SettingsMarkdownField v-model="f.instructions" label="Instructions" :rows="8" />
+      </template>
+      <template v-else>
+        <SettingsMarkdownField v-model="f.prompt" label="Prompt" :rows="8" />
+      </template>
+    </fieldset>
+    <SettingsSaveBar
+      v-if="!agent?.readOnly"
+      :dirty="dirty"
+      :saving="saving"
+      :error="error"
+      @save="submit"
+      @reset="reset"
     />
-    <template v-if="f.mode === 'primary'">
-      <SettingsMarkdownField v-model="f.instructions" label="Instructions" :rows="8" />
-    </template>
-    <template v-else>
-      <SettingsMarkdownField v-model="f.prompt" label="Prompt" :rows="8" />
-    </template>
-    <SettingsSaveBar :dirty="dirty" :saving="saving" :error="error" @save="submit" @reset="reset" />
   </form>
 </template>

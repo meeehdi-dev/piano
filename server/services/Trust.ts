@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { envAgentDir } from '../utils/sessionFile'
 
 /** Thrown by `Pi` when a trust decision is needed before spawning; the API maps it to 409 `trust_required`. */
 export class TrustRequired extends Schema.TaggedError<TrustRequired>()('TrustRequired', {
@@ -40,7 +41,7 @@ export interface PiTrustModule {
 }
 
 export const defaultAgentDir = (env: NodeJS.ProcessEnv = process.env) =>
-  resolve(env.PI_CODING_AGENT_DIR?.trim() || join(env.HOME || homedir(), '.pi/agent'))
+  resolve(envAgentDir(env) || join(env.HOME || homedir(), '.pi/agent'))
 
 /** `install/current-version` → the installed release's entry point (re-resolved on every use, so `pi update` is followed). */
 export const installedPiEntry = (agentDir: string): string => {
@@ -51,7 +52,7 @@ export const installedPiEntry = (agentDir: string): string => {
 const modules = new Map<string, Promise<PiTrustModule>>()
 // Opaque to bundlers: the path is only known at run time.
 const dynImport = new Function('u', 'return import(u)') as (u: string) => Promise<PiTrustModule>
-const loadInstalledPi = (agentDir: string): Promise<PiTrustModule> => {
+export const loadInstalledPi = (agentDir: string): Promise<PiTrustModule> => {
   const entry = installedPiEntry(agentDir)
   let m = modules.get(entry)
   if (!m) modules.set(entry, (m = dynImport(pathToFileURL(entry).href)))

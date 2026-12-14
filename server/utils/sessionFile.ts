@@ -72,8 +72,11 @@ export interface SessionView {
   info: Omit<SessionInfo, 'file'> | null
 }
 
-export const defaultSessionsRoot = () =>
-  join(process.env.PI_CODING_AGENT_DIR?.replace(/^~(?=$|\/)/, homedir()) || join(homedir(), '.pi', 'agent'), 'sessions')
+/** `PI_CODING_AGENT_DIR` trimmed, `~` expanded; undefined when unset/blank. */
+export const envAgentDir = (env: NodeJS.ProcessEnv = process.env) =>
+  env.PI_CODING_AGENT_DIR?.trim().replace(/^~(?=$|\/)/, env.HOME || homedir()) || undefined
+
+export const defaultSessionsRoot = () => join(envAgentDir() ?? join(homedir(), '.pi', 'agent'), 'sessions')
 
 /** Same encoding as pi (`getDefaultSessionDirPath`): lossy, so callers must check the header cwd. */
 export const sessionDirName = (cwd: string) =>
