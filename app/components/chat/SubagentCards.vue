@@ -149,7 +149,7 @@ const usageLine = (a: SubagentView) => {
             <UCollapsible
               v-if="a.task"
               :open="openPrompts.has(i)"
-              class="absolute inset-x-0 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-md bg-(--ui-bg-base)/80 backdrop-blur-xl"
+              class="absolute inset-x-0 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-md shadow-lg bg-(--ui-bg-base)/80 backdrop-blur-xl"
               :ui="{ content: 'min-h-0 overflow-y-auto' }"
             >
               <template #content>
