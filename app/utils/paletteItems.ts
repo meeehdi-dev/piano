@@ -15,7 +15,13 @@ export interface PaletteItem {
 const base = (p: string) => p.split('/').filter(Boolean).pop() || p
 
 /** Global palette data: the sidebar's chats (same predicate) and the new-chat targets (same links as the sidebar). */
-export const paletteItems = (chats: ChatSummary[], agents: Agent[], projects: Project[], worktrees: Worktree[]) => {
+export const paletteItems = (
+  chats: ChatSummary[],
+  agents: Agent[],
+  projects: Project[],
+  worktrees: Worktree[],
+  openId?: string,
+) => {
   // Leftover chats (deleted/sub agents, removed projects) have no sidebar row.
   const sidebarAgents = new Set(agents.filter(isSidebarAgent).map((a) => a.id))
   const underSidebarRow = (c: ChatSummary) =>
@@ -27,7 +33,7 @@ export const paletteItems = (chats: ChatSummary[], agents: Agent[], projects: Pr
     return name && c.branch && c.cwd !== c.project ? `${name}: ${base(c.cwd)}` : name
   }
   return {
-    chats: visibleChats(chats.filter(underSidebarRow)).shown.map((c): PaletteItem => ({
+    chats: visibleChats(chats.filter(underSidebarRow), openId).shown.map((c): PaletteItem => ({
       id: c.id,
       label: c.title || 'New chat',
       icon: `i-lucide-${c.icon ?? 'message-square'}`,

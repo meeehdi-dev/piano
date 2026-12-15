@@ -29,6 +29,8 @@ const list = computed(() => {
 const { agents } = useAgents()
 const { projects, worktrees } = useProjects()
 const settings = useSettingsModal()
+const route = useRoute()
+const openId = computed(() => route.params.id as string | undefined)
 const go = (to: string) => () => {
   open.value = false
   navigateTo(to)
@@ -43,7 +45,7 @@ const act = (label: string, icon: string, run: () => unknown) => ({
 })
 const sections = ['general', 'queue', 'retry', 'compaction', 'instructions', 'agents', 'skills', 'prompts'] as const
 const globalGroups = computed(() => {
-  const p = paletteItems(chats.value, agents.value, projects.value, worktrees.value)
+  const p = paletteItems(chats.value, agents.value, projects.value, worktrees.value, openId.value)
   const link = (i: PaletteItem) => ({ ...i, onSelect: go(i.to) })
   return [
     { id: 'chats', label: 'Chats', items: p.chats.map(link) },
@@ -73,19 +75,22 @@ const scopedGroups = computed(() => [
     })),
   },
 ])
-const groups = computed<CommandPaletteGroup<any>[]>(() =>
-  chatSearch.value?.all ? globalGroups.value : scopedGroups.value,
+const groups = computed<CommandPaletteGroup<any>[]>(() => {
+  const s = chatSearch.value
+  if (s?.chats) return globalGroups.value.filter((g) => g.id === 'chats')
+  return s?.all ? globalGroups.value : scopedGroups.value
+})
+const fuse = computed(() =>
+  chatSearch.value?.all || chatSearch.value?.chats ? { resultLimit: 1000 } : { fuseOptions: { shouldSort: false } },
 )
-const fuse = computed(() => (chatSearch.value?.all ? { resultLimit: 1000 } : { fuseOptions: { shouldSort: false } }))
-// ⌘K toggles; it never opens over another modal/popover.
+// ⌘K palette, ⌃P chat switcher; each toggles and never opens over another modal/popover.
+const toggle = (s: NonNullable<typeof chatSearch.value>) => {
+  if (chatSearch.value) chatSearch.value = undefined
+  else if (!blockingLayer()) chatSearch.value = s
+}
 defineShortcuts({
-  meta_k: {
-    usingInput: true,
-    handler: () => {
-      if (chatSearch.value) chatSearch.value = undefined
-      else if (!blockingLayer()) chatSearch.value = { label: 'Search', all: true }
-    },
-  },
+  meta_k: { usingInput: true, handler: () => toggle({ label: 'Search', all: true }) },
+  ctrl_p: { usingInput: true, handler: () => toggle({ label: 'Switch chat', chats: true }) },
 })
 </script>
 
@@ -100,6 +105,10 @@ defineShortcuts({
           :ui="{ item: 'group' }"
           class="h-80 -m-4"
         >
+          <!-- Nuxt UI's default empty text, except for the empty chat switcher. -->
+          <template #empty="{ searchTerm }">
+            {{ searchTerm ? 'No matching data' : chatSearch?.chats ? 'No active chats' : 'No data' }}
+          </template>
           <template #item-trailing="{ item }">
             <UPopover
               v-if="item.chat"

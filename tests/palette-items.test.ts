@@ -28,6 +28,10 @@ it('chats: active only, suffix and link', () => {
     ['3', 'Proj: a b', '/chat/3'],
   ])
 })
+it('chats: an inactive open chat is included only with openId', () => {
+  expect(r.chats.map((c) => c.id)).not.toContain('4')
+  expect(paletteItems(chats, agents, projects, worktrees, '4').chats.map((c) => c.id)).toContain('4')
+})
 it('new chat: sidebar agents, projects, live worktrees; links match newChatPath', () => {
   expect(r.newChat.map((i) => i.to)).toEqual([
     newChatPath({ agent: 'gen' }),
