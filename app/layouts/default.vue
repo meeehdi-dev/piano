@@ -28,40 +28,13 @@ onMounted(() => {
   void fetchGit()
 })
 
-// Mobile drawer: edge swipe right opens, swipe left closes; the settings modal closes it.
+// Mobile drawer (native Nuxt UI): the settings modal closes it.
 const sidebarOpen = useSidebarOpen()
 const closeSidebar = () => {
   sidebarOpen.value = false
 }
 const settingsOpen = computed(() => useSettingsModal().state.value.open)
 watch(settingsOpen, (o) => o && closeSidebar())
-onMounted(() => {
-  const desktop = window.matchMedia('(min-width: 1024px)')
-  let start: { x: number; y: number } | undefined
-  const down = (e: TouchEvent) => {
-    start = e.touches.length === 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : undefined
-  }
-  const up = (e: TouchEvent) => {
-    const t = e.changedTouches[0]
-    const from = start
-    start = undefined
-    if (!from || !t || desktop.matches || settingsOpen.value) return
-    const r = sidebarSwipe(from, { x: t.clientX, y: t.clientY }, sidebarOpen.value)
-    if (r) sidebarOpen.value = r === 'open'
-  }
-  const cancel = () => {
-    start = undefined
-  }
-  const opts = { passive: true }
-  document.addEventListener('touchstart', down, opts)
-  document.addEventListener('touchend', up, opts)
-  document.addEventListener('touchcancel', cancel, opts)
-  onScopeDispose(() => {
-    document.removeEventListener('touchstart', down)
-    document.removeEventListener('touchend', up)
-    document.removeEventListener('touchcancel', cancel)
-  })
-})
 
 // iOS pans the layout viewport when the keyboard opens instead of resizing it: size the fixed root to the visual viewport and translate it by the pan offset.
 onMounted(() => {
@@ -232,11 +205,13 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       :default-size="288"
       :collapsed-size="64"
       class="bg-(--ui-bg-base)"
+      mode="drawer"
+      :menu="{ direction: 'left', handle: false, closeThreshold: 0.15 }"
       :ui="{
-        body: 'gap-2 px-2 pt-0',
+        body: 'gap-2 px-2 pt-0 touch-pan-y',
         header: 'justify-center px-2',
         footer: 'px-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))]',
-        content: 'bg-(--ui-bg-base) ps-[env(safe-area-inset-left)]',
+        content: 'bg-(--ui-bg-base) ps-[env(safe-area-inset-left)] flex-col w-80 rounded-none',
       }"
     >
       <template #resize-handle="{ onMouseDown, onTouchStart, onDoubleClick, ui }">

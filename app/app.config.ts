@@ -44,7 +44,7 @@ export default defineAppConfig({
         content: 'divide-y-0 bg-(--ui-bg-base)',
       },
     },
-    // The mobile sidebar and search menus are slideovers: no divider under their header.
+    // Search menus are slideovers: no divider under their header.
     slideover: {
       slots: {
         content: 'divide-y-0 bg-(--ui-bg-base) sm:ring-0',
