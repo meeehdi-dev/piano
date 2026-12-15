@@ -441,7 +441,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                               class="truncate"
                               >{{ wtName(w) }}</span
                             >
-                            <GitStat :branch="w.branch" :stat="gitStats[w.cwd]" :cwd="w.cwd" />
+                            <GitStat :branch="w.branch" :stat="gitStats[w.cwd]" :cwd="w.cwd" worktree />
                             <TreeBadge
                               v-if="isCollapsed(`worktree:${w.cwd}`) && chatsBadge(worktreeChats(w.cwd), wtName(w)).n"
                               :id="`wt-${w.cwd}-badge`"

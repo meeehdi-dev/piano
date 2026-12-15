@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import type { GitFileStat, GitStat } from '#shared/types/project'
+import type { GitCommit, GitFileStat, GitStat } from '#shared/types/project'
 import { BadRequest } from '../services/Errors'
 
 export interface ExecResult {
@@ -150,6 +150,38 @@ const aheadBehind = (cwd: string): Effect.Effect<{ ahead: number; behind: number
       const [behind = NaN, ahead = NaN] = r.out.trim().split(/\s+/).map(Number)
       return r.ok && Number.isInteger(behind) && Number.isInteger(ahead) ? { ahead, behind } : undefined
     }),
+  )
+
+/** Up to 10 commits in the unpushed range (worktree: ahead of the main checkout's HEAD); any git failure => undefined. */
+export const recentCommits = (cwd: string, worktree: boolean): Effect.Effect<GitCommit[] | undefined> =>
+  git(
+    [
+      '--no-optional-locks',
+      '-C',
+      cwd,
+      'log',
+      '-n',
+      '10',
+      '--no-color',
+      '--no-show-signature',
+      '--format=%h%x1f%ct%x1f%an%x1f%s',
+      worktree ? 'main-worktree/HEAD..HEAD' : '@{upstream}..HEAD',
+      '--',
+    ],
+    undefined,
+    5000,
+  ).pipe(
+    Effect.map((r) =>
+      r.ok
+        ? r.out
+            .split('\n')
+            .filter(Boolean)
+            .map((l) => {
+              const [sha = '', ct = '', author = '', ...subject] = l.split('\x1f')
+              return { sha, subject: subject.join('\x1f'), author, at: Number(ct) * 1000 }
+            })
+        : undefined,
+    ),
   )
 
 /** Tracked numstat vs HEAD + untracked paths (+ ahead/behind when upstream); any git failure in the first two => undefined. */

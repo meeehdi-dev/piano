@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { GitFileStat, GitStat } from '#shared/types/project'
+import type { GitCommit, GitFileStat, GitStat } from '#shared/types/project'
 import { unifiedRows, type DiffRow } from '~/utils/diffRows'
 
-const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string }>()
+const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; worktree?: boolean }>()
 const s = computed(() => props.stat)
 const sync = computed(() => !!(s.value?.ahead || s.value?.behind))
 const show = computed(() => !!(props.branch || s.value?.files || sync.value))
@@ -19,26 +19,39 @@ const tip = computed(() => {
   return parts.filter(Boolean).join(', ')
 })
 
-const files = ref<GitFileStat[]>()
-const loading = ref(false)
-const failed = ref(false)
-let seq = 0
-async function load(open: boolean) {
-  if (!open || !s.value?.files) return
-  const mine = ++seq
-  loading.value = true
-  failed.value = false
-  try {
-    const r = await $fetch<GitFileStat[]>('/api/git-status/files', { query: { cwd: props.cwd } })
-    if (mine === seq) files.value = r
-  } catch {
-    if (mine === seq) {
-      failed.value = true
-      files.value = undefined
+function lazy<T>(url: string, want: () => boolean) {
+  const data = shallowRef<T>()
+  const loading = ref(false)
+  const failed = ref(false)
+  let seq = 0
+  async function load() {
+    if (!want()) return
+    const mine = ++seq
+    loading.value = true
+    failed.value = false
+    try {
+      const r = await $fetch<T>(url, { query: { cwd: props.cwd } })
+      if (mine === seq) data.value = r
+    } catch {
+      if (mine === seq) {
+        failed.value = true
+        data.value = undefined
+      }
+    } finally {
+      if (mine === seq) loading.value = false
     }
-  } finally {
-    if (mine === seq) loading.value = false
   }
+  return { data, loading, failed, load }
+}
+const wantCommits = computed(() => !!props.worktree || !!s.value?.ahead)
+const fl = lazy<GitFileStat[]>('/api/git-status/files', () => !!s.value?.files)
+const c = lazy<GitCommit[]>('/api/git-status/commits', () => wantCommits.value)
+const files = fl.data
+const commits = c.data
+function load(open: boolean) {
+  if (!open) return
+  void fl.load()
+  void c.load()
 }
 const diff = ref<{ path: string; rows?: DiffRow[]; failed?: boolean }>()
 async function loadDiff(open: boolean, path: string) {
@@ -117,10 +130,31 @@ const split = (p: string) => {
             ahead</span
           >
         </p>
+        <template v-if="wantCommits">
+          <p class="px-1 text-muted">{{ worktree ? 'Not on main' : 'Unpushed' }}</p>
+          <p v-if="c.failed.value" class="px-1 text-error" role="alert">Couldn't load commits.</p>
+          <p v-else-if="c.loading.value && !commits" class="px-1 text-muted">Loading…</p>
+          <p v-else-if="commits && !commits.length" class="px-1 text-muted">No commits.</p>
+          <ul v-else-if="commits" class="flex flex-col">
+            <li
+              v-for="k in commits"
+              :key="k.sha"
+              class="flex items-center gap-4 rounded-sm px-1 py-0.5"
+              :title="k.author"
+            >
+              <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ k.subject }}</span>
+              <ChatTime :at="k.at" class="shrink-0" />
+            </li>
+            <li v-if="!worktree && s?.ahead && s.ahead - commits.length > 0" class="px-1 py-0.5 text-muted">
+              +{{ s.ahead - commits.length }} more
+            </li>
+          </ul>
+        </template>
         <USeparator v-if="(branch || sync) && s?.files" />
         <template v-if="s?.files">
-          <p v-if="failed" class="px-1 text-error" role="alert">Couldn't load changed files.</p>
-          <p v-else-if="loading && !files" class="px-1 text-muted">Loading…</p>
+          <p v-if="fl.failed.value" class="px-1 text-error" role="alert">Couldn't load changed files.</p>
+          <p v-else-if="fl.loading.value && !files" class="px-1 text-muted">Loading…</p>
           <p v-else-if="files && !files.length" class="px-1 text-muted">No changes.</p>
           <ul v-else-if="files" class="flex flex-col">
             <li v-for="f in files" :key="f.path">

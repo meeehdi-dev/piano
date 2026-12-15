@@ -57,6 +57,13 @@ export interface Worktree {
   branch: string
   missing?: true
 }
+/** GET /api/git-status/commits: one commit of the unpushed (or worktree-only) range; `at` is ms (display only). */
+export interface GitCommit {
+  sha: string
+  subject: string
+  author: string
+  at: number
+}
 /** GET /api/git-status/files: one changed file vs HEAD (display only). */
 export interface GitFileStat {
   path: string
