@@ -368,24 +368,13 @@ describe('Pi pool', () => {
     await until(() => !pi.has(file))
   })
 
-  it('no idle close while a background subagent job runs; closes after it ends', async () => {
+  it('a turn not started by prompt() is not idle-closed', async () => {
     const { pi, cwd } = rig()
-    const file = '/tmp/bg/s.jsonl'
-    await pi.send(file, cwd, 'bgjob')
+    const file = '/tmp/late/s.jsonl'
+    await pi.send(file, cwd, 'lateturn')
     await until(() => pi.live(file).status === 'idle')
-    await sleep(300) // > idleMs, status still set
-    expect(pi.has(file)).toBe(true)
-    await until(() => !pi.has(file))
-  })
-
-  it('an extension-triggered turn after the status cleared is not idle-closed', async () => {
-    const { pi, cwd } = rig()
-    const file = '/tmp/bg2/s.jsonl'
-    await pi.send(file, cwd, 'bgjob follow')
-    await until(() => pi.live(file).status === 'idle')
-    await until(() => !pi.live(file).statuses.subagent)
     await until(() => pi.live(file).status === 'running')
-    await sleep(300) // > idleMs while the follow-up turn runs
+    await sleep(300) // > idleMs while the turn runs
     expect(pi.has(file)).toBe(true)
     await until(() => !pi.has(file))
   })

@@ -209,14 +209,7 @@ export const makePi = (o: MakePiOptions) => {
   /** Idle close: 60 s after the run settled, unless a dialog is pending or a run is active. */
   const touch = (p: Proc) => {
     clearTimeout(p.timer)
-    if (
-      p.live.status === 'running' ||
-      p.live.statuses.subagent ||
-      p.live.dialogs.length ||
-      p.closing ||
-      (p.key && holds.get(p.key))
-    )
-      return
+    if (p.live.status === 'running' || p.live.dialogs.length || p.closing || (p.key && holds.get(p.key))) return
     p.timer = setTimeout(() => {
       void closeProc(p)
     }, idleMs)
@@ -298,7 +291,7 @@ export const makePi = (o: MakePiOptions) => {
     switch (r.type) {
       case 'agent_start':
         p.agentStarts++
-        clearTimeout(p.timer) // an extension-triggered turn (no prompt()) must not meet a re-armed idle close
+        clearTimeout(p.timer) // turns not started by prompt() must not meet a pending idle close
         live.status = 'running'
         delete live.error
         break
@@ -377,7 +370,6 @@ export const makePi = (o: MakePiOptions) => {
           if (typeof r.statusText === 'string')
             live.statuses[r.statusKey] = stripAnsi(r.statusText).replace(/[\r\n]+/g, ' ')
           else delete live.statuses[r.statusKey]
-          if (r.statusKey === 'subagent') touch(p) // background jobs ended: re-arm the idle close
           break
         }
         if (r.method === 'setWidget') {

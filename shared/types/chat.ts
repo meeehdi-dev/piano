@@ -41,7 +41,7 @@ export type ChatPart =
       /** pi `edit` details.diff (numbered diff text). */ diff?: string
     }
   /** Compaction / branch summary, shown muted. */
-  | { type: 'note'; text: string; toolId?: string }
+  | { type: 'note'; text: string }
 
 export interface ChatMessage {
   /** pi entry id. */

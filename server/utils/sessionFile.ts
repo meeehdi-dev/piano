@@ -184,11 +184,11 @@ const activePath = (entries: SessionEntry[]): SessionEntry[] => {
   return path.reverse()
 }
 
-const note = (e: SessionEntry, t: string, toolId?: string): ChatMessage => ({
+const note = (e: SessionEntry, t: string): ChatMessage => ({
   id: e.id,
   seq: 0,
   role: 'assistant',
-  parts: [{ type: 'note', text: t, ...(toolId ? { toolId } : {}) }],
+  parts: [{ type: 'note', text: t }],
   createdAt: ts(e.timestamp),
 })
 
@@ -200,15 +200,7 @@ const toMessages = (path: SessionEntry[]): ChatMessage[] => {
       if (typeof e.summary === 'string' && e.summary) out.push(note(e, e.summary))
     } else if (e.type === 'custom_message') {
       const t = text(e.content)
-      const d = e.details as Json | undefined
-      const key = d?.jobKey ?? t.match(/^Background subagent job (\S+) finished/)?.[1]
-      const p = e.customType === 'subagent-result' && Array.isArray(d?.results) ? tools.get(String(key)) : undefined
-      if (p?.name === 'subagent') {
-        p.agents = subagentView('subagent', d, p.id)
-        p.isError = d?.isError === true
-        p.result = [p.result, t.replace(/^[^\n]*\n\s*/, '')].filter(Boolean).join('\n\n')
-        out.push(note(e, `Background job finished ${p.isError ? '✗' : '✓'}`, p.id))
-      } else if (e.display === true && t) out.push(note(e, t))
+      if (e.display === true && t) out.push(note(e, t))
     } else if (e.type === 'message' && e.message) {
       const m = e.message as Json
       if (m.role === 'user') {
