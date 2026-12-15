@@ -19,7 +19,7 @@ const tip = computed(() => {
   return parts.filter(Boolean).join(', ')
 })
 
-function lazy<T>(url: string, want: () => boolean) {
+function lazy<T>(url: string, want: () => boolean, extra?: Record<string, string>) {
   const data = shallowRef<T>()
   const loading = ref(false)
   const failed = ref(false)
@@ -30,7 +30,7 @@ function lazy<T>(url: string, want: () => boolean) {
     loading.value = true
     failed.value = false
     try {
-      const r = await $fetch<T>(url, { query: { cwd: props.cwd } })
+      const r = await $fetch<T>(url, { query: { cwd: props.cwd, ...extra } })
       if (mine === seq) data.value = r
     } catch {
       if (mine === seq) {
@@ -46,12 +46,46 @@ function lazy<T>(url: string, want: () => boolean) {
 const wantCommits = computed(() => !!props.worktree || !!s.value?.ahead)
 const fl = lazy<GitFileStat[]>('/api/git-status/files', () => !!s.value?.files)
 const c = lazy<GitCommit[]>('/api/git-status/commits', () => wantCommits.value)
+const b = lazy<GitCommit[]>('/api/git-status/commits', () => !!s.value?.behind, { behind: '1' })
 const files = fl.data
-const commits = c.data
+const groups = computed(() => {
+  const v = s.value
+  const g = []
+  if (wantCommits.value) {
+    const list = c.data.value
+    g.push({
+      key: 'ahead',
+      icon: 'i-lucide-arrow-up',
+      cls: 'text-info',
+      title: v?.ahead ? `${plural(v.ahead, 'commit')} ahead` : '',
+      note: props.worktree ? 'Not on main' : '',
+      list,
+      failed: c.failed.value,
+      loading: c.loading.value,
+      more: !props.worktree && list ? (v?.ahead ?? 0) - list.length : 0,
+    })
+  }
+  if (v?.behind) {
+    const list = b.data.value
+    g.push({
+      key: 'behind',
+      icon: 'i-lucide-arrow-down',
+      cls: 'text-warning',
+      title: `${plural(v.behind, 'commit')} behind`,
+      note: '',
+      list,
+      failed: b.failed.value,
+      loading: b.loading.value,
+      more: list ? v.behind - list.length : 0,
+    })
+  }
+  return g
+})
 function load(open: boolean) {
   if (!open) return
   void fl.load()
   void c.load()
+  void b.load()
 }
 const diff = ref<{ path: string; rows?: DiffRow[]; failed?: boolean }>()
 async function loadDiff(open: boolean, path: string) {
@@ -119,25 +153,18 @@ const split = (p: string) => {
             ><span v-if="s?.merged" class="text-primary"> · merged</span></span
           >
         </p>
-        <USeparator v-if="branch && sync" />
-        <p v-if="sync" class="flex gap-3 px-1">
-          <span v-if="s?.behind" class="inline-flex items-center gap-1 text-warning"
-            ><UIcon name="i-lucide-arrow-down" class="size-3" aria-hidden="true" />{{ plural(s.behind, 'commit') }}
-            behind</span
-          >
-          <span v-if="s?.ahead" class="inline-flex items-center gap-1 text-info"
-            ><UIcon name="i-lucide-arrow-up" class="size-3" aria-hidden="true" />{{ plural(s.ahead, 'commit') }}
-            ahead</span
-          >
-        </p>
-        <template v-if="wantCommits">
-          <p v-if="worktree" class="px-1 text-muted">Not on main</p>
-          <p v-if="c.failed.value" class="px-1 text-error" role="alert">Couldn't load commits.</p>
-          <p v-else-if="c.loading.value && !commits" class="px-1 text-muted">Loading…</p>
-          <p v-else-if="commits && !commits.length" class="px-1 text-muted">No commits.</p>
-          <ul v-else-if="commits" class="flex flex-col">
+        <USeparator v-if="branch && groups.length" />
+        <div v-for="g in groups" :key="g.key" class="flex flex-col gap-1">
+          <p v-if="g.title" class="flex items-center gap-1 px-1" :class="g.cls">
+            <UIcon :name="g.icon" class="size-3" aria-hidden="true" />{{ g.title }}
+          </p>
+          <p v-if="g.note" class="px-1 text-muted">{{ g.note }}</p>
+          <p v-if="g.failed" class="px-1 text-error" role="alert">Couldn't load commits.</p>
+          <p v-else-if="g.loading && !g.list" class="px-1 text-muted">Loading…</p>
+          <p v-else-if="g.list && !g.list.length" class="px-1 text-muted">No commits.</p>
+          <ul v-else-if="g.list" class="flex flex-col">
             <li
-              v-for="k in commits"
+              v-for="k in g.list"
               :key="k.sha"
               class="flex items-center gap-4 rounded-sm px-1 py-0.5"
               :title="k.author"
@@ -146,12 +173,10 @@ const split = (p: string) => {
               <span class="min-w-0 flex-1 truncate">{{ k.subject }}</span>
               <ChatTime :at="k.at" class="shrink-0" />
             </li>
-            <li v-if="!worktree && s?.ahead && s.ahead - commits.length > 0" class="px-1 py-0.5 text-muted">
-              +{{ s.ahead - commits.length }} more
-            </li>
+            <li v-if="g.more > 0" class="px-1 py-0.5 text-muted">+{{ g.more }} more</li>
           </ul>
-        </template>
-        <USeparator v-if="(branch || sync) && s?.files" />
+        </div>
+        <USeparator v-if="(branch || groups.length) && s?.files" />
         <template v-if="s?.files">
           <p v-if="fl.failed.value" class="px-1 text-error" role="alert">Couldn't load changed files.</p>
           <p v-else-if="fl.loading.value && !files" class="px-1 text-muted">Loading…</p>

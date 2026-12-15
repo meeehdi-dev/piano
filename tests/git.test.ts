@@ -202,26 +202,28 @@ describe('recentCommits', () => {
   it('parses records; at is ms; subject keeps tabs/spaces', async () => {
     const { g, go } = fake()
     g.on('log', ok('abc123\x1f1700000000\x1fAda L\x1ffix:\tthe  thing\ndef456\x1f1700000100\x1fBob\x1fsecond\n'))
-    expect(await go(recentCommits('/r', false))).toEqual([
+    expect(await go(recentCommits('/r', 'ahead'))).toEqual([
       { sha: 'abc123', subject: 'fix:\tthe  thing', author: 'Ada L', at: 1700000000000 },
       { sha: 'def456', subject: 'second', author: 'Bob', at: 1700000100000 },
     ])
   })
-  it('uses the upstream range for the main checkout, main-worktree/HEAD for worktrees', async () => {
+  it('uses the upstream range for the main checkout, main-worktree/HEAD for worktrees, HEAD..upstream for behind', async () => {
     const { g, go } = fake()
     g.on('log', ok())
-    await go(recentCommits('/r', false))
-    await go(recentCommits('/r', true))
+    await go(recentCommits('/r', 'ahead'))
+    await go(recentCommits('/r', 'worktree'))
+    await go(recentCommits('/r', 'behind'))
     expect(g.calls[0]!.args).toEqual(range('@{upstream}..HEAD'))
     expect(g.calls[1]!.args).toEqual(range('main-worktree/HEAD..HEAD'))
+    expect(g.calls[2]!.args).toEqual(range('HEAD..@{upstream}'))
   })
   it('[] on empty output, undefined on failure', async () => {
     const a = fake()
     a.g.on('log', ok())
-    expect(await a.go(recentCommits('/r', false))).toEqual([])
+    expect(await a.go(recentCommits('/r', 'ahead'))).toEqual([])
     const b = fake()
     b.g.on('log', fail())
-    expect(await b.go(recentCommits('/r', false))).toBeUndefined()
+    expect(await b.go(recentCommits('/r', 'ahead'))).toBeUndefined()
   })
 })
 

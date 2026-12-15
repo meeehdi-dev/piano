@@ -57,7 +57,7 @@ export interface Worktree {
   branch: string
   missing?: true
 }
-/** GET /api/git-status/commits: one commit of the unpushed (or worktree-only) range; `at` is ms (display only). */
+/** GET /api/git-status/commits: one commit of the unpushed range, worktree-only range, or behind-upstream range (`?behind=1`); `at` is ms (display only). */
 export interface GitCommit {
   sha: string
   subject: string

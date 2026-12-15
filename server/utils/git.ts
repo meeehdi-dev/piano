@@ -152,8 +152,10 @@ const aheadBehind = (cwd: string): Effect.Effect<{ ahead: number; behind: number
     }),
   )
 
-/** Up to 10 commits in the unpushed range (worktree: ahead of the main checkout's HEAD); any git failure => undefined. */
-export const recentCommits = (cwd: string, worktree: boolean): Effect.Effect<GitCommit[] | undefined> =>
+const RANGES = { ahead: '@{upstream}..HEAD', worktree: 'main-worktree/HEAD..HEAD', behind: 'HEAD..@{upstream}' }
+
+/** Up to 10 commits in a range: ahead (unpushed), worktree (ahead of the main checkout's HEAD) or behind (upstream-only); any git failure => undefined. */
+export const recentCommits = (cwd: string, range: keyof typeof RANGES): Effect.Effect<GitCommit[] | undefined> =>
   git(
     [
       '--no-optional-locks',
@@ -165,7 +167,7 @@ export const recentCommits = (cwd: string, worktree: boolean): Effect.Effect<Git
       '--no-color',
       '--no-show-signature',
       '--format=%h%x1f%ct%x1f%an%x1f%s',
-      worktree ? 'main-worktree/HEAD..HEAD' : '@{upstream}..HEAD',
+      RANGES[range],
       '--',
     ],
     undefined,
