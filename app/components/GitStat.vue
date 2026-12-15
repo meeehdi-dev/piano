@@ -10,8 +10,8 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const tip = computed(() => {
   const v = s.value
   const parts = [props.branch && `branch ${props.branch}${v?.merged ? ', merged' : ''}`]
-  if (v?.behind) parts.push(`${v.behind} behind`)
   if (v?.ahead) parts.push(`${v.ahead} ahead`)
+  if (v?.behind) parts.push(`${v.behind} behind`)
   if (v?.files)
     parts.push(
       `${plural(v.files, 'file')} changed vs HEAD${v.untracked ? ` (${v.untracked} untracked, lines not counted)` : ''} · ${v.added} added, ${v.removed} removed`,
@@ -122,11 +122,11 @@ const split = (p: string) => {
         >
         <USeparator v-if="branch && sync" orientation="vertical" class="mx-0.5 h-3" />
         <template v-if="sync">
-          <span v-if="s?.behind" class="inline-flex shrink-0 items-center gap-1 text-warning"
-            ><UIcon name="i-lucide-arrow-down" class="size-3" />{{ s.behind }}</span
-          >
           <span v-if="s?.ahead" class="inline-flex shrink-0 items-center gap-1 text-info"
             ><UIcon name="i-lucide-arrow-up" class="size-3" />{{ s.ahead }}</span
+          >
+          <span v-if="s?.behind" class="inline-flex shrink-0 items-center gap-1 text-warning"
+            ><UIcon name="i-lucide-arrow-down" class="size-3" />{{ s.behind }}</span
           >
         </template>
         <USeparator v-if="(branch || sync) && s?.files" orientation="vertical" class="mx-0.5 h-3" />
