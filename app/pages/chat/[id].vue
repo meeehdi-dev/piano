@@ -467,7 +467,7 @@ watch(
           </div>
         </div>
         <UContainer v-else class="w-full flex-1 px-2 py-2 sm:px-6 sm:py-4 lg:px-8">
-          <div v-if="above" class="sticky top-2 z-10 flex h-0 items-start justify-center">
+          <div v-if="above" class="sticky top-2 z-20 flex h-0 items-start justify-center">
             <UButton
               class="rounded-full shadow-xl shadow-black/10 dark:shadow-black/50"
               icon="i-lucide-arrow-up"
