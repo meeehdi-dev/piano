@@ -118,16 +118,16 @@ const usageLine = (a: SubagentView) => {
           </div>
           <div class="relative flex min-h-0 flex-1 flex-col" :class="openPrompts.has(i) && 'min-h-24'">
             <div :ref="follow" class="min-h-0 overflow-y-auto">
-              <div class="flex flex-col gap-1">
+              <div class="flex flex-col gap-2">
                 <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
                 <template v-for="(it, j) in a.items" :key="j">
                   <ChatText
                     v-if="it.type === 'text'"
                     :text="it.text"
                     :streaming="false"
-                    class="text-toned [&_*]:text-xs!"
+                    :class="['text-toned', compactProse]"
                   />
-                  <div v-else-if="it.type === 'thinking'" class="italic text-dimmed [&_*]:text-dimmed! [&_*]:text-xs!">
+                  <div v-else-if="it.type === 'thinking'" :class="reasoningProse">
                     <ChatText :text="it.text" :streaming="false" />
                   </div>
                   <ChatToolCall
@@ -150,7 +150,7 @@ const usageLine = (a: SubagentView) => {
             >
               <template #content>
                 <div class="p-2">
-                  <ChatText :text="a.task" :streaming="false" class="min-w-0 text-muted [&_*]:text-xs!" />
+                  <ChatText :text="a.task" :streaming="false" :class="['min-w-0 text-muted', compactProse]" />
                   <p v-if="a.sessionFile" class="mt-2 break-all text-xs text-muted">
                     Session: <ChatPathText :text="a.sessionFile" />
                   </p>
