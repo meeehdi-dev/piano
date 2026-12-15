@@ -73,7 +73,7 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         <UIcon v-else name="i-lucide-check" class="size-4 text-success" aria-label="Done" />
       </span>
     </button>
-    <div v-if="qa" class="mt-1.5 space-y-1.5 ps-6 text-xs">
+    <div v-if="qa" class="mt-1.5 space-y-1.5 ps-6 pb-1 text-xs">
       <template v-for="(b, i) in qa" :key="i">
         <ChatText v-if="b.kind === 'md'" :text="b.text" :streaming="false" />
         <dl v-else-if="b.kind === 'qa'" class="space-y-1">
