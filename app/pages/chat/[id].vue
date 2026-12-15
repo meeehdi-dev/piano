@@ -444,7 +444,7 @@ watch(
 
 <template>
   <div class="flex min-w-0 flex-1">
-    <UDashboardPanel class="scroll-shadow" :ui="{ body: 'p-0 sm:p-0 gap-0' }">
+    <UDashboardPanel class="scroll-shadow" :ui="{ body: 'p-0 sm:p-0 gap-0 [container-type:size]' }">
       <template #header>
         <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
           <template #leading>

@@ -49,10 +49,17 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
 </script>
 
 <template>
-  <div class="tool-glow min-w-0 rounded-lg px-3 py-2 text-sm" :class="off && 'tool-glow-off'" :style="glow">
+  <div
+    class="tool-glow min-w-0 rounded-lg px-3 py-2 text-sm"
+    :class="[
+      off && 'tool-glow-off',
+      tool.agents?.length && 'flex max-h-[calc(100cqh-1rem)] flex-col sm:max-h-[calc(100cqh-2rem)]',
+    ]"
+    :style="glow"
+  >
     <button
       type="button"
-      class="flex w-full cursor-pointer items-center gap-2 text-start"
+      class="flex w-full shrink-0 cursor-pointer items-center gap-2 text-start"
       aria-haspopup="dialog"
       @click="onOpen"
     >
@@ -88,6 +95,6 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         </p>
       </template>
     </div>
-    <ChatSubagentCards v-if="tool.agents?.length" class="mt-2" :agents="tool.agents" />
+    <ChatSubagentCards v-if="tool.agents?.length" class="mt-2 min-h-0 flex-1" :agents="tool.agents" />
   </div>
 </template>

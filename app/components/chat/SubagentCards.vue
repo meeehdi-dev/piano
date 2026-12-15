@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SubagentView } from '#shared/types/chat'
+import { NEAR } from '~/utils/stick'
 
 const props = defineProps<{ agents: SubagentView[] }>()
 
@@ -35,6 +36,38 @@ const togglePrompt = (i: number, e: MouseEvent) => {
   holdScroll?.(e.currentTarget as HTMLElement)
   if (!openPrompts.delete(i)) openPrompts.add(i)
 }
+// Each agent's item list follows its end while the user is at the bottom.
+const stops = new Map<HTMLElement, () => void>()
+const follow = (el: unknown) => {
+  if (!(el instanceof HTMLElement) || stops.has(el)) return
+  let atEnd = true
+  const onScroll = () => {
+    atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR
+  }
+  const ro = new ResizeObserver(() => {
+    if (atEnd) el.scrollTop = el.scrollHeight
+  })
+  el.addEventListener('scroll', onScroll)
+  ro.observe(el)
+  ro.observe(el.firstElementChild!)
+  stops.set(el, () => {
+    el.removeEventListener('scroll', onScroll)
+    ro.disconnect()
+  })
+}
+// Vue calls the ref with null (no element) when a column goes away; drop observers of detached scrollers.
+const prune = () =>
+  stops.forEach((stop, el) => {
+    if (!el.isConnected) {
+      stop()
+      stops.delete(el)
+    }
+  })
+onUpdated(prune)
+onBeforeUnmount(() => {
+  stops.forEach((stop) => stop())
+  stops.clear()
+})
 const active = (s: SubagentView['status']) => s === 'pending' || s === 'running'
 const shown = computed(() => visibleAgents(props.agents))
 const hidden = computed(() => props.agents.flatMap((a, i) => (shown.value.includes(i) ? [] : [a])))
@@ -59,15 +92,15 @@ const usageLine = (a: SubagentView) => {
 </script>
 
 <template>
-  <div class="space-y-2">
+  <div class="flex min-h-0 flex-col gap-2">
     <!-- Parallel agents: columns split by vertical separators (owner's request, an exception to the no-divider rule) -->
     <div
-      class="flex flex-col gap-3 glass-sheen rounded-md bg-(--ui-bg-base)/60 p-2 text-xs backdrop-blur-xl sm:flex-row sm:gap-0"
+      class="flex min-h-0 flex-col gap-3 glass-sheen rounded-md bg-(--ui-bg-base)/60 p-2 text-xs backdrop-blur-xl sm:flex-row sm:gap-0"
     >
       <template v-for="(i, n) in shown" :key="i">
         <USeparator v-if="n" orientation="vertical" class="hidden self-stretch px-2 sm:flex" />
-        <div v-for="a in [agents[i]!]" :key="0" class="flex min-w-0 flex-1 flex-col gap-1">
-          <div class="flex items-center gap-1.5">
+        <div v-for="a in [agents[i]!]" :key="0" class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 max-sm:min-h-40">
+          <div class="flex shrink-0 items-center gap-1.5">
             <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
               a.agent
             }}</span>
@@ -86,28 +119,37 @@ const usageLine = (a: SubagentView) => {
             />
           </div>
           <!-- Controlled from the title-row button; UCollapsible animates the height. -->
-          <UCollapsible v-if="a.task" :open="openPrompts.has(i)">
+          <UCollapsible v-if="a.task" :open="openPrompts.has(i)" class="max-h-24 shrink-0 overflow-y-auto">
             <template #content>
               <p class="whitespace-pre-wrap break-words text-muted">{{ a.task }}</p>
             </template>
           </UCollapsible>
-          <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
-          <template v-for="(it, j) in a.items" :key="j">
-            <ChatText v-if="it.type === 'text'" :text="it.text" :streaming="false" class="text-toned [&_*]:text-xs!" />
-            <div v-else-if="it.type === 'thinking'" class="italic text-dimmed [&_*]:text-dimmed! [&_*]:text-xs!">
-              <ChatText :text="it.text" :streaming="false" />
+          <div :ref="follow" class="min-h-0 overflow-y-auto">
+            <div class="flex flex-col gap-1">
+              <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
+              <template v-for="(it, j) in a.items" :key="j">
+                <ChatText
+                  v-if="it.type === 'text'"
+                  :text="it.text"
+                  :streaming="false"
+                  class="text-toned [&_*]:text-xs!"
+                />
+                <div v-else-if="it.type === 'thinking'" class="italic text-dimmed [&_*]:text-dimmed! [&_*]:text-xs!">
+                  <ChatText :text="it.text" :streaming="false" />
+                </div>
+                <ChatToolCall
+                  v-else-if="it.type === 'tool'"
+                  :tool="it"
+                  :running="active(a.status) && it.result === undefined"
+                  class="bg-(--ui-bg-panel)"
+                  @open="childId = it.id"
+                />
+              </template>
+              <p v-if="!a.error && !a.items.length" class="text-muted">(no output)</p>
             </div>
-            <ChatToolCall
-              v-else-if="it.type === 'tool'"
-              :tool="it"
-              :running="active(a.status) && it.result === undefined"
-              class="bg-(--ui-bg-panel)"
-              @open="childId = it.id"
-            />
-          </template>
-          <p v-if="!a.error && !a.items.length" class="text-muted">(no output)</p>
+          </div>
           <div
-            class="mt-auto flex items-center gap-1.5 pt-1"
+            class="mt-auto flex shrink-0 items-center gap-1.5 pt-1"
             :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
           >
             <UIcon
@@ -122,7 +164,7 @@ const usageLine = (a: SubagentView) => {
         </div>
       </template>
     </div>
-    <div v-if="agents.length > 1" class="flex flex-wrap items-center gap-3 text-xs text-muted">
+    <div v-if="agents.length > 1" class="flex shrink-0 flex-wrap items-center gap-3 text-xs text-muted">
       <span v-if="running" class="inline-flex items-center gap-1"
         ><UIcon
           name="i-lucide-loader-circle"
