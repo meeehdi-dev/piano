@@ -183,7 +183,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
 <template>
   <!-- Width and collapsed state persist in a cookie (as spk). -->
   <UDashboardGroup
-    class="bottom-auto h-(--app-height,100dvh) translate-y-(--app-top,0px)"
+    class="bottom-auto h-(--app-height,100dvh) translate-y-(--app-top,0px) ps-[env(safe-area-inset-left)] pe-[env(safe-area-inset-right)]"
     unit="px"
     :storage-options="{ maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' }"
   >
@@ -200,7 +200,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
         body: 'gap-2 px-2 pt-0',
         header: 'justify-center px-2',
         footer: 'px-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))]',
-        content: 'bg-(--ui-bg-base)',
+        content: 'bg-(--ui-bg-base) ps-[env(safe-area-inset-left)]',
       }"
     >
       <template #resize-handle="{ onMouseDown, onTouchStart, onDoubleClick, ui }">
@@ -275,7 +275,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="agentTo(a)"
-                        class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated"
+                        class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm hover:bg-elevated"
                         :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                         :aria-current="agentActive(a) ? 'page' : undefined"
                         ><UIcon
@@ -351,7 +351,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="projectTo(p)"
-                        class="flex items-center gap-2 rounded-md py-1.5 pe-9 ps-2 text-sm hover:bg-elevated"
+                        class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 pe-9 ps-2 text-sm hover:bg-elevated"
                         :class="newIn('project', p.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
                         :aria-current="newIn('project', p.path) ? 'page' : undefined"
                         ><UIcon
@@ -416,7 +416,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           <NuxtLink
                             v-if="!w.missing"
                             :to="wtTo(w.cwd)"
-                            class="flex items-center gap-2 rounded-md py-1.5 ps-2 text-sm hover:bg-elevated"
+                            class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm hover:bg-elevated"
                             :class="[
                               'pe-9',
                               newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned',
@@ -436,7 +436,10 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                               @click.stop.prevent="toggle(`worktree:${w.cwd}`, `wt-${w.cwd}-strip`)"
                             />
                           </NuxtLink>
-                          <div v-else class="flex items-center gap-2 rounded-md py-1.5 ps-2 pe-9 text-sm text-dimmed">
+                          <div
+                            v-else
+                            class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 pe-9 text-sm text-dimmed"
+                          >
                             <UIcon name="i-lucide-git-branch-minus" class="size-4 shrink-0" aria-hidden="true" /><span
                               class="truncate"
                               >{{ wtName(w) }}</span

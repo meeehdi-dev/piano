@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
               size="xs"
               color="neutral"
               variant="solid"
-              class="absolute -right-1.5 -top-1.5 rounded-full"
+              class="absolute -right-1.5 -top-1.5 rounded-full pointer-coarse:p-1"
               :aria-label="`Remove ${t.file.name}`"
               @click="removeAttachment(t.file.path)"
             />

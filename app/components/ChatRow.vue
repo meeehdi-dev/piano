@@ -22,7 +22,7 @@ const revealed =
     <div class="group relative" :class="indent">
       <NuxtLink
         :to="`/chat/${chat.id}`"
-        class="flex items-center rounded-md py-1.5 ps-2 text-sm text-toned hover:bg-elevated"
+        class="flex items-center rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm text-toned hover:bg-elevated"
         :class="chat.active ? 'pe-16' : 'pe-9'"
         active-class="bg-primary/10 font-medium text-highlighted"
       >

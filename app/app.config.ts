@@ -73,6 +73,11 @@ export default defineAppConfig({
           class:
             'bg-(--ui-bg-field,var(--ui-bg-panel)) disabled:bg-(--ui-bg-field,var(--ui-bg-panel)) aria-disabled:bg-(--ui-bg-field,var(--ui-bg-panel))',
         },
+        // Touch targets: grow to ~40px on coarse pointers.
+        { square: true, size: 'md', class: 'pointer-coarse:p-2.5' },
+        { square: true, size: 'sm', class: 'pointer-coarse:p-2' },
+        { square: true, size: 'xs', class: 'pointer-coarse:p-1.5' },
+        { square: false, size: 'md', class: 'pointer-coarse:py-2.5' },
       ],
     },
     // Fields have no border and use the panel color, or --ui-bg-field (sidebar color) inside cards.

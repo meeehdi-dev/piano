@@ -7,8 +7,12 @@
 }
 
 @media (width < 40rem) {
+  /* Phones: 17px body (Apple HIG); rem scales ~6%, media queries keep the 16px initial so breakpoints don't move. */
+  html {
+    font-size: 106.25%;
+  }
   :root {
-    --ui-header-height: 3rem;
+    --ui-header-height: 3.5rem;
   }
 }
 
