@@ -83,17 +83,24 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         <UIcon v-else name="i-lucide-check" class="size-4 text-success" aria-label="Done" />
       </span>
     </button>
-    <div v-if="qa" class="mt-1.5 space-y-1.5 ps-6 pb-1 text-xs">
+    <div v-if="qa" class="mt-1.5 space-y-2">
       <template v-for="(b, i) in qa" :key="i">
-        <ChatText v-if="b.kind === 'md'" :text="b.text" :streaming="false" />
-        <dl v-else-if="b.kind === 'qa'" class="space-y-1">
+        <div v-if="b.kind === 'md'" class="text-sm *:*:first:mt-0">
+          <ChatText :text="b.text" :streaming="false" />
+        </div>
+        <div
+          v-else-if="b.kind === 'qa' && i > 0 && qa[i - 1]?.kind === 'md'"
+          class="h-px bg-(--ui-bg-panel)"
+          role="separator"
+        />
+        <dl v-if="b.kind === 'qa'" class="space-y-1 text-xs">
           <div v-for="(it, j) in b.items" :key="j" class="wrap-anywhere whitespace-pre-wrap">
             <dt class="inline text-muted">{{ it.q }}</dt>
             <span class="mx-1 text-dimmed" aria-hidden="true">→</span>
             <dd class="inline text-highlighted">{{ it.a ?? '(no answer)' }}</dd>
           </div>
         </dl>
-        <p v-else-if="b.kind === 'text'" class="wrap-anywhere whitespace-pre-wrap text-muted">
+        <p v-else-if="b.kind === 'text'" class="wrap-anywhere whitespace-pre-wrap text-xs text-muted">
           <span v-if="b.label">{{ b.label }}: </span>{{ b.text }}
         </p>
       </template>
