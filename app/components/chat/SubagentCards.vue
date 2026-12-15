@@ -98,7 +98,7 @@ const usageLine = (a: SubagentView) => {
           class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
           :class="openPrompts.has(i) && 'max-sm:min-h-36'"
         >
-          <div class="flex shrink-0 items-center gap-1.5 px-2 pb-1">
+          <div class="flex shrink-0 items-center gap-1.5 pb-1">
             <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
               a.agent
             }}</span>
@@ -145,7 +145,7 @@ const usageLine = (a: SubagentView) => {
             <UCollapsible
               v-if="a.task"
               :open="openPrompts.has(i)"
-              class="absolute inset-x-0 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-b-md shadow-xl shadow-black/40 bg-(--ui-bg-panel)"
+              class="absolute -inset-x-2 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-b-md shadow-xl shadow-black/40 bg-(--ui-bg-panel)"
               :ui="{ content: 'min-h-0 overflow-y-auto' }"
             >
               <template #content>
@@ -159,7 +159,7 @@ const usageLine = (a: SubagentView) => {
             </UCollapsible>
           </div>
           <div
-            class="mt-auto flex shrink-0 items-center gap-1.5 px-2 pt-1 pb-2"
+            class="mt-auto flex shrink-0 items-center gap-1.5 pt-1"
             :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
           >
             <UIcon
