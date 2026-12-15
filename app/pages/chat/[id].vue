@@ -99,7 +99,7 @@ const rows = computed<Row[]>(() => {
     if (l.text) parts.push({ type: 'text', text: l.text })
     out.push({ id: 'live', role: 'assistant', parts, live: true })
   }
-  // Steer messages waiting for the next turn, in server order (qIndex); ours keep their requestId key.
+  // Steer messages waiting for the end of the current step, in server order (qIndex); ours keep their requestId key.
   // Ours the server hasn't reported yet go last, without qIndex.
   const mine = open.value.filter((p) => p.queued)
   const used = new Set<Pending>()
@@ -546,7 +546,7 @@ watch(
                     <span>Moved to composer</span>
                   </template>
                   <template v-else>
-                    <span>Queued for the next turn</span>
+                    <span>Steer · delivered after the current step</span>
                     <UButton
                       icon="i-lucide-undo-2"
                       size="xs"
