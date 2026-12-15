@@ -90,14 +90,12 @@ const usageLine = (a: SubagentView) => {
 
 <template>
   <div class="flex min-h-0 flex-col gap-2">
-    <!-- Parallel agents: columns split by vertical separators (owner's request, an exception to the no-divider rule) -->
-    <div class="relative flex min-h-0 flex-col gap-3 rounded-md bg-(--ui-bg-panel) p-2 text-xs sm:flex-row sm:gap-0">
-      <template v-for="(i, n) in shown" :key="i">
-        <USeparator v-if="n" orientation="vertical" class="hidden self-stretch px-2 sm:flex" />
+    <div class="relative flex min-h-0 flex-col gap-3 text-xs sm:flex-row">
+      <template v-for="i in shown" :key="i">
         <div
           v-for="a in [agents[i]!]"
           :key="0"
-          class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 max-sm:min-h-16"
+          class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
           :class="openPrompts.has(i) && 'max-sm:min-h-36'"
         >
           <div class="flex shrink-0 items-center gap-1.5 px-2 pb-1">
