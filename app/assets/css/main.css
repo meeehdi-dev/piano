@@ -173,8 +173,3 @@
   transform: translateX(0.75rem);
   opacity: 0;
 }
-
-/* Subagent panel sheen: the tool-glow ellipse mirrored, so a faint white comes from the top-left. */
-.glass-sheen {
-  background-image: radial-gradient(ellipse 84% 122% at 100% 100%, transparent 95%, rgb(255 255 255 / 0.03) 150%);
-}

@@ -45,17 +45,20 @@ watch(status, (s) => {
   }, 300)
 })
 onBeforeUnmount(() => clearTimeout(timer))
+// Orchestration tools (subagent, questionnaire) get no glow or status icon.
+const plain = computed(() => props.tool.name === 'subagent' || props.tool.name === 'questionnaire')
 const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${lit.value}) 14%, transparent)` }))
 </script>
 
 <template>
   <div
-    class="tool-glow min-w-0 rounded-lg px-3 py-2 text-sm"
+    class="min-w-0 rounded-lg px-3 py-2 text-sm"
     :class="[
+      !plain && 'tool-glow',
       off && 'tool-glow-off',
       tool.agents?.length && 'flex max-h-[calc(100cqh-1rem)] flex-col sm:max-h-[calc(100cqh-2rem)]',
     ]"
-    :style="glow"
+    :style="plain ? undefined : glow"
   >
     <button
       type="button"
@@ -69,7 +72,7 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         ><span v-if="path" class="ms-2 text-muted" :title="path">{{ path.split('/').pop() }}</span></span
       >
       <!-- Follows `lit`, not the live status, so the icon swaps while it's faded out with the glow. -->
-      <span class="tool-glow-icon grid shrink-0">
+      <span v-if="!plain" class="tool-glow-icon grid shrink-0">
         <UIcon
           v-if="lit === 'warning'"
           name="i-lucide-loader-circle"

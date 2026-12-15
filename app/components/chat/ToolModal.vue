@@ -40,7 +40,7 @@ const childOpen = ref(false)
 provide('piano:childModal', childOpen)
 
 const content = useTemplateRef<HTMLElement>('content')
-provide('piano:holdScroll', useStickToBottom(content, model).hold)
+useStickToBottom(content, model)
 // The file lightbox stacks on top; ←/→ shouldn't move this modal underneath it.
 const fileView = useFileView()
 defineShortcuts({

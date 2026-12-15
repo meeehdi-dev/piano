@@ -30,10 +30,7 @@ watch(childId, (v) => {
 
 // Prompts start collapsed; keyed by agent index.
 const openPrompts = reactive(new Set<number>())
-// Keeps the clicked button where it is on screen while the prompt opens/closes (set by the scroll owner).
-const holdScroll = inject<((el: HTMLElement) => void) | null>('piano:holdScroll', null)
-const togglePrompt = (i: number, e: MouseEvent) => {
-  holdScroll?.(e.currentTarget as HTMLElement)
+const togglePrompt = (i: number) => {
   if (!openPrompts.delete(i)) openPrompts.add(i)
 }
 // Each agent's item list follows its end while the user is at the bottom.
@@ -95,11 +92,16 @@ const usageLine = (a: SubagentView) => {
   <div class="flex min-h-0 flex-col gap-2">
     <!-- Parallel agents: columns split by vertical separators (owner's request, an exception to the no-divider rule) -->
     <div
-      class="flex min-h-0 flex-col gap-3 glass-sheen rounded-md bg-(--ui-bg-base)/60 p-2 text-xs backdrop-blur-xl sm:flex-row sm:gap-0"
+      class="relative isolate flex min-h-0 flex-col gap-3 rounded-md before:absolute before:inset-0 before:-z-10 before:rounded-md before:backdrop-blur-xl bg-(--ui-bg-base)/60 p-2 text-xs sm:flex-row sm:gap-0"
     >
       <template v-for="(i, n) in shown" :key="i">
         <USeparator v-if="n" orientation="vertical" class="hidden self-stretch px-2 sm:flex" />
-        <div v-for="a in [agents[i]!]" :key="0" class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 max-sm:min-h-40">
+        <div
+          v-for="a in [agents[i]!]"
+          :key="0"
+          class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 max-sm:min-h-16"
+          :class="openPrompts.has(i) && 'max-sm:min-h-36'"
+        >
           <div class="flex shrink-0 items-center gap-1.5">
             <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
               a.agent
@@ -115,41 +117,50 @@ const usageLine = (a: SubagentView) => {
               trailing-icon="i-lucide-chevron-down"
               :ui="{ trailingIcon: ['size-3.5 transition-transform duration-200', openPrompts.has(i) && 'rotate-180'] }"
               :aria-expanded="openPrompts.has(i)"
-              @click="togglePrompt(i, $event)"
+              @click="togglePrompt(i)"
             />
           </div>
-          <!-- Controlled from the title-row button; UCollapsible animates the height. -->
-          <UCollapsible v-if="a.task" :open="openPrompts.has(i)" class="max-h-24 shrink-0 overflow-y-auto">
-            <template #content>
-              <p class="whitespace-pre-wrap break-words text-muted">{{ a.task }}</p>
-              <p v-if="a.sessionFile" class="break-all text-xs text-muted">
-                Session: <ChatPathText :text="a.sessionFile" />
-              </p>
-            </template>
-          </UCollapsible>
-          <div :ref="follow" class="min-h-0 overflow-y-auto">
-            <div class="flex flex-col gap-1">
-              <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
-              <template v-for="(it, j) in a.items" :key="j">
-                <ChatText
-                  v-if="it.type === 'text'"
-                  :text="it.text"
-                  :streaming="false"
-                  class="text-toned [&_*]:text-xs!"
-                />
-                <div v-else-if="it.type === 'thinking'" class="italic text-dimmed [&_*]:text-dimmed! [&_*]:text-xs!">
-                  <ChatText :text="it.text" :streaming="false" />
-                </div>
-                <ChatToolCall
-                  v-else-if="it.type === 'tool'"
-                  :tool="it"
-                  :running="active(a.status) && it.result === undefined"
-                  class="bg-(--ui-bg-panel)"
-                  @open="childId = it.id"
-                />
-              </template>
-              <p v-if="!a.error && !a.items.length" class="text-muted">(no output)</p>
+          <div class="relative flex min-h-0 flex-1 flex-col" :class="openPrompts.has(i) && 'min-h-24'">
+            <div :ref="follow" class="min-h-0 overflow-y-auto">
+              <div class="flex flex-col gap-1">
+                <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
+                <template v-for="(it, j) in a.items" :key="j">
+                  <ChatText
+                    v-if="it.type === 'text'"
+                    :text="it.text"
+                    :streaming="false"
+                    class="text-toned [&_*]:text-xs!"
+                  />
+                  <div v-else-if="it.type === 'thinking'" class="italic text-dimmed [&_*]:text-dimmed! [&_*]:text-xs!">
+                    <ChatText :text="it.text" :streaming="false" />
+                  </div>
+                  <ChatToolCall
+                    v-else-if="it.type === 'tool'"
+                    :tool="it"
+                    :running="active(a.status) && it.result === undefined"
+                    class="bg-(--ui-bg-panel)"
+                    @open="childId = it.id"
+                  />
+                </template>
+                <p v-if="!a.error && !a.items.length" class="text-muted">(no output)</p>
+              </div>
             </div>
+            <!-- Overlays the log (absolute) so opening never shifts the layout; UCollapsible animates the height, max-h-full caps it. -->
+            <UCollapsible
+              v-if="a.task"
+              :open="openPrompts.has(i)"
+              class="absolute inset-x-0 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-md bg-(--ui-bg-base)/80 backdrop-blur-xl"
+              :ui="{ content: 'min-h-0 overflow-y-auto' }"
+            >
+              <template #content>
+                <div class="p-3">
+                  <ChatText :text="a.task" :streaming="false" class="min-w-0 text-muted [&_*]:text-xs!" />
+                  <p v-if="a.sessionFile" class="mt-2 break-all text-xs text-muted">
+                    Session: <ChatPathText :text="a.sessionFile" />
+                  </p>
+                </div>
+              </template>
+            </UCollapsible>
           </div>
           <div
             class="mt-auto flex shrink-0 items-center gap-1.5 pt-1"

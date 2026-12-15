@@ -363,8 +363,7 @@ const quoteIt = async () => {
   await nextTick()
   composer.value?.focus()
 }
-const { stuck, below, above, stick, anchor, hold, toPrevious } = useStickToBottom(content, id)
-provide('piano:holdScroll', hold)
+const { stuck, below, above, stick, anchor, toPrevious } = useStickToBottom(content, id)
 const older = async () => {
   const sc = scrollParent(top.value)
   if (stuck.value && sc && sc.scrollHeight > sc.clientHeight) return
