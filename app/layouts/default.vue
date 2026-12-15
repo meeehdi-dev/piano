@@ -28,6 +28,41 @@ onMounted(() => {
   void fetchGit()
 })
 
+// Mobile drawer: edge swipe right opens, swipe left closes; the settings modal closes it.
+const sidebarOpen = useSidebarOpen()
+const closeSidebar = () => {
+  sidebarOpen.value = false
+}
+const settingsOpen = computed(() => useSettingsModal().state.value.open)
+watch(settingsOpen, (o) => o && closeSidebar())
+onMounted(() => {
+  const desktop = window.matchMedia('(min-width: 1024px)')
+  let start: { x: number; y: number } | undefined
+  const down = (e: TouchEvent) => {
+    start = e.touches.length === 1 ? { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY } : undefined
+  }
+  const up = (e: TouchEvent) => {
+    const t = e.changedTouches[0]
+    const from = start
+    start = undefined
+    if (!from || !t || desktop.matches || settingsOpen.value) return
+    const r = sidebarSwipe(from, { x: t.clientX, y: t.clientY }, sidebarOpen.value)
+    if (r) sidebarOpen.value = r === 'open'
+  }
+  const cancel = () => {
+    start = undefined
+  }
+  const opts = { passive: true }
+  document.addEventListener('touchstart', down, opts)
+  document.addEventListener('touchend', up, opts)
+  document.addEventListener('touchcancel', cancel, opts)
+  onScopeDispose(() => {
+    document.removeEventListener('touchstart', down)
+    document.removeEventListener('touchend', up)
+    document.removeEventListener('touchcancel', cancel)
+  })
+})
+
 // iOS pans the layout viewport when the keyboard opens instead of resizing it: size the fixed root to the visual viewport and translate it by the pan offset.
 onMounted(() => {
   const vv = window.visualViewport
@@ -189,6 +224,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
   >
     <UDashboardSidebar
       id="main"
+      v-model:open="sidebarOpen"
       resizable
       collapsible
       :min-size="224"
@@ -236,6 +272,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
         <div v-else class="relative flex w-full items-center justify-center">
           <NuxtLink
             :to="logoTo"
+            @click="closeSidebar"
             class="flex items-center justify-center gap-2 text-2xl font-bold text-primary"
             aria-label="piano"
           >
@@ -275,6 +312,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="agentTo(a)"
+                        @click="closeSidebar"
                         class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm hover:bg-elevated"
                         :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                         :aria-current="agentActive(a) ? 'page' : undefined"
@@ -351,6 +389,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                     <div class="group relative">
                       <NuxtLink
                         :to="projectTo(p)"
+                        @click="closeSidebar"
                         class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 pe-9 ps-2 text-sm hover:bg-elevated"
                         :class="newIn('project', p.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
                         :aria-current="newIn('project', p.path) ? 'page' : undefined"
@@ -416,6 +455,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           <NuxtLink
                             v-if="!w.missing"
                             :to="wtTo(w.cwd)"
+                            @click="closeSidebar"
                             class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm hover:bg-elevated"
                             :class="[
                               'pe-9',

@@ -5,6 +5,7 @@ const props = defineProps<{ chat: ChatSummary; onDone?: () => unknown; indent?: 
 const { chatItems } = useChatMenu()
 const { closeChat } = useChats()
 const route = useRoute()
+const sidebarOpen = useSidebarOpen()
 const items = computed(() => chatItems(props.chat, props.onDone))
 const title = computed(() => props.chat.title || 'New chat')
 const close = async () => {
@@ -22,6 +23,7 @@ const revealed =
     <div class="group relative" :class="indent">
       <NuxtLink
         :to="`/chat/${chat.id}`"
+        @click="sidebarOpen = false"
         class="flex items-center rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm text-toned hover:bg-elevated"
         :class="chat.active ? 'pe-16' : 'pe-9'"
         active-class="bg-primary/10 font-medium text-highlighted"
