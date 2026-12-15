@@ -14,6 +14,10 @@ const sv = (d: unknown, name = 'subagent') => subagentView(name, d, 'p1')
 const usage = { turns: 2, input: 1, output: 2, cacheRead: 3, cacheWrite: 4, cost: 0.5, contextTokens: 9 }
 
 describe('subagentView', () => {
+  it('passes sessionFile through', () => {
+    expect(sv({ results: [res({ sessionFile: '/s/x.jsonl' })] })![0]!.sessionFile).toBe('/s/x.jsonl')
+  })
+
   it('single / chain / parallel', () => {
     const one = sv({ mode: 'single', results: [res({ usage, model: 'm' })] })!
     expect(one).toHaveLength(1)

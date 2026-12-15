@@ -122,6 +122,9 @@ const usageLine = (a: SubagentView) => {
           <UCollapsible v-if="a.task" :open="openPrompts.has(i)" class="max-h-24 shrink-0 overflow-y-auto">
             <template #content>
               <p class="whitespace-pre-wrap break-words text-muted">{{ a.task }}</p>
+              <p v-if="a.sessionFile" class="break-all text-xs text-muted">
+                Session: <ChatPathText :text="a.sessionFile" />
+              </p>
             </template>
           </UCollapsible>
           <div :ref="follow" class="min-h-0 overflow-y-auto">

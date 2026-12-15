@@ -59,6 +59,7 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
       status: STATUS.has(r.status) ? r.status : 'running',
       ...(typeof r.step === 'number' ? { step: r.step } : {}),
       task: s(r.task),
+      ...(typeof r.sessionFile === 'string' ? { sessionFile: r.sessionFile } : {}),
       ...(error ? { error } : {}),
       items: all,
       ...(isObj(u)

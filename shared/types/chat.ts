@@ -7,6 +7,7 @@ export interface SubagentView {
   status: 'pending' | 'running' | 'completed' | 'failed' | 'aborted'
   step?: number
   task: string
+  sessionFile?: string
   error?: string
   items: Array<
     | { type: 'text'; text: string }
@@ -40,7 +41,7 @@ export type ChatPart =
       /** pi `edit` details.diff (numbered diff text). */ diff?: string
     }
   /** Compaction / branch summary, shown muted. */
-  | { type: 'note'; text: string }
+  | { type: 'note'; text: string; toolId?: string }
 
 export interface ChatMessage {
   /** pi entry id. */

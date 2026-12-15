@@ -142,6 +142,24 @@ const run = async (message) => {
       isError: false,
     })
   }
+  if (message.includes('bgjob')) {
+    // like the subagent extension: a status while a background job runs, cleared 400 ms after the run settled
+    out({
+      type: 'extension_ui_request',
+      id: 'b1',
+      method: 'setStatus',
+      statusKey: 'subagent',
+      statusText: '1 subagent job',
+    })
+    setTimeout(() => {
+      out({ type: 'extension_ui_request', id: 'b2', method: 'setStatus', statusKey: 'subagent' })
+      if (message.includes('follow')) {
+        // the extension's follow-up turn: no prompt(), starts shortly after the status cleared, runs past idleMs
+        setTimeout(() => out({ type: 'agent_start' }), 50)
+        setTimeout(() => out({ type: 'agent_settled' }), 600)
+      }
+    }, 400)
+  }
   if (message.includes('uistatus')) {
     out({
       type: 'extension_ui_request',

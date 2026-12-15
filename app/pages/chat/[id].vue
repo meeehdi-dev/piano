@@ -507,6 +507,16 @@ watch(
                     :running="runningIds.has(part.id)"
                     @open="toolId = part.id"
                   />
+                  <!-- shortcut: only finds cards in loaded pages, load older pages if this matters -->
+                  <UButton
+                    v-else-if="part.type === 'note' && part.toolId"
+                    variant="link"
+                    color="neutral"
+                    size="sm"
+                    class="p-0 italic"
+                    :label="part.text"
+                    @click="toolId = part.toolId"
+                  />
                   <p v-else-if="part.type === 'note'" class="whitespace-pre-wrap break-words text-sm italic text-muted">
                     {{ part.text }}
                   </p>
