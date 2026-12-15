@@ -23,7 +23,6 @@ describe('subagentView', () => {
       status: 'completed',
       task: 't',
       items: [],
-      skipped: 0,
       usage,
       model: 'm',
     })
@@ -40,12 +39,10 @@ describe('subagentView', () => {
       })!.map((r) => r.status),
     ).toEqual(['running', 'pending', 'aborted'])
   })
-  it('keeps the last 10 items and counts the rest', () => {
+  it('keeps all items in order', () => {
     const parts = Array.from({ length: 13 }, (_, i) => ({ type: 'text', text: `t${i}` }))
     const [v] = sv({ results: [res({ messages: [asst(...parts.slice(0, 5)), asst(...parts.slice(5))] })] })!
-    expect(v!.items).toHaveLength(10)
-    expect(v!.skipped).toBe(3)
-    expect(v!.items[0]).toEqual({ type: 'text', text: 't3' })
+    expect(v!.items).toEqual(parts)
   })
   it('text: 3 lines, 300 chars; task in full', () => {
     const [v] = sv({
@@ -80,7 +77,7 @@ describe('subagentView', () => {
     const [n] = sv({ results: [res({ messages: [asst({ type: 'thinking', thinking: '\n\n\nkeep' })] })] })!
     expect(n!.items).toEqual([{ type: 'thinking', text: 'keep' }])
   })
-  it('thinking: only the latest survives before the window; skipped counts the rest', () => {
+  it('thinking: all blocks and tools are kept', () => {
     const tools = Array.from({ length: 12 }, (_, i) => ({ type: 'toolCall', id: `c${i}`, name: 'bash', arguments: {} }))
     const th = (t: string) => ({ type: 'thinking', thinking: t })
     const [v] = sv({
@@ -94,9 +91,9 @@ describe('subagentView', () => {
         }),
       ],
     })!
-    expect(v!.items.filter((i) => i.type === 'thinking')).toEqual([{ type: 'thinking', text: 'three' }])
-    expect(v!.items).toHaveLength(10)
-    expect(v!.skipped).toBe(3) // 12 tools + 1 thinking - 10
+    expect(v!.items.filter((i) => i.type === 'thinking').map((i) => (i as any).text)).toEqual(['one', 'two', 'three'])
+    expect(v!.items.filter((i) => i.type === 'tool')).toHaveLength(12)
+    expect(v!.items).toHaveLength(15)
   })
   const call = (id: string, name: string, args: unknown) => ({ type: 'toolCall', id, name, arguments: args })
   const tr = (id: string, text: string, isError = false) => ({

@@ -1,7 +1,6 @@
 import type { SubagentView } from '../../shared/types/chat'
 import { toolLabel } from '../../shared/utils/toolLabel'
 
-const KEEP = 10 // pi's COLLAPSED_ITEM_COUNT
 const STATUS = new Set(['pending', 'running', 'completed', 'failed', 'aborted'])
 const s = (v: unknown, d = '') => (typeof v === 'string' ? v : d)
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
@@ -52,9 +51,6 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
         itemIndex++
       }
     }
-    // Only the latest thinking block is kept; earlier ones would crowd out tools.
-    const lastThink = all.findLastIndex((it) => it.type === 'thinking')
-    const kept = all.filter((it, i) => it.type !== 'thinking' || i === lastThink)
     const u = r.usage
     const error = s(r.errorMessage)
     return {
@@ -64,8 +60,7 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
       ...(typeof r.step === 'number' ? { step: r.step } : {}),
       task: s(r.task),
       ...(error ? { error } : {}),
-      items: kept.slice(-KEEP),
-      skipped: Math.max(0, kept.length - KEEP),
+      items: all,
       ...(isObj(u)
         ? {
             usage: {

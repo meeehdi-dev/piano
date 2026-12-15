@@ -13,8 +13,6 @@ export interface SubagentView {
     | { type: 'thinking'; text: string }
     | Omit<Extract<ChatPart, { type: 'tool' }>, 'agents' | 'diff' | 'partial'>
   >
-  /** Older items dropped from `items`. */
-  skipped: number
   usage?: {
     turns: number
     input: number
