@@ -131,7 +131,7 @@ const split = (p: string) => {
           >
         </p>
         <template v-if="wantCommits">
-          <p class="px-1 text-muted">{{ worktree ? 'Not on main' : 'Unpushed' }}</p>
+          <p v-if="worktree" class="px-1 text-muted">Not on main</p>
           <p v-if="c.failed.value" class="px-1 text-error" role="alert">Couldn't load commits.</p>
           <p v-else-if="c.loading.value && !commits" class="px-1 text-muted">Loading…</p>
           <p v-else-if="commits && !commits.length" class="px-1 text-muted">No commits.</p>
