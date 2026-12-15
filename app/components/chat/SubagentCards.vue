@@ -153,7 +153,7 @@ const usageLine = (a: SubagentView) => {
               :ui="{ content: 'min-h-0 overflow-y-auto' }"
             >
               <template #content>
-                <div class="p-3">
+                <div class="p-2">
                   <ChatText :text="a.task" :streaming="false" class="min-w-0 text-muted [&_*]:text-xs!" />
                   <p v-if="a.sessionFile" class="mt-2 break-all text-xs text-muted">
                     Session: <ChatPathText :text="a.sessionFile" />
