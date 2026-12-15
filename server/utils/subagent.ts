@@ -16,6 +16,7 @@ const resultText = (c: unknown): string =>
           .map((b) => String(b.text ?? ''))
           .join('')
       : ''
+const clip = (t: string) => t.split('\n').slice(0, 3).join('\n').slice(0, 300)
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 /** Compact view of the `subagent` tool's details (never the raw messages). */
@@ -32,8 +33,9 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
       if (!isObj(m) || m.role !== 'assistant' || !Array.isArray(m.content)) continue
       for (const p of m.content) {
         if (!isObj(p)) continue
-        if (p.type === 'text' && typeof p.text === 'string')
-          all.push({ type: 'text', text: p.text.split('\n').slice(0, 3).join('\n').slice(0, 300) })
+        if (p.type === 'text' && typeof p.text === 'string') all.push({ type: 'text', text: clip(p.text) })
+        else if (p.type === 'thinking' && typeof p.thinking === 'string' && p.thinking.trim() && p.redacted !== true)
+          all.push({ type: 'thinking', text: clip(p.thinking.trim()) })
         else if (p.type === 'toolCall') {
           const res = typeof p.id === 'string' ? results.get(p.id) : undefined
           const out = res && cap(resultText(res.content))
@@ -50,6 +52,9 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
         itemIndex++
       }
     }
+    // Only the latest thinking block is kept; earlier ones would crowd out tools.
+    const lastThink = all.findLastIndex((it) => it.type === 'thinking')
+    const kept = all.filter((it, i) => it.type !== 'thinking' || i === lastThink)
     const u = r.usage
     const error = s(r.errorMessage)
     return {
@@ -59,8 +64,8 @@ export const subagentView = (toolName: string, details: unknown, parentId: strin
       ...(typeof r.step === 'number' ? { step: r.step } : {}),
       task: s(r.task),
       ...(error ? { error } : {}),
-      items: all.slice(-KEEP),
-      skipped: Math.max(0, all.length - KEEP),
+      items: kept.slice(-KEEP),
+      skipped: Math.max(0, kept.length - KEEP),
       ...(isObj(u)
         ? {
             usage: {

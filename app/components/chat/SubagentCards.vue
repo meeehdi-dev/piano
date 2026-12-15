@@ -94,10 +94,13 @@ const usageLine = (a: SubagentView) => {
           <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
           <p v-if="a.skipped > 0" class="text-muted">… {{ a.skipped }} earlier items</p>
           <!-- Absolute index: when the window slides, rows keep their own component (no status flash). -->
-          <template v-for="(it, j) in a.items" :key="a.skipped + j">
+          <template v-for="(it, j) in a.items" :key="it.type === 'tool' ? it.id : a.skipped + j">
             <ChatText v-if="it.type === 'text'" :text="it.text" :streaming="false" class="text-toned [&_*]:text-xs!" />
+            <div v-else-if="it.type === 'thinking'" class="italic text-dimmed [&_*]:text-dimmed! [&_*]:text-xs!">
+              <ChatText :text="it.text" :streaming="false" />
+            </div>
             <ChatToolCall
-              v-else
+              v-else-if="it.type === 'tool'"
               :tool="it"
               :running="active(a.status) && it.result === undefined"
               class="bg-(--ui-bg-panel)"

@@ -323,7 +323,10 @@ describe('orphaned subagent calls', () => {
       message: {
         role: 'assistant',
         stopReason: 'stop',
-        content: [{ type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'ls' } }],
+        content: [
+          { type: 'thinking', thinking: 'hmm' },
+          { type: 'toolCall', id: 't1', name: 'bash', arguments: { command: 'ls' } },
+        ],
       },
     })
   let cached: unknown
@@ -348,7 +351,12 @@ describe('orphaned subagent calls', () => {
     expect(part.result).toBeUndefined()
     expect(cached).not.toHaveProperty('agents') // the cached view is not mutated
     expect(part.agents).toMatchObject([
-      { agent: 'scout', task: 'look', status: 'completed', items: [{ name: 'bash' }] },
+      {
+        agent: 'scout',
+        task: 'look',
+        status: 'completed',
+        items: [{ type: 'thinking', text: 'hmm' }, { name: 'bash' }],
+      },
     ])
 
     const g = join(d, 'forked.jsonl') // child lives in the old parent's dir

@@ -60,6 +60,44 @@ describe('subagentView', () => {
     expect(v!.items[0]).toEqual({ type: 'text', text: 'a\nb\nc' })
     expect((v!.items[1] as any).text).toHaveLength(300)
   })
+  it('thinking: capped like text; empty and redacted skipped', () => {
+    const [v] = sv({
+      results: [
+        res({
+          messages: [
+            asst(
+              { type: 'thinking', thinking: 'a\nb\nc\nd' },
+              { type: 'thinking', thinking: '  \n ' },
+              { type: 'thinking', thinking: 'secret', redacted: true },
+            ),
+          ],
+        }),
+      ],
+    })!
+    expect(v!.items).toEqual([{ type: 'thinking', text: 'a\nb\nc' }])
+    const [w] = sv({ results: [res({ messages: [asst({ type: 'thinking', thinking: 'y'.repeat(400) })] })] })!
+    expect((w!.items[0] as any).text).toHaveLength(300)
+    const [n] = sv({ results: [res({ messages: [asst({ type: 'thinking', thinking: '\n\n\nkeep' })] })] })!
+    expect(n!.items).toEqual([{ type: 'thinking', text: 'keep' }])
+  })
+  it('thinking: only the latest survives before the window; skipped counts the rest', () => {
+    const tools = Array.from({ length: 12 }, (_, i) => ({ type: 'toolCall', id: `c${i}`, name: 'bash', arguments: {} }))
+    const th = (t: string) => ({ type: 'thinking', thinking: t })
+    const [v] = sv({
+      results: [
+        res({
+          messages: [
+            asst(th('one'), ...tools.slice(0, 4)),
+            asst(th('two'), ...tools.slice(4, 8)),
+            asst(th('three'), ...tools.slice(8)),
+          ],
+        }),
+      ],
+    })!
+    expect(v!.items.filter((i) => i.type === 'thinking')).toEqual([{ type: 'thinking', text: 'three' }])
+    expect(v!.items).toHaveLength(10)
+    expect(v!.skipped).toBe(3) // 12 tools + 1 thinking - 10
+  })
   const call = (id: string, name: string, args: unknown) => ({ type: 'toolCall', id, name, arguments: args })
   const tr = (id: string, text: string, isError = false) => ({
     role: 'toolResult',

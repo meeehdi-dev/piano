@@ -9,7 +9,9 @@ export interface SubagentView {
   task: string
   error?: string
   items: Array<
-    { type: 'text'; text: string } | Omit<Extract<ChatPart, { type: 'tool' }>, 'agents' | 'diff' | 'partial'>
+    | { type: 'text'; text: string }
+    | { type: 'thinking'; text: string }
+    | Omit<Extract<ChatPart, { type: 'tool' }>, 'agents' | 'diff' | 'partial'>
   >
   /** Older items dropped from `items`. */
   skipped: number
