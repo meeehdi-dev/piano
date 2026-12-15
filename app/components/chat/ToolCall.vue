@@ -56,7 +56,7 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
     :class="[
       !plain && 'tool-glow',
       off && 'tool-glow-off',
-      tool.agents?.length && 'flex max-h-[calc(100cqh-1rem)] flex-col sm:max-h-[calc(100cqh-2rem)]',
+      tool.agents?.length && 'flex max-h-[calc(100cqh-1rem)] flex-col pb-3 sm:max-h-[calc(100cqh-2rem)]',
     ]"
     :style="plain ? undefined : glow"
   >

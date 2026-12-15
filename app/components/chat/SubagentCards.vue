@@ -91,9 +91,7 @@ const usageLine = (a: SubagentView) => {
 <template>
   <div class="flex min-h-0 flex-col gap-2">
     <!-- Parallel agents: columns split by vertical separators (owner's request, an exception to the no-divider rule) -->
-    <div
-      class="relative isolate flex min-h-0 flex-col gap-3 rounded-md before:absolute before:inset-0 before:-z-10 before:rounded-md before:backdrop-blur-xl bg-(--ui-bg-base)/60 p-2 text-xs sm:flex-row sm:gap-0"
-    >
+    <div class="relative flex min-h-0 flex-col gap-3 rounded-md bg-(--ui-bg-panel) p-2 text-xs sm:flex-row sm:gap-0">
       <template v-for="(i, n) in shown" :key="i">
         <USeparator v-if="n" orientation="vertical" class="hidden self-stretch px-2 sm:flex" />
         <div
@@ -102,7 +100,7 @@ const usageLine = (a: SubagentView) => {
           class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 max-sm:min-h-16"
           :class="openPrompts.has(i) && 'max-sm:min-h-36'"
         >
-          <div class="flex shrink-0 items-center gap-1.5">
+          <div class="flex shrink-0 items-center gap-1.5 px-2 pb-1">
             <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
               a.agent
             }}</span>
@@ -138,7 +136,7 @@ const usageLine = (a: SubagentView) => {
                     v-else-if="it.type === 'tool'"
                     :tool="it"
                     :running="active(a.status) && it.result === undefined"
-                    class="bg-(--ui-bg-panel)"
+                    class="bg-(--ui-bg-base)"
                     @open="childId = it.id"
                   />
                 </template>
@@ -149,7 +147,7 @@ const usageLine = (a: SubagentView) => {
             <UCollapsible
               v-if="a.task"
               :open="openPrompts.has(i)"
-              class="absolute inset-x-0 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-md shadow-lg bg-(--ui-bg-base)/80 backdrop-blur-xl"
+              class="absolute inset-x-0 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-b-md shadow-xl shadow-black/40 bg-(--ui-bg-panel)"
               :ui="{ content: 'min-h-0 overflow-y-auto' }"
             >
               <template #content>
@@ -163,7 +161,7 @@ const usageLine = (a: SubagentView) => {
             </UCollapsible>
           </div>
           <div
-            class="mt-auto flex shrink-0 items-center gap-1.5 pt-1"
+            class="mt-auto flex shrink-0 items-center gap-1.5 px-2 pt-1 pb-2"
             :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
           >
             <UIcon
