@@ -35,6 +35,9 @@ const closeSidebar = () => {
 }
 const settingsOpen = computed(() => useSettingsModal().state.value.open)
 watch(settingsOpen, (o) => o && closeSidebar())
+const { chatSearch } = useRowActions()
+const searchOpen = computed(() => !!chatSearch.value)
+watch(searchOpen, (o) => o && closeSidebar())
 
 // iOS pans the layout viewport when the keyboard opens instead of resizing it: size the fixed root to the visual viewport and translate it by the pan offset.
 onMounted(() => {
@@ -595,7 +598,16 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               @click="muted = !muted"
             />
           </UTooltip>
-          <div class="flex items-center gap-1">
+          <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
+            <UTooltip text="Search (⌘K)" :content="{ side: collapsed ? 'right' : 'top' }">
+              <UButton
+                icon="i-lucide-search"
+                color="neutral"
+                variant="ghost"
+                aria-label="Search"
+                @click="chatSearch = { label: 'Search', all: true }"
+              />
+            </UTooltip>
             <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
               <UButton
                 icon="i-lucide-settings"

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { ChatSummary } from '#shared/types/chat'
+import type { CommandPaletteGroup } from '@nuxt/ui'
+import type { PaletteItem } from '~/utils/paletteItems'
 
 // Mounted once in the default layout; opened from an agent's or project's menu ("Search chats").
 const ra = useRowActions()
@@ -24,20 +26,67 @@ const list = computed(() => {
   if (!s) return []
   return chats.value.filter((c) => (s.agent ? c.agent === s.agent : c.project === s.project))
 })
-const groups = computed(() => [
+const { agents } = useAgents()
+const { projects, worktrees } = useProjects()
+const settings = useSettingsModal()
+const go = (to: string) => () => {
+  open.value = false
+  navigateTo(to)
+}
+const act = (label: string, icon: string, run: () => unknown) => ({
+  label,
+  icon,
+  onSelect: () => {
+    open.value = false
+    run()
+  },
+})
+const sections = ['general', 'queue', 'retry', 'compaction', 'instructions', 'agents', 'skills', 'prompts'] as const
+const globalGroups = computed(() => {
+  const p = paletteItems(chats.value, agents.value, projects.value, worktrees.value)
+  const link = (i: PaletteItem) => ({ ...i, onSelect: go(i.to) })
+  return [
+    { id: 'chats', label: 'Chats', items: p.chats.map(link) },
+    { id: 'new', label: 'New chat in…', items: p.newChat.map(link) },
+    {
+      id: 'actions',
+      label: 'Actions',
+      items: [
+        act('New agent', 'i-lucide-plus', () => ra.openAgentForm()),
+        act('New project', 'i-lucide-folder-plus', () => ra.openProjectForm()),
+        act('Settings', 'i-lucide-settings', () => settings.open()),
+        ...sections.map((s) =>
+          act(`Settings: ${s[0]!.toUpperCase()}${s.slice(1)}`, 'i-lucide-settings', () => settings.open(s)),
+        ),
+      ],
+    },
+  ]
+})
+const scopedGroups = computed(() => [
   {
     id: 'chats',
     items: list.value.map((c) => ({
       chat: c,
       label: c.title || 'New chat',
       icon: `i-lucide-${c.icon ?? 'message-square'}`,
-      onSelect: () => {
-        open.value = false
-        navigateTo(`/chat/${c.id}`)
-      },
+      onSelect: go(`/chat/${c.id}`),
     })),
   },
 ])
+const groups = computed<CommandPaletteGroup<any>[]>(() =>
+  chatSearch.value?.all ? globalGroups.value : scopedGroups.value,
+)
+const fuse = computed(() => (chatSearch.value?.all ? { resultLimit: 1000 } : { fuseOptions: { shouldSort: false } }))
+// ⌘K toggles; it never opens over another modal/popover.
+defineShortcuts({
+  meta_k: {
+    usingInput: true,
+    handler: () => {
+      if (chatSearch.value) chatSearch.value = undefined
+      else if (!blockingLayer()) chatSearch.value = { label: 'Search', all: true }
+    },
+  },
+})
 </script>
 
 <template>
@@ -46,13 +95,14 @@ const groups = computed(() => [
       <div ref="paletteBox">
         <UCommandPalette
           :groups="groups"
-          placeholder="Search chats"
-          :fuse="{ fuseOptions: { shouldSort: false } }"
+          :placeholder="chatSearch?.all ? 'Search' : 'Search chats'"
+          :fuse="fuse"
           :ui="{ item: 'group' }"
           class="h-80 -m-4"
         >
           <template #item-trailing="{ item }">
             <UPopover
+              v-if="item.chat"
               :open="confirmId === item.chat.id"
               :dismissible="!ra.chatDeleting.value"
               :content="{ side: 'left', align: 'center' }"

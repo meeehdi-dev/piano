@@ -51,8 +51,10 @@ export const useRowActions = () => {
   const { projectAddOpen, projectEdit } = useAddDialogs()
   const settingsModal = useSettingsModal()
 
-  /** Chat search modal (ChatSearch.vue) over an agent's or a project's chats, including inactive ones the sidebar hides. */
-  const chatSearch = useState<{ label: string; agent?: string; project?: string } | undefined>('ra-chat-search')
+  /** Chat search modal (ChatSearch.vue) over an agent's or a project's chats, including inactive ones the sidebar hides; `all` = the global ⌘K palette. */
+  const chatSearch = useState<{ label: string; agent?: string; project?: string; all?: true } | undefined>(
+    'ra-chat-search',
+  )
   const agentPending = useState<Agent | undefined>('ra-agent-delete')
   const agentDeleting = useState('ra-agent-deleting', () => false)
 
