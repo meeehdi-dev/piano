@@ -587,7 +587,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
         </nav>
       </template>
       <template #footer="{ collapsed }">
-        <div class="w-full items-center gap-2" :class="collapsed ? 'flex flex-col' : 'flex justify-between'">
+        <div class="flex w-full items-center gap-1" :class="collapsed && 'flex-col justify-center'">
           <UTooltip :text="muted ? 'Unmute sound' : 'Mute sound'" :content="{ side: collapsed ? 'right' : 'top' }">
             <UButton
               :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
@@ -598,26 +598,39 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               @click="muted = !muted"
             />
           </UTooltip>
-          <div class="flex items-center gap-1" :class="collapsed && 'flex-col'">
-            <UTooltip text="Search (⌘K)" :content="{ side: collapsed ? 'right' : 'top' }">
-              <UButton
-                icon="i-lucide-search"
-                color="neutral"
-                variant="ghost"
-                aria-label="Search"
-                @click="chatSearch = { label: 'Search', all: true }"
-              />
-            </UTooltip>
-            <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
-              <UButton
-                icon="i-lucide-settings"
-                color="neutral"
-                variant="ghost"
-                aria-label="Settings"
-                @click="useSettingsModal().open()"
-              />
-            </UTooltip>
-          </div>
+          <UTooltip v-if="collapsed" text="Search (⌘K)" :content="{ side: 'right' }">
+            <UButton
+              icon="i-lucide-search"
+              color="neutral"
+              variant="ghost"
+              aria-label="Search"
+              @click="chatSearch = { label: 'Search', all: true }"
+            />
+          </UTooltip>
+          <UButton
+            v-else
+            color="neutral"
+            variant="soft"
+            icon="i-lucide-search"
+            aria-label="Search"
+            class="min-w-0 flex-1 text-dimmed"
+            @click="chatSearch = { label: 'Search', all: true }"
+          >
+            <span class="truncate">Search…</span>
+            <span class="ms-auto flex shrink-0 items-center gap-0.5 pointer-coarse:hidden">
+              <UKbd value="meta" class="bg-(--ui-bg-base)" />
+              <UKbd value="k" class="bg-(--ui-bg-base)" />
+            </span>
+          </UButton>
+          <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
+            <UButton
+              icon="i-lucide-settings"
+              color="neutral"
+              variant="ghost"
+              aria-label="Settings"
+              @click="useSettingsModal().open()"
+            />
+          </UTooltip>
         </div>
       </template>
     </UDashboardSidebar>
