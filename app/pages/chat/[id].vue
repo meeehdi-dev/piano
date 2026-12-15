@@ -353,6 +353,16 @@ const statusLine = computed(() =>
 // --- load older when the top sentinel scrolls into view, keeping the viewport where it was
 const top = useTemplateRef<HTMLElement>('top')
 const content = useTemplateRef<HTMLElement>('content')
+const composer = useTemplateRef<{ focus: () => void }>('composer')
+const { quote, clear: clearQuote } = useQuoteSelection(content)
+const quoteIt = async () => {
+  if (!quote.value) return
+  input.value = quoteReply(input.value, quote.value.text)
+  window.getSelection()?.removeAllRanges()
+  clearQuote()
+  await nextTick()
+  composer.value?.focus()
+}
 const { stuck, below, above, stick, anchor, hold, toPrevious } = useStickToBottom(content, id)
 provide('piano:holdScroll', hold)
 const older = async () => {
@@ -624,6 +634,7 @@ watch(
               class="font-mono text-xs text-muted whitespace-pre overflow-x-auto"
               >{{ w.lines.join('\n') }}</pre>
             <ChatComposer
+              ref="composer"
               v-model="input"
               :history="history"
               v-model:model="model"
@@ -645,6 +656,22 @@ watch(
         </div>
       </template>
     </UDashboardPanel>
+    <Teleport to="body">
+      <UTooltip v-if="quote" text="Quote">
+        <UButton
+          class="fixed z-20 border border-default bg-(--ui-bg-base) shadow-lg shadow-black/25 hover:bg-elevated dark:shadow-black/60"
+          size="xs"
+          :style="{ top: `${quote.top}px`, left: `${quote.left}px` }"
+          icon="i-lucide-quote"
+          color="neutral"
+          variant="ghost"
+          aria-label="Quote in reply"
+          @pointerdown.prevent
+          @mousedown.prevent
+          @click="quoteIt"
+        />
+      </UTooltip>
+    </Teleport>
     <ChatToolModal v-model="toolId" :tools="allTools" :nav-ids="allTools.map((t) => t.id)" :running-ids="runningIds" />
     <ChatFileViewer />
   </div>

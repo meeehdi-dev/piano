@@ -75,6 +75,8 @@ function onHistory(dir: 'up' | 'down') {
   editor()?.commands.focus(d < 0 ? 'start' : 'end')
 }
 
+defineExpose({ focus: () => editor()?.commands.focus('end') })
+
 // Slash commands piano handles itself; anything else (e.g. pi's own /commands) is sent as typed.
 const commands = [
   { kind: 'command', name: 'new', label: '/new', description: 'Start a new chat', icon: 'i-lucide-square-pen' },

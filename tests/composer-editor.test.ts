@@ -42,6 +42,14 @@ const UUID = '11111111-2222-3333-4444-555555555555'
 const P = `/tmp/piano-${UUID}/my_file.png`
 const roundTrip = (md: string) => toMarkdown(m, toDoc(md, m))
 
+describe('quote reply', () => {
+  it('multi-line quote is a blockquote and round-trips', () => {
+    const md = '> a\n> b\n\n'
+    expect(toDoc(md, m).content?.[0]?.type).toBe('blockquote')
+    expect(roundTrip(md).trimEnd()).toBe(md.trimEnd())
+  })
+})
+
 describe('exact round trips', () => {
   it.each([
     'plain text',
