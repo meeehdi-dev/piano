@@ -309,6 +309,14 @@ watch(
   },
   { immediate: true },
 )
+// chat→chat remounts the page (Nuxt keys pages by path) and the editor-created watcher focuses it; this covers `/`
+// being reused when only the query changes (?agent / ?project / ?worktree). Hash-only changes (footnotes) are ignored.
+const route = useRoute()
+watch(
+  () => route.fullPath.split('#')[0],
+  () => !props.disabled && editor()?.commands.focus('end'),
+  { flush: 'post' },
+)
 onMounted(() => {
   window.addEventListener('resize', fit)
   window.visualViewport?.addEventListener('resize', fit)

@@ -31,7 +31,14 @@ const { projects, worktrees } = useProjects()
 const settings = useSettingsModal()
 const route = useRoute()
 const openId = computed(() => route.params.id as string | undefined)
+// After a navigation the composer takes focus; keep the modal from returning it to its trigger.
+let navigated = false
+const keepFocus = (e: Event) => {
+  if (navigated) e.preventDefault()
+  navigated = false
+}
 const go = (to: string) => () => {
+  navigated = to !== route.fullPath
   open.value = false
   navigateTo(to)
 }
@@ -95,7 +102,7 @@ defineShortcuts({
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="chatSearch?.label">
+  <UModal v-model:open="open" :title="chatSearch?.label" :content="{ onCloseAutoFocus: keepFocus }">
     <template #body>
       <div ref="paletteBox">
         <UCommandPalette
