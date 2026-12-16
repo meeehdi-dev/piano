@@ -109,8 +109,8 @@ defineShortcuts({
           :groups="groups"
           :placeholder="chatSearch?.all ? 'Search' : 'Search chats'"
           :fuse="fuse"
-          :ui="{ item: 'group' }"
-          class="h-80 -m-4"
+          :ui="{ root: 'gap-2', viewport: 'flex flex-col gap-2', item: 'group', group: 'p-0' }"
+          class="h-80"
         >
           <!-- Nuxt UI's default empty text, except for the empty chat switcher. -->
           <template #empty="{ searchTerm }">
@@ -140,7 +140,7 @@ defineShortcuts({
                 @keydown.space.stop
               />
               <template #content>
-                <div class="flex max-w-xs flex-col gap-2 p-3 text-sm" @click.stop>
+                <div class="flex max-w-xs flex-col gap-2 p-2 text-sm" @click.stop>
                   <p>Delete this chat?</p>
                   <div class="flex justify-end gap-2">
                     <UButton

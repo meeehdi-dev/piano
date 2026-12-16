@@ -72,13 +72,13 @@ const del = async () => {
         <li v-for="i in items" :key="i.name">
           <button
             type="button"
-            class="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left text-sm hover:bg-elevated"
+            class="flex w-full flex-col gap-0.5 rounded-md p-2 text-left text-sm hover:bg-elevated"
             @click="open(i)"
           >
             <span class="flex items-center gap-2">
               <span class="truncate font-medium">{{ kind === 'prompts' ? '/' : '' }}{{ i.name }}</span>
               <UBadge v-if="i.error" label="Broken" color="error" variant="soft" size="sm" />
-              <span v-if="i.dir" class="ml-auto shrink-0 pl-2 font-mono text-xs text-dimmed">{{
+              <span v-if="i.dir" class="ml-auto shrink-0 font-mono text-xs text-dimmed">{{
                 i.dir.replace(/^\/(Users|home)\/[^/]+/, '~')
               }}</span>
             </span>

@@ -10,7 +10,7 @@ const open = ref(false)
     <UPopover v-model:open="open" :content="{ align: 'end' }">
       <UButton icon="i-lucide-trash-2" :label="label" color="error" variant="soft" :loading="busy" />
       <template #content>
-        <div class="flex max-w-xs flex-col gap-2 p-3">
+        <div class="flex max-w-xs flex-col gap-2 p-2">
           <p class="text-sm">{{ label }}?</p>
           <p v-if="note" class="text-xs text-muted">{{ note }}</p>
           <div class="flex gap-2">

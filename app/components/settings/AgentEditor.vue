@@ -133,10 +133,10 @@ const del = async () => {
 
 <template>
   <form class="flex flex-col gap-3" @submit.prevent="submit">
-    <p v-if="agent?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-error">
+    <p v-if="agent?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-2 text-sm text-error">
       This file is broken: {{ agent.error }}. Saving rewrites its managed keys.
     </p>
-    <p v-if="agent?.readOnly" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-muted">{{ agent.readOnly }}</p>
+    <p v-if="agent?.readOnly" class="rounded-lg bg-(--ui-bg-base) p-2 text-sm text-muted">{{ agent.readOnly }}</p>
     <fieldset :disabled="!!agent?.readOnly" class="flex min-w-0 flex-col gap-3 border-0 p-0">
       <div class="flex items-center gap-2">
         <IconPicker v-model="f.icon" label="Agent icon" fallback="bot" />

@@ -19,7 +19,7 @@ const preview = ref(!!text.value.trim())
     </template>
     <div
       v-if="preview"
-      class="max-h-[calc(85dvh-18rem)] min-h-24 overflow-y-auto rounded-md bg-(--ui-bg-field) px-3 py-2 text-sm"
+      class="max-h-[calc(85dvh-18rem)] min-h-24 overflow-y-auto rounded-md bg-(--ui-bg-field) p-2 text-sm"
       @dblclick="preview = false"
     >
       <ChatText v-if="text.trim()" :text="text" />

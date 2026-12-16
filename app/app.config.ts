@@ -42,6 +42,11 @@ export default defineAppConfig({
       variants: { fullscreen: { false: { content: 'ring-0' } } },
       slots: {
         content: 'divide-y-0 bg-(--ui-bg-base)',
+        header: 'p-2 sm:p-2 min-h-0',
+        body: 'p-2 sm:p-2',
+        footer: 'p-2 sm:p-2',
+        wrapper: 'min-w-0',
+        close: 'static ms-auto shrink-0 self-start',
       },
     },
     // Search menus are slideovers: no divider under their header.
@@ -62,6 +67,8 @@ export default defineAppConfig({
         },
       },
     },
+    // Small badges: horizontal padding is 2x the vertical.
+    badge: { variants: { size: { sm: { base: 'px-2 py-1' } } } },
     // Keys take the panel color without a ring, like fields on a base surface.
     kbd: { compoundVariants: [{ color: 'neutral', variant: 'outline', class: 'bg-(--ui-bg-panel) ring-0' }] },
     // Filled neutral buttons take the field color too, so they alternate with the surface they sit on.
@@ -77,7 +84,7 @@ export default defineAppConfig({
         { square: true, size: 'md', class: 'pointer-coarse:p-2.5' },
         { square: true, size: 'sm', class: 'pointer-coarse:p-2' },
         { square: true, size: 'xs', class: 'pointer-coarse:p-1.5' },
-        { square: false, size: 'md', class: 'pointer-coarse:py-2.5' },
+        { square: false, size: 'md', class: 'pointer-coarse:p-2.5' },
       ],
     },
     // Fields have no border and use the panel color, or --ui-bg-field (sidebar color) inside cards.
@@ -160,12 +167,12 @@ export default defineAppConfig({
         base: [
           'text-base *:my-2 [&_p]:leading-6',
           '[&_a]:border-b-0 [&_a]:hover:border-transparent [&_a>code]:border-0 [&_a:hover>code]:border-transparent',
-          '[&_blockquote]:border-s-0 [&_blockquote]:bg-(--ui-bg-panel) [&_blockquote]:rounded-md [&_blockquote]:px-4 [&_blockquote]:py-2',
+          '[&_blockquote]:border-s-0 [&_blockquote]:bg-(--ui-bg-panel) [&_blockquote]:rounded-md [&_blockquote]:p-2',
           '[&_hr]:border-t-0 [&_hr]:h-px [&_hr]:bg-(--ui-bg-panel)',
           '[&_pre]:border-0 [&_pre]:bg-(--ui-bg-panel)',
           '[&_code]:border-0 [&_code]:bg-(--ui-bg-panel)',
           '[&_.tableWrapper]:overflow-x-auto [&_table]:rounded-md [&_table]:overflow-hidden',
-          '[&_th]:bg-(--ui-bg-panel) [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-start [&_td]:px-3 [&_td]:py-1.5 [&_.selectedCell]:bg-primary/20',
+          '[&_th]:bg-(--ui-bg-panel) [&_th]:p-1.5 [&_th]:text-start [&_td]:p-1.5 [&_.selectedCell]:bg-primary/20',
           '[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:ps-0 [&_li[data-type=taskItem]]:flex [&_li[data-type=taskItem]]:items-start [&_li[data-type=taskItem]]:gap-2 [&_li[data-type=taskItem]]:ps-0 [&_li[data-type=taskItem]>div]:flex-1 [&_li[data-type=taskItem]>label]:mt-1.5',
         ],
       },
@@ -176,9 +183,9 @@ export default defineAppConfig({
       ul: { base: 'my-0' },
       ol: { base: 'my-0' },
       pre: { slots: { base: 'border-0 bg-(--ui-bg-base)', header: 'border-0 bg-(--ui-bg-base)', copy: 'ring-0' } },
-      th: { base: 'border-0 first:border-s-0 bg-(--ui-bg-base)' },
-      td: { base: 'border-0 first:border-s-0 bg-(--ui-bg-panel)' },
-      blockquote: { base: 'border-0 bg-(--ui-bg-base) rounded-md px-4 py-2' },
+      th: { base: 'border-0 first:border-s-0 bg-(--ui-bg-base) p-1.5' },
+      td: { base: 'border-0 first:border-s-0 bg-(--ui-bg-panel) p-1.5' },
+      blockquote: { base: 'border-0 bg-(--ui-bg-base) rounded-md p-2' },
       hr: { base: 'border-0 h-px bg-(--ui-bg-base)' },
       code: { variants: { color: { neutral: 'border-0 bg-(--ui-bg-base)' } } },
     },

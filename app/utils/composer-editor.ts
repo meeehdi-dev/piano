@@ -394,7 +394,7 @@ const Attachment = Node.create<{ isMissing?: (path: string) => boolean }, { labe
     return ({ node }) => {
       const path: string = node.attrs.path
       const dom = document.createElement('span')
-      dom.className = 'rounded px-1 text-sm'
+      dom.className = 'rounded px-1 py-0.5 text-sm'
       dom.textContent = tokenFor(labels, path)
       const stop = watchEffect(() => {
         const missing = isMissing?.(path) ?? false
@@ -440,7 +440,7 @@ const ChatRefNode = Node.create<{ chatTitle?: (id: string) => string | undefined
     return ({ node }) => {
       const id: string = node.attrs.id
       const dom = document.createElement('span')
-      dom.className = 'rounded bg-elevated px-1 text-sm'
+      dom.className = 'rounded bg-elevated px-1 py-0.5 text-sm'
       dom.title = chatToken(id)
       const stop = watchEffect(() => {
         const title = chatTitle?.(id)

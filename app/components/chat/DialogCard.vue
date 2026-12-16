@@ -19,14 +19,14 @@ watch(() => props.first, focusFirst, { flush: 'post' })
 <template>
   <section
     ref="root"
-    class="space-y-3 rounded-lg bg-(--ui-bg-base) p-3 [--ui-bg-field:var(--ui-bg-panel)]"
+    class="flex flex-col gap-3 rounded-lg bg-(--ui-bg-base) p-2 [--ui-bg-field:var(--ui-bg-panel)]"
     role="group"
     :aria-label="dialog.title"
     @keydown.esc.prevent.stop="!dialog.questionnaire && emit('answer', { cancelled: true })"
   >
-    <div v-if="!dialog.sendChat && !dialog.questionnaire">
+    <div v-if="!dialog.sendChat && !dialog.questionnaire" class="flex flex-col gap-1">
       <h2 class="text-sm font-medium text-highlighted">{{ dialog.title }}</h2>
-      <p v-if="dialog.message" class="mt-1 whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>
+      <p v-if="dialog.message" class="whitespace-pre-wrap break-words text-sm text-muted">{{ dialog.message }}</p>
     </div>
     <ChatQuestionnaireCard
       v-if="dialog.questionnaire"
@@ -37,13 +37,15 @@ watch(() => props.first, focusFirst, { flush: 'post' })
       @answer="emit('answer', $event)"
     />
     <template v-else-if="dialog.sendChat">
-      <div>
-        <h2 class="text-sm font-medium text-highlighted">
-          Send to "{{ dialog.sendChat.title }}" in {{ dialog.sendChat.place }}
-        </h2>
-        <p class="mt-0.5 text-xs text-dimmed">10 agent messages without you</p>
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-col gap-0.5">
+          <h2 class="text-sm font-medium text-highlighted">
+            Send to "{{ dialog.sendChat.title }}" in {{ dialog.sendChat.place }}
+          </h2>
+          <p class="text-xs text-dimmed">10 agent messages without you</p>
+        </div>
         <p
-          class="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-sm text-muted"
+          class="max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-(--ui-bg-panel) p-2 text-sm text-muted"
           tabindex="0"
           aria-label="Message"
         >
@@ -99,6 +101,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
     <UButton
       v-if="!dialog.sendChat && !dialog.questionnaire"
       label="Cancel"
+      class="self-start"
       color="neutral"
       variant="ghost"
       size="sm"

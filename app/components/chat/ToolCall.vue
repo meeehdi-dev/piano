@@ -52,11 +52,11 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
 
 <template>
   <div
-    class="min-w-0 rounded-lg px-3 py-2 text-sm"
+    class="flex min-w-0 flex-col gap-2 rounded-lg p-2 text-sm"
     :class="[
       !plain && 'tool-glow',
       off && 'tool-glow-off',
-      tool.agents?.length && 'flex max-h-[calc(100cqh-1rem)] flex-col pb-3 sm:max-h-[calc(100cqh-2rem)]',
+      tool.agents?.length && 'max-h-[calc(100cqh-1rem)] sm:max-h-[calc(100cqh-2rem)]',
     ]"
     :style="plain ? undefined : glow"
   >
@@ -83,7 +83,7 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         <UIcon v-else name="i-lucide-check" class="size-4 text-success" aria-label="Done" />
       </span>
     </button>
-    <div v-if="qa" class="mt-1.5 space-y-2">
+    <div v-if="qa" class="flex flex-col gap-2">
       <template v-for="(b, i) in qa" :key="i">
         <div v-if="b.kind === 'md'" class="text-sm *:*:first:mt-0">
           <ChatText :text="b.text" :streaming="false" />
@@ -105,6 +105,6 @@ const glow = computed(() => ({ '--tool-glow': `color-mix(in oklab, var(--ui-${li
         </p>
       </template>
     </div>
-    <ChatSubagentCards v-if="tool.agents?.length" class="mt-2 min-h-0 flex-1" :agents="tool.agents" />
+    <ChatSubagentCards v-if="tool.agents?.length" class="min-h-0 flex-1" :agents="tool.agents" />
   </div>
 </template>

@@ -121,7 +121,7 @@ function add(path: string) {
               <span
                 v-if="i === crumbs.length - 1"
                 aria-current="page"
-                class="shrink-0 px-1 text-xs font-medium text-highlighted"
+                class="shrink-0 p-1 text-xs font-medium text-highlighted"
                 >{{ c.label }}</span
               >
               <UButton
@@ -174,33 +174,24 @@ function add(path: string) {
         <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
 
         <div class="max-h-[60vh] overflow-y-auto rounded-lg bg-(--ui-bg-panel) p-1" :aria-busy="loading">
-          <p v-if="loading && !listing" class="p-3 text-sm text-muted">Loading…</p>
-          <p v-else-if="!shown.length" class="p-3 text-sm text-muted">{{ loading ? 'Loading…' : 'No folders here' }}</p>
+          <p v-if="loading && !listing" class="p-2 text-sm text-muted">Loading…</p>
+          <p v-else-if="!shown.length" class="p-2 text-sm text-muted">{{ loading ? 'Loading…' : 'No folders here' }}</p>
           <ul v-else :class="{ 'opacity-60': loading }">
-            <li v-for="e in shown" :key="e.path" class="flex items-center gap-2 rounded-md hover:bg-elevated">
+            <li v-for="e in shown" :key="e.path" class="flex items-center gap-2 rounded-md p-1 hover:bg-elevated">
               <button
                 type="button"
-                class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-left text-sm"
+                class="flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left text-sm"
                 :class="e.isRepo ? 'text-primary' : ''"
                 @click="go(e.path)"
               >
                 <UIcon :name="e.isRepo ? 'i-lucide-git-branch' : 'i-lucide-folder'" class="size-4 shrink-0" />
                 <span class="truncate">{{ e.name }}</span>
               </button>
-              <UButton
-                v-if="added(e.path)"
-                label="Added"
-                size="xs"
-                color="neutral"
-                variant="soft"
-                disabled
-                class="mr-2"
-              />
+              <UButton v-if="added(e.path)" label="Added" size="xs" color="neutral" variant="soft" disabled />
               <UButton
                 v-else
                 label="Add"
                 size="xs"
-                class="mr-2"
                 :loading="busy && pressed === e.path"
                 :disabled="busy && pressed !== e.path"
                 @click.stop="add(e.path)"

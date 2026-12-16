@@ -103,10 +103,9 @@ watch(raw, async (r) => {
       overlay: 'z-60',
       content:
         'z-60 sm:max-w-5xl max-sm:inset-0 max-sm:size-full max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
-      header: 'gap-3 pt-5 pb-4',
-      wrapper: 'min-w-0 flex-1 pe-4',
-      description: 'mt-1.5',
-      close: 'static',
+      header: 'gap-3',
+      wrapper: 'flex min-w-0 flex-1 flex-col gap-1.5',
+      description: 'mt-0',
     }"
   >
     <template #description>
@@ -142,8 +141,8 @@ watch(raw, async (r) => {
       <p v-else-if="loading" class="text-sm text-muted">Loading…</p>
       <p v-else-if="error" class="text-sm text-error">{{ error }}</p>
       <p v-else-if="file?.binary" class="text-sm text-muted">Binary file, not shown</p>
-      <template v-else-if="file?.text !== undefined">
-        <div class="mb-2 flex items-center gap-2 text-xs text-muted">
+      <div v-else-if="file?.text !== undefined" class="flex flex-col gap-2">
+        <div class="flex items-center gap-2 text-xs text-muted">
           <UButton
             v-if="isMd"
             size="xs"
@@ -154,7 +153,7 @@ watch(raw, async (r) => {
           />
           <span v-if="file.truncated">Truncated: showing the start of the file</span>
         </div>
-        <div ref="body" class="max-h-[70vh] overflow-auto rounded-md bg-(--ui-bg-panel) p-3 text-xs">
+        <div ref="body" class="max-h-[70vh] overflow-auto rounded-md bg-(--ui-bg-panel) p-2 text-xs">
           <ChatText v-if="isMd && !raw" :text="file.text" class="text-sm" />
           <div
             v-else
@@ -163,7 +162,7 @@ watch(raw, async (r) => {
             v-html="html"
           />
         </div>
-      </template>
+      </div>
     </template>
   </UModal>
 </template>

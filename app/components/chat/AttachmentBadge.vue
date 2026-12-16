@@ -30,10 +30,9 @@ const open = ref(false)
     :title="file.name"
     :ui="{
       content: 'sm:max-w-5xl',
-      header: 'gap-3 pt-5 pb-4',
-      wrapper: 'min-w-0 flex-1 pe-4',
-      description: 'mt-1.5',
-      close: 'static',
+      header: 'gap-3',
+      wrapper: 'flex min-w-0 flex-1 flex-col gap-1.5',
+      description: 'mt-0',
     }"
   >
     <template #description><CopyPath :path="path" dir /></template>

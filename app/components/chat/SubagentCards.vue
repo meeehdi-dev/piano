@@ -95,10 +95,10 @@ const usageLine = (a: SubagentView) => {
         <div
           v-for="a in [agents[i]!]"
           :key="0"
-          class="flex min-h-0 min-w-0 flex-1 flex-col gap-1 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
+          class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
           :class="openPrompts.has(i) && 'max-sm:min-h-36'"
         >
-          <div class="flex shrink-0 items-center gap-1.5 pb-1">
+          <div class="flex shrink-0 items-center gap-1.5">
             <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
               a.agent
             }}</span>
@@ -149,9 +149,9 @@ const usageLine = (a: SubagentView) => {
               :ui="{ content: 'min-h-0 overflow-y-auto' }"
             >
               <template #content>
-                <div class="p-2">
+                <div class="flex flex-col gap-2 p-2">
                   <ChatText :text="a.task" :streaming="false" :class="['min-w-0 text-muted', compactProse]" />
-                  <p v-if="a.sessionFile" class="mt-2 break-all text-xs text-muted">
+                  <p v-if="a.sessionFile" class="break-all text-xs text-muted">
                     Session: <ChatPathText :text="a.sessionFile" />
                   </p>
                 </div>
@@ -159,7 +159,7 @@ const usageLine = (a: SubagentView) => {
             </UCollapsible>
           </div>
           <div
-            class="mt-auto flex shrink-0 items-center gap-1.5 pt-1"
+            class="flex shrink-0 items-center gap-1.5"
             :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
           >
             <UIcon
@@ -191,7 +191,7 @@ const usageLine = (a: SubagentView) => {
       <span
         v-for="(a, k) in hidden"
         :key="k"
-        class="inline-flex items-center gap-1 rounded-md bg-(--ui-bg-base) px-1.5 py-0.5"
+        class="inline-flex items-center gap-1 rounded-md bg-(--ui-bg-base) px-1 py-0.5"
       >
         <UIcon
           :name="statusIcon(a.status)"

@@ -4,7 +4,7 @@ import type { Project } from '../../shared/types/project'
 import { isSidebarAgent } from '../../shared/types/agent'
 
 /** Classes of a known mention, in the composer and the transcript. */
-export const mentionClass = 'rounded bg-primary/10 px-0.5 font-semibold text-primary'
+export const mentionClass = 'rounded bg-primary/10 px-1 py-0.5 font-semibold text-primary'
 
 const BARE = /^[\w-]+(?:\.[\w-]+)*$/
 

@@ -465,7 +465,7 @@ watch(
             <UButton label="Try again" color="neutral" variant="soft" @click="refreshNuxtData(`chat-${id}`)" />
           </div>
         </div>
-        <UContainer v-else class="w-full flex-1 px-2 py-2 sm:px-6 sm:py-4 lg:px-8">
+        <UContainer v-else class="w-full flex-1 p-2 sm:p-4 lg:p-4">
           <div v-if="above" class="sticky top-2 z-20 flex h-0 items-start justify-center">
             <UButton
               class="rounded-full shadow-xl shadow-black/10 dark:shadow-black/50"
@@ -476,9 +476,9 @@ watch(
               @click="toPrevious()"
             />
           </div>
-          <div ref="content">
-            <div ref="top" class="h-px" aria-hidden="true" />
-            <p v-if="loadingOlder" class="pb-2 text-center text-xs text-muted">Loading earlier messages…</p>
+          <div ref="top" class="h-px" aria-hidden="true" />
+          <div ref="content" class="flex flex-col gap-2">
+            <p v-if="loadingOlder" class="text-center text-xs text-muted">Loading earlier messages…</p>
             <UChatMessages
               :messages="rows"
               :status="chatStatus"
@@ -488,7 +488,7 @@ watch(
               :should-scroll-to-bottom="false"
               :auto-scroll="false"
               :ui="{
-                root: 'px-0 [&>article:has([data-slot=indicator])]:hidden [&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5 [&>[data-role=assistant]+[data-role=assistant]]:mt-1',
+                root: 'p-0 [&>article:has([data-slot=indicator])]:hidden [&>article]:last-of-type:min-h-0 [&>[data-role=assistant]+[data-role=user]]:mt-5 [&>[data-role=assistant]+[data-role=assistant]]:mt-1',
               }"
             >
               <template #content="{ message }">
@@ -592,11 +592,11 @@ watch(
                 />
               </template>
             </UChatMessages>
-            <p v-if="live.status === 'error' && live.error" class="mt-2 text-sm text-error" role="alert">
+            <p v-if="live.status === 'error' && live.error" class="text-sm text-error" role="alert">
               {{ live.error }}
             </p>
             <!-- Dialogs scroll with the chat, after the last message, so you can scroll up and come back. -->
-            <div v-if="live.dialogs.length" class="mt-4 space-y-2">
+            <div v-if="live.dialogs.length" class="flex flex-col gap-2">
               <ChatDialogCard
                 v-for="(d, i) in live.dialogs"
                 :key="d.requestId"
@@ -622,7 +622,7 @@ watch(
             @click="stick(true)"
           />
           <UContainer
-            class="w-full space-y-2 px-2 sm:px-6 lg:px-8 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:pb-[max(--spacing(4),env(safe-area-inset-bottom))]"
+            class="flex w-full flex-col gap-2 p-2 sm:p-4 lg:p-4 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:pb-[max(--spacing(4),env(safe-area-inset-bottom))] lg:pb-[max(--spacing(4),env(safe-area-inset-bottom))]"
           >
             <pre
               v-for="[key, w] in widgetsAt('aboveEditor')"

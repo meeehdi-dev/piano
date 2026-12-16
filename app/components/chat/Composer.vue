@@ -329,17 +329,22 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative w-full" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop">
+  <div
+    class="relative flex w-full flex-col gap-2"
+    @dragover.prevent="dragging = true"
+    @dragleave="dragging = false"
+    @drop.prevent="onDrop"
+  >
     <UChatPrompt
       v-model="text"
       class="[--ui-bg-field:var(--ui-bg-base)]"
       :class="dragging && 'bg-elevated'"
-      :ui="{ root: 'max-sm:px-2 max-sm:py-1.5', footer: 'w-full flex items-center justify-end gap-1' }"
+      :ui="{ root: 'p-2', footer: 'w-full flex items-center justify-end gap-1' }"
       :disabled="disabled"
       @submit="onSubmit"
     >
       <template v-if="tiles.length || uploading.length" #header>
-        <ul class="flex flex-wrap gap-3 pb-2">
+        <ul class="flex flex-wrap gap-3">
           <li v-for="t in tiles" :key="t.file.path" class="relative flex w-16 flex-col gap-1">
             <div
               class="grid size-16 place-items-center overflow-hidden rounded-md bg-(--ui-bg-panel)"
@@ -392,7 +397,7 @@ onBeforeUnmount(() => {
             :markdown="composerProps.markdown"
             :extensions="extensions"
             :editor-props="editorProps"
-            :ui="{ base: 'px-0 py-0 sm:px-0' }"
+            :ui="{ base: 'p-0 sm:p-0' }"
             :handlers="handlers"
             @update:model-value="onUpdate"
           >
@@ -460,6 +465,6 @@ onBeforeUnmount(() => {
         :style="{ width: `${props.context.pct}%` }"
       />
     </div>
-    <p v-if="error" class="mt-2 text-sm text-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
   </div>
 </template>

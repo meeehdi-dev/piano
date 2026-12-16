@@ -61,7 +61,7 @@ defineShortcuts({
   >
     <template #content="{ close }">
       <template v-if="tool">
-        <div class="flex items-center gap-1.5 p-4">
+        <div class="flex items-center gap-1.5 p-2">
           <template v-if="navIds.includes(model!)">
             <UButton
               icon="i-lucide-chevron-left"
@@ -91,7 +91,7 @@ defineShortcuts({
             @click="close"
           />
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        <div class="min-h-0 flex-1 overflow-y-auto p-2">
           <div ref="content" class="space-y-2 text-xs">
             <template v-if="hideArgs" />
             <ChatToolBlocks v-else-if="argView" :blocks="argView" />

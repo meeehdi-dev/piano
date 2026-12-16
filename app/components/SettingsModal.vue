@@ -61,7 +61,7 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
   >
     <template #body>
       <!-- Sidebar on desktop; on mobile the same menu is a compact grid above the content. -->
-      <nav aria-label="Settings sections" class="shrink-0 overflow-y-auto p-3 md:w-52">
+      <nav aria-label="Settings sections" class="shrink-0 overflow-y-auto p-2 md:w-52">
         <UNavigationMenu
           :items="items"
           orientation="vertical"
@@ -70,12 +70,12 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
         />
       </nav>
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div class="min-h-0 flex-1 overflow-y-auto p-2 sm:p-6">
+        <div class="min-h-0 flex-1 overflow-y-auto p-2">
           <UCard
             variant="soft"
             :ui="{
-              header: 'title-divider [--divider-inset:--spacing(4)] sm:[--divider-inset:--spacing(6)]',
-              body: 'sm:pt-4',
+              header: 'title-divider p-2 sm:p-2 [--divider-inset:--spacing(2)]',
+              body: 'p-2 sm:p-2',
             }"
           >
             <template #header>
@@ -103,10 +103,7 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
           </UCard>
         </div>
         <!-- Save bar slot: outside the scroll area, so it is always visible and never covers content. -->
-        <div
-          id="settings-save"
-          class="shrink-0 px-4 pt-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] empty:hidden sm:px-6 sm:pt-4 sm:pb-4"
-        />
+        <div id="settings-save" class="shrink-0 p-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] empty:hidden" />
       </div>
     </template>
   </UModal>

@@ -211,9 +211,9 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
       mode="drawer"
       :menu="{ direction: 'left', handle: false, closeThreshold: 0.15 }"
       :ui="{
-        body: 'gap-2 px-2 pt-0 touch-pan-y',
-        header: 'justify-center px-2',
-        footer: 'px-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))]',
+        body: 'gap-2 p-2 pt-0 sm:px-2 touch-pan-y',
+        header: 'justify-center p-2 sm:px-2',
+        footer: 'p-2 sm:px-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))]',
         content: 'bg-(--ui-bg-base) ps-[env(safe-area-inset-left)] flex-col w-80 rounded-none',
       }"
     >
@@ -256,14 +256,14 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
           >
             <UIcon name="i-lucide-piano" class="size-6 shrink-0" aria-hidden="true" /><span>piano</span>
           </NuxtLink>
-          <UDashboardSidebarCollapse color="neutral" variant="ghost" class="absolute end-0" />
+          <UDashboardSidebarCollapse color="neutral" variant="ghost" class="absolute end-1" />
         </div>
       </template>
       <template #default="{ collapsed }">
         <template v-if="!collapsed">
-          <section aria-labelledby="agents-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
-            <div class="title-divider mb-1 flex h-9 items-center justify-center pb-1">
-              <h2 id="agents-h" class="flex items-center gap-1.5 text-base font-semibold text-muted">
+          <section aria-labelledby="agents-h" class="flex flex-col rounded-lg bg-(--ui-bg-panel)">
+            <div class="title-divider grid grid-cols-[1fr_auto_1fr] items-center gap-2 p-2">
+              <h2 id="agents-h" class="col-start-2 flex items-center gap-1.5 text-base font-semibold text-muted">
                 <UIcon name="i-lucide-bot" class="size-5 text-primary" aria-hidden="true" />Agents
               </h2>
               <UTooltip text="New agent">
@@ -272,12 +272,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   color="neutral"
                   variant="ghost"
                   aria-label="New agent"
-                  class="absolute end-0"
+                  class="col-start-3 justify-self-end"
                   @click="openAgentForm()"
                 />
               </UTooltip>
             </div>
-            <nav aria-label="Agents" class="pb-1">
+            <nav aria-label="Agents" class="p-1">
               <ul>
                 <li
                   v-for="a in agents"
@@ -291,8 +291,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       <NuxtLink
                         :to="agentTo(a)"
                         @click="closeSidebar"
-                        class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm hover:bg-elevated"
-                        :class="['pe-9', agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                        class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm hover:bg-elevated"
+                        :class="[agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
                         :aria-current="agentActive(a) ? 'page' : undefined"
                         ><UIcon
                           :name="`i-lucide-${a.icon ?? 'bot'}`"
@@ -337,9 +337,9 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               </ul>
             </nav>
           </section>
-          <section aria-labelledby="projects-h" class="rounded-lg bg-(--ui-bg-panel) p-1">
-            <div class="title-divider mb-1 flex h-9 items-center justify-center pb-1">
-              <h2 id="projects-h" class="flex items-center gap-1.5 text-base font-semibold text-muted">
+          <section aria-labelledby="projects-h" class="flex flex-col rounded-lg bg-(--ui-bg-panel)">
+            <div class="title-divider grid grid-cols-[1fr_auto_1fr] items-center gap-2 p-2">
+              <h2 id="projects-h" class="col-start-2 flex items-center gap-1.5 text-base font-semibold text-muted">
                 <UIcon name="i-lucide-folder" class="size-5 text-primary" aria-hidden="true" />Projects
               </h2>
               <UTooltip text="New project">
@@ -348,13 +348,13 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                   color="neutral"
                   variant="ghost"
                   aria-label="New project"
-                  class="absolute end-0"
+                  class="col-start-3 justify-self-end"
                   @click="openProjectForm()"
                 />
               </UTooltip>
             </div>
-            <nav aria-label="Projects" class="pb-1">
-              <p v-if="!projects.length" class="px-2 text-sm text-muted">No projects yet</p>
+            <nav aria-label="Projects" class="p-1">
+              <p v-if="!projects.length" class="p-2 text-sm text-muted">No projects yet</p>
               <ul>
                 <li
                   v-for="p in projects"
@@ -368,7 +368,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       <NuxtLink
                         :to="projectTo(p)"
                         @click="closeSidebar"
-                        class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 pe-9 ps-2 text-sm hover:bg-elevated"
+                        class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm hover:bg-elevated"
                         :class="newIn('project', p.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
                         :aria-current="newIn('project', p.path) ? 'page' : undefined"
                         ><UIcon
@@ -434,9 +434,8 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             v-if="!w.missing"
                             :to="wtTo(w.cwd)"
                             @click="closeSidebar"
-                            class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 text-sm hover:bg-elevated"
+                            class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm hover:bg-elevated"
                             :class="[
-                              'pe-9',
                               newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned',
                             ]"
                             :aria-current="newIn('worktree', w.cwd) ? 'page' : undefined"
@@ -456,7 +455,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                           </NuxtLink>
                           <div
                             v-else
-                            class="flex items-center gap-2 rounded-md py-1.5 pointer-coarse:py-2.5 ps-2 pe-9 text-sm text-dimmed"
+                            class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm text-dimmed"
                           >
                             <UIcon name="i-lucide-git-branch-minus" class="size-4 shrink-0" aria-hidden="true" /><span
                               class="truncate"
@@ -466,12 +465,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                               <button
                                 type="button"
                                 :aria-label="`branch ${wtName(w)}, worktree removed`"
-                                class="inline-flex h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1.5 text-xs text-dimmed"
+                                class="inline-flex h-5 shrink-0 cursor-pointer items-center rounded-md bg-(--ui-bg-base) px-1 py-0.5 text-xs text-dimmed"
                               >
                                 removed
                               </button>
                               <template #content>
-                                <div class="flex max-w-xs flex-col gap-2 p-3 text-sm">
+                                <div class="flex max-w-xs flex-col gap-2 p-2 text-sm">
                                   <p class="text-muted">The worktree folder is gone.</p>
                                   <UButton
                                     color="neutral"

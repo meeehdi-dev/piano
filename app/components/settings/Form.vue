@@ -126,7 +126,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
 
 <template>
   <div class="flex flex-col gap-4">
-    <p v-if="res?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-3 text-sm text-error">
+    <p v-if="res?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-2 text-sm text-error">
       settings.json is not valid JSON ({{ res.error }}). Fix it by hand; editing is disabled.
     </p>
     <UFormField v-for="f in fields" :key="f.key" :label="f.label">

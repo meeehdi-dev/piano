@@ -87,13 +87,13 @@ watch(step, () => nextTick(focusFirst))
 
 <template>
   <div
-    class="space-y-3"
+    class="flex flex-col"
     @keydown.enter.meta.prevent="submit"
     @keydown.enter.ctrl.prevent="submit"
     @keydown.esc.prevent.stop="dismiss"
   >
-    <!-- Takes over the card's top padding (p-3) so the gap stays when pinned; pt-2/-mb-1 match the bottom when collapsed. -->
-    <div class="sticky top-0 z-10 -mt-3 -mb-1 flex items-center justify-between gap-2 bg-(--ui-bg-base) pt-2">
+    <!-- Takes over the card's p-2 (-my-2 + py-2): 8px gap when pinned and 8px bottom when collapsed. The content's pt-2 starts below the header's bottom padding. -->
+    <div class="sticky top-0 z-10 -my-2 flex items-center justify-between gap-2 bg-(--ui-bg-base) py-2">
       <span class="text-xs text-dimmed">Questionnaire · {{ n }} {{ n === 1 ? 'question' : 'questions' }}</span>
       <UButton
         :icon="collapsed ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
@@ -108,7 +108,7 @@ watch(step, () => nextTick(focusFirst))
     <!-- UCollapsible animates the height; kept mounted so typed answers and focus survive a collapse. -->
     <UCollapsible :open="!collapsed" :unmount-on-hide="false">
       <template #content>
-        <div class="space-y-2">
+        <div class="flex flex-col gap-2 pt-2">
           <!-- A leading heading drops its prose top margin (h2 is mt-12). -->
           <div v-if="questionnaire.message" class="text-sm *:*:first:mt-0" role="region" aria-label="Message">
             <ChatText :text="questionnaire.message" :streaming="false" />
@@ -171,7 +171,7 @@ watch(step, () => nextTick(focusFirst))
                     :aria-checked="sel[i] === o.label"
                     :tabindex="tab(i, o.label, j === 0)"
                     :disabled="busy"
-                    class="block w-full rounded-md p-2 text-left text-sm"
+                    class="flex w-full flex-col gap-0.5 rounded-md p-2 text-left text-sm"
                     :class="sel[i] === o.label ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
                     @click="choose(i, o.label)"
                   >
@@ -179,11 +179,9 @@ watch(step, () => nextTick(focusFirst))
                       <span class="wrap-anywhere font-semibold">{{ o.label }}</span>
                       <UBadge v-if="o.recommended" label="Recommended" color="primary" variant="soft" size="sm" />
                     </span>
-                    <span
-                      v-if="o.description"
-                      class="mt-0.5 block whitespace-pre-wrap break-words text-xs text-muted"
-                      >{{ o.description }}</span
-                    >
+                    <span v-if="o.description" class="whitespace-pre-wrap break-words text-xs text-muted">{{
+                      o.description
+                    }}</span>
                   </button>
                   <button
                     v-if="questions[i]!.allowOther"
@@ -192,7 +190,7 @@ watch(step, () => nextTick(focusFirst))
                     :aria-checked="sel[i] === OTHER"
                     :tabindex="tab(i, OTHER, false)"
                     :disabled="busy"
-                    class="block w-full rounded-md p-2 text-left text-sm"
+                    class="flex w-full flex-col gap-0.5 rounded-md p-2 text-left text-sm"
                     :class="sel[i] === OTHER ? 'bg-primary/10 text-primary' : 'bg-(--ui-bg-panel) hover:bg-elevated'"
                     @click="choose(i, OTHER)"
                   >

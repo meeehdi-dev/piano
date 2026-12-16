@@ -24,7 +24,7 @@ const close = () => {
         <li v-for="a in agents" :key="a.id">
           <button
             type="button"
-            class="flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-elevated"
+            class="flex w-full items-start gap-3 rounded-md p-2 text-left text-sm hover:bg-elevated"
             @click="sel = a.id"
           >
             <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="mt-0.5 size-4 shrink-0 text-primary" />
