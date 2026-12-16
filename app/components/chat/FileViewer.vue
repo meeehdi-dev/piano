@@ -103,7 +103,7 @@ watch(raw, async (r) => {
       overlay: 'z-60',
       content:
         'z-60 sm:max-w-5xl max-sm:inset-0 max-sm:size-full max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',
-      header: 'gap-3',
+      header: 'gap-2',
       wrapper: 'flex min-w-0 flex-1 flex-col gap-1.5',
       description: 'mt-0',
     }"

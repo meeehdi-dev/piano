@@ -65,7 +65,7 @@ const del = async () => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-2">
     <p v-if="loadError" role="alert" class="text-sm text-error">{{ loadError }}</p>
     <template v-if="editing === null">
       <ul v-if="items.length" class="flex flex-col gap-1 rounded-lg bg-(--ui-bg-base) p-1">
@@ -101,7 +101,7 @@ const del = async () => {
           @click="editing = null"
         />
       </Teleport>
-      <form class="flex flex-col gap-3" @submit.prevent="submit">
+      <form class="flex flex-col gap-2" @submit.prevent="submit">
         <p v-if="current?.error" role="alert" class="text-sm text-error">
           This file is broken: {{ current.error }}. Saving rewrites it.
         </p>

@@ -30,7 +30,7 @@ const open = ref(false)
     :title="file.name"
     :ui="{
       content: 'sm:max-w-5xl',
-      header: 'gap-3',
+      header: 'gap-2',
       wrapper: 'flex min-w-0 flex-1 flex-col gap-1.5',
       description: 'mt-0',
     }"

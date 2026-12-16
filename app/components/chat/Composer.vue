@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
       @submit="onSubmit"
     >
       <template v-if="tiles.length || uploading.length" #header>
-        <ul class="flex flex-wrap gap-3">
+        <ul class="flex flex-wrap gap-2">
           <li v-for="t in tiles" :key="t.file.path" class="relative flex w-16 flex-col gap-1">
             <div
               class="grid size-16 place-items-center overflow-hidden rounded-md bg-(--ui-bg-panel)"

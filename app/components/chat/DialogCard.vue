@@ -19,7 +19,7 @@ watch(() => props.first, focusFirst, { flush: 'post' })
 <template>
   <section
     ref="root"
-    class="flex flex-col gap-3 rounded-lg bg-(--ui-bg-base) p-2 [--ui-bg-field:var(--ui-bg-panel)]"
+    class="flex flex-col gap-2 rounded-lg bg-(--ui-bg-base) p-2 [--ui-bg-field:var(--ui-bg-panel)]"
     role="group"
     :aria-label="dialog.title"
     @keydown.esc.prevent.stop="!dialog.questionnaire && emit('answer', { cancelled: true })"

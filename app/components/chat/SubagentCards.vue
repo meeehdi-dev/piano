@@ -90,7 +90,7 @@ const usageLine = (a: SubagentView) => {
 
 <template>
   <div class="flex min-h-0 flex-col gap-2">
-    <div class="relative flex min-h-0 flex-col gap-3 text-xs sm:flex-row">
+    <div class="relative flex min-h-0 flex-col gap-2 text-xs sm:flex-row">
       <template v-for="i in shown" :key="i">
         <div
           v-for="a in [agents[i]!]"
@@ -174,7 +174,7 @@ const usageLine = (a: SubagentView) => {
         </div>
       </template>
     </div>
-    <div v-if="agents.length > 1" class="flex shrink-0 flex-wrap items-center gap-3 text-xs text-muted">
+    <div v-if="agents.length > 1" class="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted">
       <span v-if="running" class="inline-flex items-center gap-1"
         ><UIcon
           name="i-lucide-loader-circle"

@@ -22,7 +22,7 @@ const submit = async () => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-2">
     <SettingsMarkdownField v-model="text" label="AGENTS.md" :rows="14" />
     <SettingsSaveBar :dirty="dirty" :saving="saving" :error="error" @save="submit" @reset="reset" />
   </div>

@@ -18,13 +18,13 @@ const close = () => {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-2">
     <template v-if="sel === null">
       <ul v-if="agents.length" class="flex flex-col gap-1 rounded-lg bg-(--ui-bg-base) p-1">
         <li v-for="a in agents" :key="a.id">
           <button
             type="button"
-            class="flex w-full items-start gap-3 rounded-md p-2 text-left text-sm hover:bg-elevated"
+            class="flex w-full items-start gap-2 rounded-md p-2 text-left text-sm hover:bg-elevated"
             @click="sel = a.id"
           >
             <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="mt-0.5 size-4 shrink-0 text-primary" />

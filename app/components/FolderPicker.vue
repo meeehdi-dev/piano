@@ -105,7 +105,7 @@ function add(path: string) {
 <template>
   <UModal v-model:open="open" title="Choose a folder" description="Pick a folder on this Mac, or create a new one.">
     <template #body>
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-2">
         <div class="flex items-center gap-2">
           <UButton
             icon="i-lucide-arrow-up"
@@ -137,7 +137,7 @@ function add(path: string) {
           </nav>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           <UInput
             v-model="filter"
             placeholder="Filter folders"
