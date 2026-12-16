@@ -85,7 +85,7 @@ const start = async () => {
       </UDashboardNavbar>
     </template>
     <template #body>
-      <div class="flex w-full max-w-2xl flex-col items-center gap-4 sm:gap-6 text-center">
+      <div class="flex w-full max-w-2xl flex-col items-center gap-2 text-center">
         <span class="grid size-11 place-items-center rounded-xl bg-primary text-inverted"
           ><UIcon name="i-lucide-piano" class="size-6"
         /></span>

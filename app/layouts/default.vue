@@ -527,7 +527,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
             </nav>
           </section>
         </template>
-        <nav v-else aria-label="Agents and projects" class="flex flex-col items-center gap-4">
+        <nav v-else aria-label="Agents and projects" class="flex flex-col items-center gap-2">
           <UTooltip text="New agent" :content="{ side: 'right' }">
             <UButton
               icon="i-lucide-plus"

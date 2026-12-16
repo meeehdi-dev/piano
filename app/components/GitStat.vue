@@ -163,7 +163,7 @@ const split = (p: string) => {
           <p v-else-if="g.loading && !g.list" class="p-1 text-muted">Loading…</p>
           <p v-else-if="g.list && !g.list.length" class="p-1 text-muted">No commits.</p>
           <ul v-else-if="g.list" class="flex flex-col">
-            <li v-for="k in g.list" :key="k.sha" class="flex items-center gap-4 rounded-sm p-1" :title="k.author">
+            <li v-for="k in g.list" :key="k.sha" class="flex items-center gap-2 rounded-sm p-1" :title="k.author">
               <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
               <span class="min-w-0 flex-1 truncate">{{ k.subject }}</span>
               <ChatTime :at="k.at" class="shrink-0" />
@@ -181,7 +181,7 @@ const split = (p: string) => {
               <UPopover :content="{ side: 'right', align: 'start' }" @update:open="loadDiff($event, f.path)">
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-center gap-4 rounded-sm p-1 text-start hover:bg-elevated"
+                  class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated"
                   :title="f.path"
                 >
                   <span class="min-w-0 flex-1 truncate" dir="rtl">

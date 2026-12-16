@@ -125,7 +125,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-2">
     <p v-if="res?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-2 text-sm text-error">
       settings.json is not valid JSON ({{ res.error }}). Fix it by hand; editing is disabled.
     </p>
