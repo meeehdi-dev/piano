@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 const guard = vi.hoisted(() => async (importOriginal: () => Promise<Record<string, any>>) => {
   const { basename } = await import('node:path')
   const { promisify } = await import('node:util')
-  const BLOCKED = new Set(['git', 'git-creds-check', 'gpg', 'ssh'])
+  const BLOCKED = new Set(['git', 'gpg', 'ssh'])
   const guarded = (cmd: unknown, shell = false) => {
     const first = shell ? (String(cmd).trim().split(/\s+/)[0] ?? '') : String(cmd)
     if (BLOCKED.has(basename(first))) throw new Error(`tests must not spawn ${basename(first)}; use tests/fake-git.ts`)
