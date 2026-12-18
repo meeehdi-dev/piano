@@ -38,7 +38,7 @@
     "vue-tsc": "^3.4.0"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=26"
   },
   "packageManager": "pnpm@10.33.3"
 }

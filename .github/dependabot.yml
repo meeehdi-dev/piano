@@ -4,19 +4,34 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    versioning-strategy: increase
-    open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    ignore:
+      # expires: 2026-12-25 fix needs tar 8; blocked by @mapbox/node-pre-gyp@2 -> tar ^7 (mapbox/node-pre-gyp#1041)
+      - dependency-name: 'tar'
+      # expires: 2026-12-25 fix needs minimatch >=11.0.1; archiver@8.0.0 (latest) -> readdir-glob@3 -> minimatch ^10 (readdir-glob@4 wants ^11, archiver not updated)
+      - dependency-name: 'minimatch'
     groups:
       # tests/deps.test.ts requires one version for all @tiptap packages
       tiptap:
         patterns:
           - '@tiptap/*'
+      npm-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
     cooldown:
       default-days: 7
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch

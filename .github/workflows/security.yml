@@ -20,7 +20,7 @@ jobs:
           persist-credentials: false
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          # Dependabot does not bump this input: update manually, never use v0.69.4-v0.69.6 (GHSA-69fq-xp46-6x23)
+          # Dependabot does not bump this input: update manually. Never use v0.69.4-v0.69.6, nor trivy-action tags without the v prefix (moved to malicious commits) (GHSA-69fq-xp46-6x23)
           version: v0.77.0
           scan-type: fs
           scan-ref: .
