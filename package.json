@@ -23,7 +23,7 @@
     "@tiptap/extension-list": "^3.35.1",
     "@tiptap/extension-table": "^3.35.1",
     "comark": "0.10.0",
-    "diff": "8.0.4",
+    "diff": "9.0.0",
     "effect": "4.2.0",
     "nuxt": "^4.7.1",
     "shiki": "4.6.1"
