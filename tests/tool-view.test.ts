@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { argBlocks, fence, langFromPath, readMedia, resultView, toolIcon, visibleAgents } from '../app/utils/toolView'
+import { argBlocks, fence, langFromPath, readMedia, resultView, scrollEdges, toolIcon } from '../app/utils/toolView'
 
 describe('fence', () => {
   it('is one backtick longer than the longest run', () => {
@@ -197,7 +197,7 @@ describe('chat tools', () => {
   })
 })
 
-describe('toolIcon / visibleAgents', () => {
+describe('toolIcon / scrollEdges', () => {
   it('icons', async () => {
     const { icons } = await import('@iconify-json/lucide')
     for (const n of [
@@ -225,12 +225,11 @@ describe('toolIcon / visibleAgents', () => {
     }
     expect(toolIcon('nope')).toBe('i-lucide-wrench')
   })
-  it('visibleAgents', () => {
-    const s = (...x: string[]) => x.map((status) => ({ status }))
-    expect(visibleAgents(s('completed', 'running'))).toEqual([0, 1])
-    expect(visibleAgents(s('completed', 'running', 'completed', 'completed', 'failed'))).toEqual([1, 3, 4])
-    expect(visibleAgents(s('running', 'pending', 'running', 'running'))).toEqual([0, 1, 2])
-    expect(visibleAgents(s('completed', 'completed', 'completed', 'completed'))).toEqual([1, 2, 3])
+  it('scrollEdges', () => {
+    expect(scrollEdges(0, 1000, 400)).toEqual({ start: true, end: false })
+    expect(scrollEdges(300, 1000, 400)).toEqual({ start: false, end: false })
+    expect(scrollEdges(599.5, 1000, 400)).toEqual({ start: false, end: true })
+    expect(scrollEdges(0, 400, 400)).toEqual({ start: true, end: true })
   })
 })
 

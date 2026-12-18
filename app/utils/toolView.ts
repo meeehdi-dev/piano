@@ -308,13 +308,11 @@ const ICONS: Record<string, string> = {
 }
 export const toolIcon = (name: string) => `i-lucide-${ICONS[name] ?? 'wrench'}`
 
-/** Indexes (ascending) of the agents to show: active ones first, then the latest finished. */
-export const visibleAgents = (agents: { status: string }[], max = 3): number[] => {
-  const idx = agents.map((_, i) => i)
-  const act = (i: number) => agents[i]!.status === 'pending' || agents[i]!.status === 'running'
-  const picked = [...idx.filter(act), ...idx.filter((i) => !act(i)).reverse()].slice(0, max)
-  return picked.sort((x, y) => x - y)
-}
+/** Which ends of a horizontal scroller are in view (1px tolerance for fractional scroll positions). */
+export const scrollEdges = (left: number, scrollWidth: number, clientWidth: number) => ({
+  start: left <= 1,
+  end: left + clientWidth >= scrollWidth - 1,
+})
 
 /** Path of a finished, successful `read` of an image or pdf (shown as a preview, not text), else ''. */
 export const readMedia = (t: { name: string; args?: unknown; result?: string; isError?: boolean }) => {

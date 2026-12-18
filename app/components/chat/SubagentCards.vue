@@ -62,12 +62,46 @@ const prune = () =>
   })
 onUpdated(prune)
 onBeforeUnmount(() => {
+  track.value?.removeEventListener('scroll', update)
+  trackRo?.disconnect()
   stops.forEach((stop) => stop())
   stops.clear()
 })
 const active = (s: SubagentView['status']) => s === 'pending' || s === 'running'
-const shown = computed(() => visibleAgents(props.agents))
-const hidden = computed(() => props.agents.flatMap((a, i) => (shown.value.includes(i) ? [] : [a])))
+const many = computed(() => props.agents.length > 2)
+const trackId = useId()
+const track = ref<HTMLElement>()
+const atStart = ref(true)
+const atEnd = ref(true)
+const update = () => {
+  const el = track.value
+  if (!el) return
+  const e = scrollEdges(el.scrollLeft, el.scrollWidth, el.clientWidth)
+  atStart.value = e.start
+  atEnd.value = e.end
+}
+// Fade only the sides that hide content.
+const mask = computed(() =>
+  many.value && !(atStart.value && atEnd.value)
+    ? `linear-gradient(to right, ${atStart.value ? '#000 0' : 'transparent 0, #000 2rem'}, ${atEnd.value ? '#000 100%' : '#000 calc(100% - 2rem), transparent 100%'})`
+    : undefined,
+)
+const page = (dir: 1 | -1) => {
+  const el = track.value
+  const card = el?.firstElementChild
+  if (!el || !card || (dir < 0 ? atStart.value : atEnd.value)) return
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+  el.scrollBy({ left: dir * (card.getBoundingClientRect().width + gap), behavior: reduced ? 'instant' : 'smooth' })
+}
+let trackRo: ResizeObserver | undefined
+onMounted(() => {
+  track.value?.addEventListener('scroll', update, { passive: true })
+  trackRo = new ResizeObserver(update)
+  if (track.value) trackRo.observe(track.value)
+  update()
+})
+onUpdated(update)
 const running = computed(() => props.agents.filter((a) => active(a.status)).length)
 const failed = computed(() => props.agents.filter((a) => bad(a.status)).length)
 const done = computed(() => props.agents.length - running.value - failed.value)
@@ -90,89 +124,100 @@ const usageLine = (a: SubagentView) => {
 
 <template>
   <div class="flex min-h-0 flex-col gap-2">
-    <div class="relative flex min-h-0 flex-col gap-2 text-xs sm:flex-row">
-      <template v-for="i in shown" :key="i">
-        <div
-          v-for="a in [agents[i]!]"
-          :key="0"
-          class="flex min-h-0 min-w-0 flex-1 flex-col gap-2 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
-          :class="openPrompts.has(i) && 'max-sm:min-h-36'"
-        >
-          <div class="flex shrink-0 items-center gap-1.5">
-            <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
-              a.agent
-            }}</span>
-            <span v-if="a.step" class="text-muted">step {{ a.step }}</span>
-            <UButton
-              v-if="a.task"
-              color="neutral"
-              variant="link"
-              size="xs"
-              class="ms-auto p-0 text-muted"
-              label="Prompt"
-              trailing-icon="i-lucide-chevron-down"
-              :ui="{ trailingIcon: ['size-3.5 transition-transform duration-200', openPrompts.has(i) && 'rotate-180'] }"
-              :aria-expanded="openPrompts.has(i)"
-              @click="togglePrompt(i)"
-            />
-          </div>
-          <div class="relative flex min-h-0 flex-1 flex-col" :class="openPrompts.has(i) && 'min-h-24'">
-            <div :ref="follow" class="min-h-0 overflow-y-auto">
-              <div class="flex flex-col gap-2">
-                <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
-                <template v-for="(it, j) in a.items" :key="j">
-                  <ChatText
-                    v-if="it.type === 'text'"
-                    :text="it.text"
-                    :streaming="false"
-                    :class="['text-toned', compactProse]"
-                  />
-                  <div v-else-if="it.type === 'thinking'" :class="reasoningProse">
-                    <ChatText :text="it.text" :streaming="false" />
-                  </div>
-                  <ChatToolCall
-                    v-else-if="it.type === 'tool'"
-                    :tool="it"
-                    :running="active(a.status) && it.result === undefined"
-                    class="bg-(--ui-bg-base)"
-                    @open="childId = it.id"
-                  />
-                </template>
-                <p v-if="!a.error && !a.items.length" class="text-muted">(no output)</p>
-              </div>
-            </div>
-            <!-- Overlays the log (absolute) so opening never shifts the layout; UCollapsible animates the height, max-h-full caps it. -->
-            <UCollapsible
-              v-if="a.task"
-              :open="openPrompts.has(i)"
-              class="absolute -inset-x-2 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-b-md shadow-xl shadow-black/40 bg-(--ui-bg-panel)"
-              :ui="{ content: 'min-h-0 overflow-y-auto' }"
-            >
-              <template #content>
-                <div class="flex flex-col gap-2 p-2">
-                  <ChatText :text="a.task" :streaming="false" :class="['min-w-0 text-muted', compactProse]" />
-                  <p v-if="a.sessionFile" class="break-all text-xs text-muted">
-                    Session: <ChatPathText :text="a.sessionFile" />
-                  </p>
-                </div>
-              </template>
-            </UCollapsible>
-          </div>
-          <div
-            class="flex shrink-0 items-center gap-1.5"
-            :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
-          >
-            <UIcon
-              :name="statusIcon(a.status)"
-              class="size-3.5 shrink-0"
-              :class="active(a.status) && 'animate-spin motion-reduce:animate-none'"
-              aria-hidden="true"
-            />
-            <span>{{ a.status }}</span>
-            <span v-if="usageLine(a)" class="min-w-0 truncate text-dimmed">· {{ usageLine(a) }}</span>
-          </div>
+    <div
+      :id="trackId"
+      ref="track"
+      class="relative flex min-h-0 gap-2 text-xs"
+      :class="
+        many
+          ? 'flex-row overflow-x-auto overflow-y-hidden snap-x snap-mandatory overscroll-x-contain'
+          : 'flex-col sm:flex-row'
+      "
+      :style="{ maskImage: mask }"
+    >
+      <div
+        v-for="(a, i) in agents"
+        :key="i"
+        class="flex min-h-0 min-w-0 flex-col gap-2 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
+        :class="[
+          many ? 'shrink-0 snap-start basis-[calc((100%-1rem)/2.5)] max-sm:basis-[80%]' : 'flex-1',
+          openPrompts.has(i) && !many && 'max-sm:min-h-36',
+        ]"
+      >
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
+            a.agent
+          }}</span>
+          <span v-if="a.step" class="text-muted">step {{ a.step }}</span>
+          <UButton
+            v-if="a.task"
+            color="neutral"
+            variant="link"
+            size="xs"
+            class="ms-auto p-0 text-muted"
+            label="Prompt"
+            trailing-icon="i-lucide-chevron-down"
+            :ui="{ trailingIcon: ['size-3.5 transition-transform duration-200', openPrompts.has(i) && 'rotate-180'] }"
+            :aria-expanded="openPrompts.has(i)"
+            @click="togglePrompt(i)"
+          />
         </div>
-      </template>
+        <div class="relative flex min-h-0 flex-1 flex-col" :class="openPrompts.has(i) && 'min-h-24'">
+          <div :ref="follow" class="min-h-0 overflow-y-auto">
+            <div class="flex flex-col gap-2">
+              <p v-if="a.error" class="whitespace-pre-wrap break-words text-error">Error: {{ a.error }}</p>
+              <template v-for="(it, j) in a.items" :key="j">
+                <ChatText
+                  v-if="it.type === 'text'"
+                  :text="it.text"
+                  :streaming="false"
+                  :class="['text-toned', compactProse]"
+                />
+                <div v-else-if="it.type === 'thinking'" :class="reasoningProse">
+                  <ChatText :text="it.text" :streaming="false" />
+                </div>
+                <ChatToolCall
+                  v-else-if="it.type === 'tool'"
+                  :tool="it"
+                  :running="active(a.status) && it.result === undefined"
+                  class="bg-(--ui-bg-base)"
+                  @open="childId = it.id"
+                />
+              </template>
+              <p v-if="!a.error && !a.items.length" class="text-muted">(no output)</p>
+            </div>
+          </div>
+          <!-- Overlays the log (absolute) so opening never shifts the layout; UCollapsible animates the height, max-h-full caps it. -->
+          <UCollapsible
+            v-if="a.task"
+            :open="openPrompts.has(i)"
+            class="absolute -inset-x-2 top-0 z-10 flex max-h-full flex-col overflow-hidden rounded-b-md shadow-xl shadow-black/40 bg-(--ui-bg-panel)"
+            :ui="{ content: 'min-h-0 overflow-y-auto' }"
+          >
+            <template #content>
+              <div class="flex flex-col gap-2 p-2">
+                <ChatText :text="a.task" :streaming="false" :class="['min-w-0 text-muted', compactProse]" />
+                <p v-if="a.sessionFile" class="break-all text-xs text-muted">
+                  Session: <ChatPathText :text="a.sessionFile" />
+                </p>
+              </div>
+            </template>
+          </UCollapsible>
+        </div>
+        <div
+          class="flex shrink-0 items-center gap-1.5"
+          :class="active(a.status) ? 'text-warning' : bad(a.status) ? 'text-error' : 'text-success'"
+        >
+          <UIcon
+            :name="statusIcon(a.status)"
+            class="size-3.5 shrink-0"
+            :class="active(a.status) && 'animate-spin motion-reduce:animate-none'"
+            aria-hidden="true"
+          />
+          <span>{{ a.status }}</span>
+          <span v-if="usageLine(a)" class="min-w-0 truncate text-dimmed">· {{ usageLine(a) }}</span>
+        </div>
+      </div>
     </div>
     <div v-if="agents.length > 1" class="flex shrink-0 flex-wrap items-center gap-2 text-xs text-muted">
       <span v-if="running" class="inline-flex items-center gap-1"
@@ -188,24 +233,27 @@ const usageLine = (a: SubagentView) => {
       <span v-if="failed" class="inline-flex items-center gap-1"
         ><UIcon name="i-lucide-x" class="size-3.5 text-error" aria-hidden="true" />{{ failed }} failed</span
       >
-      <span
-        v-for="(a, k) in hidden"
-        :key="k"
-        class="inline-flex items-center gap-1 rounded-md bg-(--ui-bg-base) px-1 py-0.5"
-      >
-        <UIcon
-          :name="statusIcon(a.status)"
-          class="size-3"
-          :class="
-            active(a.status)
-              ? 'animate-spin text-warning motion-reduce:animate-none'
-              : bad(a.status)
-                ? 'text-error'
-                : 'text-success'
-          "
-          aria-hidden="true"
+      <span v-if="many" class="ms-auto inline-flex gap-1">
+        <UButton
+          icon="i-lucide-chevron-left"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Previous workers"
+          :aria-controls="trackId"
+          :aria-disabled="atStart"
+          @click="page(-1)"
         />
-        {{ a.agent }}
+        <UButton
+          icon="i-lucide-chevron-right"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Next workers"
+          :aria-controls="trackId"
+          :aria-disabled="atEnd"
+          @click="page(1)"
+        />
       </span>
     </div>
     <ChatToolModal v-model="childId" :tools="children" :nav-ids="childNav" :running-ids="childRunning" z="z-60" />
