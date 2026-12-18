@@ -6,7 +6,7 @@ Private single-owner UI over your own **pi**: same sessions as terminal pi, same
 
 ```sh
 pnpm install && pnpm build
-HOST=127.0.0.1 PORT=3000 node .output/server/index.mjs   # foreground; or: pnpm dev
+HOST=127.0.0.1 PORT=3000 PIANO_OWNER=you@github PIANO_HOSTS=your-mac.tailXXXXXX.ts.net node .output/server/index.mjs   # foreground; or: pnpm dev
 ```
 
 - Needs pi (`~/.pi/agent/bin/pi`); paths and the rest of the config are in `.env.example`.
@@ -29,11 +29,12 @@ It copies projects into folders, writes the agent files (General, devops) and ma
 
 ### Keep it running (launchd user agent)
 
-`deploy/dev.piano.server.plist` has placeholders (`__NODE__`, `__REPO__`, `__HOME__`); fill them while copying:
+`deploy/dev.piano.server.plist` has placeholders (`__NODE__`, `__REPO__`, `__HOME__`, `__OWNER__`, `__HOSTS__`); fill them while copying (replace the example owner and host with your own, see `.env.example`):
 
 ```sh
 mkdir -p ~/Library/Logs/piano ~/Library/LaunchAgents
 sed -e "s|__NODE__|$(command -v node)|" -e "s|__REPO__|$PWD|" -e "s|__HOME__|$HOME|g" \
+  -e "s|__OWNER__|you@github|" -e "s|__HOSTS__|your-mac.tailXXXXXX.ts.net|" \
   deploy/dev.piano.server.plist > ~/Library/LaunchAgents/dev.piano.server.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.piano.server.plist
 ```
@@ -59,3 +60,11 @@ tailscale serve --https=443 off   # undo
 ```
 
 Before the first `serve`, check in the Tailscale admin console (DNS) that MagicDNS and HTTPS Certificates are enabled. `serve --bg` persists across restarts. Requests are checked against `PIANO_OWNER` / `PIANO_HOSTS`.
+
+## Security model
+
+- There is no login. The only boundary is the Tailscale Serve identity header (`Tailscale-User-Login` must equal `PIANO_OWNER`) plus the `Host` allowlist (`PIANO_HOSTS`).
+- Any allowed request gets a shell as the macOS user: pi runs bash, and `/api/files` reads anything under `$HOME`, including `~/.ssh`.
+- Local processes and other macOS users can reach `127.0.0.1:3000` and forge these headers. Run piano only on a Mac you fully trust.
+- Requests with `Sec-Fetch-Site: cross-site` get 403, so links to piano from other websites fail; open it from a bookmark or a typed URL.
+- Never use `tailscale funnel`: it exposes piano to the internet. Keep `HOST=127.0.0.1`.
