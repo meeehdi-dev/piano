@@ -4,7 +4,7 @@ import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/t
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const { chats, refresh, markSeen, closeChat } = useChats()
+const { chats, refresh, markSeen, markRunning, closeChat } = useChats()
 const toast = useToast()
 
 const {
@@ -135,6 +135,7 @@ const chatStatus = computed(() =>
 watch(
   () => live.value.status,
   async (s, prev) => {
+    if (s === 'running' && prev !== 'running') markRunning(id.value)
     if (prev === 'running' && s !== 'running') {
       seen()
       void refresh()
