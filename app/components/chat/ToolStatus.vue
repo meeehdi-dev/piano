@@ -5,8 +5,10 @@ defineProps<{ tool: Extract<ChatPart, { type: 'tool' }>; running?: boolean }>()
 </script>
 
 <template>
+  <!-- Orchestration tools show no status icon (as in ToolCall). -->
+  <template v-if="tool.name === 'subagent' || tool.name === 'questionnaire'" />
   <UIcon
-    v-if="running && tool.result === undefined"
+    v-else-if="running && tool.result === undefined"
     name="i-lucide-loader-circle"
     class="size-4 shrink-0 animate-spin text-warning motion-reduce:animate-none"
     aria-label="Running"

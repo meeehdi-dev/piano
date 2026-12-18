@@ -4,7 +4,7 @@ import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/t
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const { chats, refresh, markSeen, markRunning, closeChat } = useChats()
+const { chats, refresh, markSeen, markLive, closeChat } = useChats()
 const toast = useToast()
 
 const {
@@ -131,11 +131,20 @@ const chatStatus = computed(() =>
   !running.value ? 'ready' : live.value.text || live.value.thinking ? 'streaming' : 'submitted',
 )
 
+// Push live state to the sidebar row before the poll (same order as the server's computeStatus).
+const liveRow = computed(() =>
+  live.value.dialogs.length ? 'blocked' : live.value.status === 'running' ? 'running' : undefined,
+)
+// A dialog closing with no run left (blocked -> undefined) has no mark: refresh so the server status wins.
+watch(liveRow, (s, prev) => {
+  if (s) markLive(id.value, s)
+  else if (prev === 'blocked') void refresh()
+})
+
 // Title and order change after a turn: refresh the sidebar and the header once a run ends.
 watch(
   () => live.value.status,
   async (s, prev) => {
-    if (s === 'running' && prev !== 'running') markRunning(id.value)
     if (prev === 'running' && s !== 'running') {
       seen()
       void refresh()

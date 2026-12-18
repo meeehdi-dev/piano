@@ -3,7 +3,7 @@ import type { ChatModel, ChatSummary } from '#shared/types/chat'
 let inflight = false
 let queued = false
 const seenAt = new Map<string, number>() // chat id -> last markSeen time (client clock)
-const runningAt = new Map<string, number>() // chat id -> last markRunning time (client clock)
+const liveAt = new Map<string, { status: 'running' | 'blocked'; at: number }>() // chat id -> last markLive (client clock)
 
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
 export const useChats = () => {
@@ -19,14 +19,8 @@ export const useChats = () => {
     const startedAt = Date.now()
     try {
       const list = await $fetch<ChatSummary[]>('/api/chats')
-      // A markSeen / markRunning after this request started wins over its status (the response may predate it).
-      chats.value = list.map((c) =>
-        (c.status === 'idle' || c.status === 'done') && (runningAt.get(c.id) ?? 0) >= startedAt
-          ? { ...c, status: 'running' }
-          : c.status === 'done' && (seenAt.get(c.id) ?? 0) >= startedAt
-            ? { ...c, status: 'idle' }
-            : c,
-      )
+      // A markSeen / markLive after this request started wins over its status (the response may predate it).
+      chats.value = list.map((c) => withMarks(c, startedAt, liveAt.get(c.id), seenAt.get(c.id)))
       loaded.value = true
     } catch {
       /* keep the stale list */
@@ -85,12 +79,10 @@ export const useChats = () => {
     chats.value = chats.value.map((c) => (c.id === id && c.status === 'done' ? { ...c, status: 'idle' } : c))
     await $fetch(`/api/chats/${id}/seen`, { method: 'POST' }).catch(() => {})
   }
-  /** Optimistic: the open chat started running (live SSE), before the next poll says so. */
-  const markRunning = (id: string) => {
-    runningAt.set(id, Date.now())
-    chats.value = chats.value.map((c) =>
-      c.id === id && c.status !== 'running' && c.status !== 'blocked' ? { ...c, status: 'running' } : c,
-    )
+  /** Optimistic: the open chat is running/blocked (live SSE), before the next poll says so. */
+  const markLive = (id: string, status: 'running' | 'blocked') => {
+    liveAt.set(id, { status, at: Date.now() })
+    chats.value = chats.value.map((c) => (c.id === id ? { ...c, status } : c))
   }
   /** Optimistic: `ids` = a group's active chats in the new order; they take the same slots in the list. */
   const reorder = async (ids: string[]) => {
@@ -118,7 +110,7 @@ export const useChats = () => {
     closeChat,
     suggestTitle,
     markSeen,
-    markRunning,
+    markLive,
   }
 }
 
