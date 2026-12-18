@@ -36,6 +36,8 @@ export const checkAccess = (i: AccessInput): AccessResult => {
 
   if (i.login !== undefined ? i.login !== i.owner : !local) return deny('Forbidden: not the owner')
 
+  if (i.secFetchSite?.toLowerCase() === 'cross-site') return deny('Forbidden: cross-site request')
+
   if (!SAFE.has(i.method.toUpperCase())) {
     const site = i.secFetchSite?.toLowerCase()
     if (site !== undefined) {

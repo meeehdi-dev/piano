@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Placeholders __NODE__, __REPO__, __HOME__ are filled by the sed one-liner in README.md. -->
+<!-- Placeholders __NODE__, __REPO__, __HOME__, __OWNER__, __HOSTS__ are filled by the sed one-liner in README.md. -->
 <plist version="1.0">
 <dict>
   <key>Label</key>
@@ -18,6 +18,10 @@
     <string>127.0.0.1</string>
     <key>PORT</key>
     <string>3000</string>
+    <key>PIANO_OWNER</key>
+    <string>__OWNER__</string>
+    <key>PIANO_HOSTS</key>
+    <string>__HOSTS__</string>
     <key>NODE_ENV</key>
     <string>production</string>
     <key>PI_CLAUDE_CODE_CONFIG_DIR</key>

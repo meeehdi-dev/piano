@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type AccessInput, checkAccess } from '../server/utils/access'
 
-const H = 'mehdis-macbook-pro.tail32b098.ts.net'
+const H = 'host.example.ts.net'
 const base: AccessInput = {
   remoteAddress: '127.0.0.1',
   host: H,
@@ -49,7 +49,7 @@ describe('checkAccess', () => {
       expect(ok({ method, secFetchSite: 'cross-site' })).toBe(false)
       expect(ok({ method, secFetchSite: 'same-site' })).toBe(false)
     }
-    for (const method of ['GET', 'HEAD', 'OPTIONS']) expect(ok({ method, secFetchSite: 'cross-site' })).toBe(true)
+    for (const method of ['GET', 'HEAD', 'OPTIONS']) expect(ok({ method, secFetchSite: 'cross-site' })).toBe(false)
   })
   it('falls back to Origin without Sec-Fetch-Site', () => {
     expect(ok({ ...post, origin: `https://${H}` })).toBe(true)

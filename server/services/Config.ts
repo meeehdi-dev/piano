@@ -44,16 +44,20 @@ export const loadConfig: Effect.Effect<AppConfigShape, ConfigInvalid> = Effect.g
   ]).pipe(Effect.mapError(() => new ConfigInvalid({ message: 'Environment could not be read' })))
 
   const get = (v: Option.Option<string>, fallback: string) => Option.getOrUndefined(v)?.trim() || fallback
-  const hostList = get(hosts, 'mehdis-macbook-pro.tail32b098.ts.net')
+  // `pnpm dev` serves localhost without either (access.ts); everything else must set them.
+  const dev = !!import.meta.dev
+  const required = (name: string) => new ConfigInvalid({ message: `${name} is required; see .env.example` })
+  if (!dev && !get(owner, '')) return yield* required('PIANO_OWNER')
+  const hostList = get(hosts, '')
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean)
-  if (hostList.length === 0) return yield* new ConfigInvalid({ message: 'PIANO_HOSTS is empty' })
+  if (!dev && hostList.length === 0) return yield* required('PIANO_HOSTS')
 
   return {
     dataDir: expandPath(get(dataDir, '~/.piano')),
     piBin: expandPath(get(piBin, '~/.pi/agent/bin/pi')),
-    owner: get(owner, 'meeehdi-dev@github'),
+    owner: get(owner, ''),
     hosts: hostList,
     chatsCwd: expandPath(get(chatsCwd, '~/.piano/chats')),
   }
