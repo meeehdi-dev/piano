@@ -1,0 +1,110 @@
+# node-tar HIGH CVEs, all in tar@7.5.24.
+# Build-time only: nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp@2 (requires tar ^7).
+# Not in .output/server.
+# Remove once node-pre-gyp v3 (tar 8, mapbox/node-pre-gyp#1041) lands in @vercel/nft.
+vulnerabilities:
+  - id: CVE-2026-140118
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140119
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140229
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140230
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140231
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140234
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140235
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140236
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140238
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140239
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140240
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140241
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140244
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140245
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140246
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140247
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140248
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140249
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140250
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140251
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
+  - id: CVE-2026-140252
+    purls:
+      - pkg:npm/tar@7.5.24
+    statement: Build-time only dependency of @vercel/nft, not shipped in .output/server
+    expired_at: 2027-02-01
