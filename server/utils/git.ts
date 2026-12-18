@@ -230,10 +230,18 @@ export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined>
     ),
   )
 
-/** Display only: `branch` has commits since creation (reflog > 1) and they're all in `base`. Squash merges aren't detected. */
+/** `branch` has commits since creation (reflog > 1) and they're all in `base`; a detached HEAD is merged only when no commit is unreachable from any branch, tag or remote. Squash merges aren't detected. */
 export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    if (!base || base === 'detached' || branch === 'detached' || base === branch) return false
+    if (branch === 'detached') {
+      const c = yield* git(
+        ['--no-optional-locks', '-C', cwd, 'rev-list', '--count', 'HEAD', '--not', '--branches', '--tags', '--remotes'],
+        undefined,
+        5000,
+      )
+      return c.ok && c.out.trim() === '0'
+    }
+    if (!base || base === 'detached' || base === branch) return false
     const a = yield* git(
       ['--no-optional-locks', '-C', cwd, 'merge-base', '--is-ancestor', 'HEAD', `refs/heads/${base}`],
       undefined,

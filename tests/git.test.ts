@@ -234,10 +234,17 @@ describe('isMerged', () => {
       ['f', undefined],
       ['f', 'detached'],
       ['f', 'f'],
-      ['detached', 'main'],
     ] as const)
       expect(await go(isMerged('/w', b, base))).toBe(false)
     expect(g.calls).toEqual([])
+  })
+  it('detached: merged only when no commit is unreachable from refs', async () => {
+    const { g, go } = fake()
+    g.on('rev-list', ok('0\n'), ok('2\n'), fail())
+    expect(await go(isMerged('/w', 'detached', 'main'))).toBe(true)
+    expect(await go(isMerged('/w', 'detached', undefined))).toBe(false)
+    expect(await go(isMerged('/w', 'detached', 'main'))).toBe(false)
+    expect(g.keys().every((k) => k === 'rev-list --count HEAD --not --branches --tags --remotes')).toBe(true)
   })
   it('false when not an ancestor (one call)', async () => {
     const { g, go } = fake()

@@ -25,6 +25,7 @@ import { Db } from './Db'
 import { BadRequest, Conflict, NotFound } from './Errors'
 import { Pi, PiError, piEffect, type PiApi, type PiEvent } from './Pi'
 import { Projects } from './Projects'
+import { knownRepo } from '../utils/knownCwd'
 import { isLucide } from '../utils/icons'
 import { listTargets, resolveTarget } from '../utils/targets'
 import { TrustRequired } from './Trust'
@@ -1023,6 +1024,32 @@ export const makeChats = (d: MakeChatsDeps) => {
       return yield* forkMove(id, loc, () => Effect.succeed(cwd))
     })
 
+  /** Merged check, worktree removal, branch deletion (not for a detached HEAD); returns git's reason when the branch stayed. */
+  const closeWt = (repo: string, path: string, branch: string, discard: boolean) =>
+    Effect.gen(function* () {
+      const { main, list } = yield* withGit(listWorktrees(repo))
+      // The caller's branch may come from a stale cache.
+      const live = list.find((w) => w.path === canon(path))
+      if (live && live.branch !== branch) return yield* new BadRequest({ message: 'The worktree changed; try again' })
+      if (!discard && !(yield* withGit(isMerged(path, branch, main))))
+        return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
+      yield* withGit(removeWorktree(repo, path, discard))
+      if (branch === 'detached') return undefined
+      const del = yield* withGit(deleteBranch(repo, branch, discard))
+      return del.ok ? undefined : del.err || `git branch ${discard ? '-D' : '-d'} ${branch} failed`
+    })
+
+  /** Close a worktree by path (no chat needed): known worktree, no chats in it. */
+  const closeWorktreeAt = (cwd: unknown, discard: boolean) =>
+    Effect.gen(function* () {
+      const k = yield* knownRepo(cwd).pipe(Effect.provideService(Projects, projects))
+      if (!k.branch) return yield* new BadRequest({ message: 'Only worktrees can be closed' })
+      if ((yield* sessions.list(k.cwd)).length)
+        return yield* new Conflict({ message: 'Close it from one of its chats' })
+      const branchKept = yield* closeWt(k.project, k.cwd, k.branch, discard)
+      return branchKept ? { branchKept } : {}
+    })
+
   /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. `discard` skips the merged check and forces both removals. */
   const closeWorktree = (id: string, discard = false, trashAll = false) =>
     Effect.gen(function* () {
@@ -1033,15 +1060,13 @@ export const makeChats = (d: MakeChatsDeps) => {
       const repo = h.project.path
       const path = loc.cwd
       let branchKept: string | undefined
-      /** Merged check, worktree removal, branch deletion (shared by both modes). */
-      const removeWt = Effect.gen(function* () {
-        const main = (yield* withGit(listWorktrees(repo))).main
-        if (!discard && !(yield* withGit(isMerged(path, branch, main))))
-          return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
-        yield* withGit(removeWorktree(repo, path, discard))
-        const del = yield* withGit(deleteBranch(repo, branch, discard))
-        if (!del.ok) branchKept = del.err || `git branch ${discard ? '-D' : '-d'} ${branch} failed`
-      })
+      const removeWt = closeWt(repo, path, branch, discard).pipe(
+        Effect.tap((k) =>
+          Effect.sync(() => {
+            branchKept = k
+          }),
+        ),
+      )
       if (trashAll) {
         if (!existsSync(path)) return yield* new BadRequest({ message: 'The worktree folder is gone' })
         const all = yield* sessions.list(path)
@@ -1208,6 +1233,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     remove,
     moveToWorktree,
     closeWorktree,
+    closeWorktreeAt,
     moveTo,
     edit,
     suggest,

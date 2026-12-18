@@ -10,6 +10,7 @@ export const useRowActions = () => {
     remove: removeChat,
     moveToWorktree,
     closeWorktree,
+    closeWorktreeAt,
     editChat: patchChat,
     moveTo,
     suggestTitle,
@@ -25,6 +26,7 @@ export const useRowActions = () => {
     closeWtToken,
     closeWtMode,
     askCloseWorktree,
+    askCloseWorktreeAt,
     editChat,
     editName,
     editIcon,
@@ -64,8 +66,15 @@ export const useRowActions = () => {
   const moveToBusy = useState('ra-moveto-busy', () => false)
   const closeWtBusy = useState('ra-closewt-busy', () => false)
   /** Unmerged and/or dirty worktree → closing discards work (`merged`/`files` from the git poll). */
+  const closeWtPlace = computed(() => {
+    const p = closeWtChat.value
+    const c = p?.chat
+    const w = p?.wt
+    const x = c ?? w
+    return x ? { cwd: x.cwd, project: x.project, branch: x.branch, missing: !!c?.missing } : undefined
+  })
   const closeWtDiscard = computed(() => {
-    const s = gitStats.value[closeWtChat.value?.chat.cwd ?? '']
+    const s = gitStats.value[closeWtPlace.value?.cwd ?? '']
     return { notMerged: !s?.merged, files: s?.files ?? 0 }
   })
   const closeWtIsDiscard = () => closeWtDiscard.value.notMerged || closeWtDiscard.value.files > 0
@@ -198,22 +207,31 @@ export const useRowActions = () => {
     closeWtError.value = ''
     const token = closeWtToken.value
     try {
-      if (closeWtMode.value === 'trash' && !pending.chat.missing) {
+      if (!pending.chat) {
+        const wt = pending.wt!
+        const r = await closeWorktreeAt(wt.cwd, closeWtIsDiscard())
+        if (r.branchKept) toast.add({ title: `Branch ${wt.branch} was kept: ${r.branchKept}`, color: 'warning' })
+        if (closeWtToken.value === token) closeWtChat.value = undefined
+        await Promise.all([refreshChats(), refreshGit(), refreshWorktrees()])
+        if (route.query.worktree === wt.cwd) await navigateTo(`/?project=${encodeURIComponent(wt.project)}`)
+        return
+      }
+      const chat = pending.chat
+      if (closeWtMode.value === 'trash' && !chat.missing) {
         // No fork, so no trust flow.
-        const r = await closeWorktree(pending.chat.id, closeWtIsDiscard(), true)
+        const r = await closeWorktree(chat.id, closeWtIsDiscard(), true)
         const ids = r.trashed ?? []
         const here = ids.find((id) => route.path === `/chat/${id}`)
-        if (here && pending.chat.project) await navigateTo(`/?project=${encodeURIComponent(pending.chat.project)}`)
+        if (here && chat.project) await navigateTo(`/?project=${encodeURIComponent(chat.project)}`)
         else if (here) await navigateTo('/')
-        if (r.branchKept)
-          toast.add({ title: `Branch ${pending.chat.branch} was kept: ${r.branchKept}`, color: 'warning' })
+        if (r.branchKept) toast.add({ title: `Branch ${chat.branch} was kept: ${r.branchKept}`, color: 'warning' })
         if (closeWtToken.value === token) closeWtChat.value = undefined
         await Promise.all([refreshChats(), refreshGit(), refreshWorktrees()])
         await pending.onDone?.()
         return
       }
       // A removed worktree moves all its chats back, one by one; stop at the first failure.
-      for (const c of pending.all ?? [pending.chat]) {
+      for (const c of pending.all ?? [chat]) {
         const r = await guard(() => closeWorktree(c.id, !c.missing && closeWtIsDiscard()))
         if (!r) break
         if (!r.id) continue
@@ -319,7 +337,9 @@ export const useRowActions = () => {
     closeWtMode,
     closeWtBusy,
     closeWtDiscard,
+    closeWtPlace,
     askCloseWorktree,
+    askCloseWorktreeAt,
     confirmCloseWorktree,
     chatItems,
     projectItems,

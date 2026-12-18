@@ -24,13 +24,15 @@ const closeWtOpen = computed({
     if (!v) ra.closeWtChat.value = undefined
   },
 })
-const closeWtRepo = computed(() => projectName(ra.closeWtChat.value?.chat.project))
+const closeWtRepo = computed(() => projectName(ra.closeWtPlace.value?.project))
 const closeWtCount = computed(() => ra.closeWtChat.value?.all?.length ?? 1)
-const closeWtMissing = computed(() => !!ra.closeWtChat.value?.chat.missing)
+const closeWtMissing = computed(() => !!ra.closeWtPlace.value?.missing)
+const closeWtNoChat = computed(() => !!ra.closeWtChat.value && !ra.closeWtChat.value.chat)
+const closeWtDetached = computed(() => ra.closeWtPlace.value?.branch === 'detached')
 const { chats } = useChats()
 const closeWtN = computed(() => {
-  const c = ra.closeWtChat.value?.chat
-  return c ? chats.value.filter((x) => x.cwd === c.cwd).length : 1
+  const cwd = ra.closeWtPlace.value?.cwd
+  return cwd ? chats.value.filter((x) => x.cwd === cwd).length : 1
 })
 const closeWtTrash = computed(() => !closeWtMissing.value && ra.closeWtMode.value === 'trash')
 const closeWtModes = computed(() => [
@@ -134,22 +136,31 @@ const projectOpen = computed({
     <template #body>
       <div class="flex flex-col gap-2">
         <URadioGroup
-          v-if="!closeWtMissing"
+          v-if="!closeWtMissing && !closeWtNoChat"
           v-model="ra.closeWtMode.value"
           :items="closeWtModes"
           :disabled="ra.closeWtBusy.value"
           legend="What happens to the chats"
         />
         <p class="text-sm text-muted">
-          <template v-if="closeWtTrash">
-            Removes worktree <b>{{ ra.closeWtChat.value?.chat.cwd }}</b> (ignored files in it, like node_modules and
-            .env, are deleted), deletes branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b>, and moves
-            {{ closeWtN === 1 ? 'its chat' : `all ${closeWtN} chats` }} to the Trash. Nothing is moved back.
+          <template v-if="closeWtNoChat">
+            Removes worktree <b>{{ ra.closeWtPlace.value?.cwd }}</b> (ignored files in it, like node_modules and .env,
+            are deleted)<template v-if="!closeWtDetached"
+              >, deletes branch <b>{{ ra.closeWtPlace.value?.branch }}</b></template
+            >.
+          </template>
+          <template v-else-if="closeWtTrash">
+            Removes worktree <b>{{ ra.closeWtPlace.value?.cwd }}</b> (ignored files in it, like node_modules and .env,
+            are deleted)<template v-if="!closeWtDetached"
+              >, deletes branch <b>{{ ra.closeWtPlace.value?.branch }}</b></template
+            >, and moves {{ closeWtN === 1 ? 'its chat' : `all ${closeWtN} chats` }} to the Trash. Nothing is moved
+            back.
           </template>
           <template v-else-if="!closeWtMissing">
-            Removes worktree <b>{{ ra.closeWtChat.value?.chat.cwd }}</b> (ignored files in it, like node_modules and
-            .env, are deleted), deletes branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b>, and moves this chat back
-            to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.
+            Removes worktree <b>{{ ra.closeWtPlace.value?.cwd }}</b> (ignored files in it, like node_modules and .env,
+            are deleted)<template v-if="!closeWtDetached"
+              >, deletes branch <b>{{ ra.closeWtPlace.value?.branch }}</b></template
+            >, and moves this chat back to <b>{{ closeWtRepo }}</b>. The old session goes to the Trash.
           </template>
           <template v-else>
             The worktree folder is gone.
@@ -158,14 +169,23 @@ const projectOpen = computed({
           </template>
         </p>
         <p v-if="closeWtDiscard" role="alert" class="text-sm text-error">
-          <template v-if="closeWtD.notMerged"
-            >Branch <b>{{ ra.closeWtChat.value?.chat.branch }}</b> is not merged</template
+          <template v-if="closeWtD.notMerged && closeWtDetached"
+            >HEAD is detached. Commits that are not on any branch will be lost</template
           >
-          <template v-if="closeWtD.notMerged && closeWtD.files > 0"> and </template>
+          <template v-else-if="closeWtD.notMerged"
+            >Branch <b>{{ ra.closeWtPlace.value?.branch }}</b> is not merged</template
+          >
+          <template v-if="closeWtD.notMerged && closeWtD.files > 0 && !closeWtDetached"> and </template>
+          <template v-if="closeWtD.notMerged && closeWtD.files > 0 && closeWtDetached">. The worktree </template>
           <template v-if="closeWtD.files > 0"
             ><template v-if="!closeWtD.notMerged">The worktree </template>has {{ closeWtD.files }} uncommitted
             {{ closeWtD.files === 1 ? 'file' : 'files' }}</template
-          >. They will be lost: the worktree is force-removed and the branch is deleted with -D.
+          >.
+          <template v-if="!(closeWtDetached && closeWtD.files === 0)"
+            >They will be lost: the worktree is force-removed<template v-if="!closeWtDetached">
+              and the branch is deleted with -D</template
+            >.</template
+          >
         </p>
         <p v-if="ra.closeWtError.value" role="alert" class="text-sm text-error">{{ ra.closeWtError.value }}</p>
       </div>

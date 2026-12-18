@@ -830,6 +830,80 @@ describe('Chats: repo groups and move to worktree', () => {
   })
 })
 
+describe('Chats: closeWorktreeAt', () => {
+  const setup = async () => {
+    const r = rig()
+    const repo = mkRepo(r.dir, r.fake)
+    await go(r.projects.create({ path: repo, name: 'P' }))
+    r.chatFile('r1', BASIC, repo)
+    await go(r.chats.moveToWorktree('r1', { branch: 'feat/x' }))
+    const wtChat = (await go(r.chats.list())).find((c) => c.branch)!
+    await go(r.chats.remove(wtChat.id)) // leaves the worktree without chats
+    r.fake.on('merge-base', {})
+    r.fake.on('reflog', { out: 'a\nb\n' })
+    const mutating = () => r.fake.keys().filter((k) => /^(worktree remove|branch )/.test(k))
+    return { ...r, repo, wt: wtChat.cwd, mutating }
+  }
+
+  it('400 for unknown cwd, non-string, repo cwd and missing folder', async () => {
+    const r = await setup()
+    expect(await fail(r.chats.closeWorktreeAt('/nope', false))).toMatchObject({ _tag: 'BadRequest' })
+    expect(await fail(r.chats.closeWorktreeAt(undefined, false))).toMatchObject({ _tag: 'BadRequest' })
+    expect(await fail(r.chats.closeWorktreeAt(r.repo, false))).toMatchObject({
+      _tag: 'BadRequest',
+      message: 'Only worktrees can be closed',
+    })
+    rmSync(r.wt, { recursive: true })
+    expect(await fail(r.chats.closeWorktreeAt(r.wt, false))).toMatchObject({ _tag: 'BadRequest' })
+  })
+
+  it('409 when a chat is in the worktree', async () => {
+    const r = await setup()
+    r.chatFile('w2', BASIC, r.wt)
+    expect(await fail(r.chats.closeWorktreeAt(r.wt, true))).toMatchObject({ _tag: 'Conflict' })
+    expect(r.mutating()).toEqual([])
+  })
+
+  it('unmerged without discard → 400, no write calls', async () => {
+    const r = await setup()
+    r.fake.on('merge-base', { ok: false })
+    expect(await fail(r.chats.closeWorktreeAt(r.wt, false))).toMatchObject({ _tag: 'BadRequest' })
+    expect(r.mutating()).toEqual([])
+  })
+
+  it('stale branch → 400, no write calls', async () => {
+    const r = await setup()
+    r.fake.worktrees.forEach((w) => {
+      if (w.path === r.wt) w.branch = 'other'
+    })
+    expect(await fail(r.chats.closeWorktreeAt(r.wt, true))).toMatchObject({
+      _tag: 'BadRequest',
+      message: 'The worktree changed; try again',
+    })
+    expect(r.mutating()).toEqual([])
+  })
+
+  it('discard force-removes and branch -D', async () => {
+    const r = await setup()
+    r.fake.on('merge-base', { ok: false })
+    expect(await go(r.chats.closeWorktreeAt(r.wt, true))).toEqual({})
+    expect(r.mutating()).toEqual([`worktree remove --force ${r.wt}`, 'branch -D -- feat/x'])
+  })
+
+  it('detached + discard: removes the worktree, no branch call', async () => {
+    const r = rig()
+    const repo = mkRepo(r.dir, r.fake)
+    const wt = join(r.dir, 'detached-wt')
+    mkdirSync(wt)
+    r.fake.worktrees.push({ repo, path: wt, branch: 'detached' })
+    await go(r.projects.create({ path: repo, name: 'P' }))
+    r.fake.on('rev-list', { out: '0\n' })
+    expect(await go(r.chats.closeWorktreeAt(wt, true))).toEqual({})
+    const w = r.fake.keys().filter((k) => /^(worktree remove|branch )/.test(k))
+    expect(w).toEqual([`worktree remove --force ${wt}`])
+  })
+})
+
 describe('Chats: close worktree', () => {
   const setup = async () => {
     const r = rig()

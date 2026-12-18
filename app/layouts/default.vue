@@ -100,18 +100,19 @@ const folderChats = (path: string) => chats.value.filter((c) => c.project === pa
 const worktreeChats = (cwd: string) => chats.value.filter((c) => c.branch && c.cwd === cwd)
 // Live worktrees from the server, plus any worktree a chat still points at.
 const worktreesOf = (path: string) => {
-  const by = new Map<string, { cwd: string; branch: string; missing: boolean }>()
+  const by = new Map<string, { cwd: string; project: string; branch: string; missing: boolean }>()
   for (const w of allWorktrees.value)
-    if (w.project === path && !w.missing) by.set(w.cwd, { cwd: w.cwd, branch: w.branch, missing: !!w.missing })
+    if (w.project === path && !w.missing)
+      by.set(w.cwd, { cwd: w.cwd, project: path, branch: w.branch, missing: !!w.missing })
   for (const c of chats.value)
     if (c.project === path && c.branch && c.cwd !== path && !by.has(c.cwd))
-      by.set(c.cwd, { cwd: c.cwd, branch: c.branch, missing: !!c.missing })
+      by.set(c.cwd, { cwd: c.cwd, project: path, branch: c.branch, missing: !!c.missing })
   return [...by.values()]
 }
 const wtName = (w: { cwd: string }) => w.cwd.split('/').filter(Boolean).pop() || w.cwd
 const wtTo = (cwd: string) => `/?worktree=${encodeURIComponent(cwd)}`
-const { askCloseWorktree } = useChatMenu()
-const worktreeItems = (w: { cwd: string; missing: boolean }) => {
+const { askCloseWorktree, askCloseWorktreeAt } = useChatMenu()
+const worktreeItems = (w: { cwd: string; project: string; branch: string; missing: boolean }) => {
   const list = worktreeChats(w.cwd)
   return [
     w.missing
@@ -129,8 +130,7 @@ const worktreeItems = (w: { cwd: string; missing: boolean }) => {
           {
             label: 'Close worktree…',
             icon: 'i-lucide-git-branch-minus',
-            disabled: !list.length,
-            onSelect: () => askCloseWorktree(list[0]!),
+            onSelect: () => (list.length ? askCloseWorktree(list[0]!) : askCloseWorktreeAt(w)),
           },
         ],
   ]

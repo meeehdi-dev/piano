@@ -56,6 +56,12 @@ export const useChats = () => {
       method: 'DELETE',
       ...(discard || trash ? { query: { ...(trash && { trash: 1 }), ...(discard && { discard: 1 }) } } : {}),
     })
+  /** Closes a live worktree that has no chats. */
+  const closeWorktreeAt = (cwd: string, discard = false) =>
+    $fetch<{ branchKept?: string }>('/api/worktrees', {
+      method: 'DELETE',
+      query: { cwd, discard: discard ? '1' : undefined },
+    })
   const editChat = async (id: string, body: { name?: string; icon?: string | null }) => {
     await $fetch(`/api/chats/${id}`, { method: 'PATCH', body })
   }
@@ -120,6 +126,7 @@ export const useChats = () => {
     remove,
     moveToWorktree,
     closeWorktree,
+    closeWorktreeAt,
     editChat,
     moveTo,
     activate,

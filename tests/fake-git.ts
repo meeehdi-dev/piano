@@ -42,7 +42,8 @@ export const fakeGit = () => {
       return res()
     }
     if (k === 'worktree list --porcelain') {
-      const ent = (p: string, b: string) => `worktree ${p}\nHEAD abc\nbranch refs/heads/${b}\n`
+      const ent = (p: string, b: string) =>
+        `worktree ${p}\nHEAD abc\n${b === 'detached' ? 'detached' : `branch refs/heads/${b}`}\n`
       return res({
         out: [ent(repo, 'main'), ...worktrees.filter((w) => w.repo === repo).map((w) => ent(w.path, w.branch))].join(
           '\n',
