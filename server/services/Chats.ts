@@ -588,6 +588,7 @@ export const makeChats = (d: MakeChatsDeps) => {
   const deliver = (id: string, loc: Loc, text: string, hop: number) =>
     Effect.gen(function* () {
       yield* exclusive(loc)
+      yield* db.run(UPSERT_ACTIVE, id, Date.now()) // before the send: a slow or failing send still shows the chat
       yield* piEffect(() => pi.send(loc.file, loc.cwd, text, 'followUp')).pipe(
         Effect.mapError((e) =>
           e instanceof TrustRequired
@@ -595,7 +596,6 @@ export const makeChats = (d: MakeChatsDeps) => {
             : e,
         ),
       )
-      yield* db.run(UPSERT_ACTIVE, id, Date.now())
       setHop(id, hop)
       track(loc)
     })
@@ -782,6 +782,15 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function* () {
       yield* locate(id)
       yield* db.run('DELETE FROM chat_active WHERE session_id = ?', id)
+      return { ok: true as const }
+    })
+
+  /** Puts a chat on the sidebar's active list (no change when already there). */
+  const activate = (id: string) =>
+    Effect.gen(function* () {
+      yield* locate(id)
+      yield* notMoving(id)
+      yield* db.run(UPSERT_ACTIVE, id, Date.now())
       return { ok: true as const }
     })
 
@@ -1203,6 +1212,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     edit,
     suggest,
     close,
+    activate,
     reorder,
     models,
     watch,

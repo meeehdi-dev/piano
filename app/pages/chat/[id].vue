@@ -4,7 +4,7 @@ import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/t
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const { chats, refresh, markSeen, markLive, closeChat } = useChats()
+const { chats, refresh, markSeen, markLive, closeChat, activate } = useChats()
 const toast = useToast()
 
 const {
@@ -31,6 +31,8 @@ const { messages, live, queued, loaded, connection, reconnect, loadingOlder, loa
   (n) => toast.add({ title: n.message, color: n.color }),
 )
 const { guard } = useTrust()
+// Opening a chat puts it on the active list; only on id change or found turning true, not per poll.
+watch([id, found], ([i, f]) => f && activate(i), { immediate: import.meta.client })
 // Tool cards rendered with the first frame show their glow at once; only ones appearing later slide in.
 const settled = ref(false)
 watch(loaded, (l) => {

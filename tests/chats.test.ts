@@ -1225,6 +1225,21 @@ describe('Chats: edit, suggest, move, active, project folders', () => {
     await r.close()
   })
 
+  it('activate: re-adds a closed chat on top, keeps its place when active, unknown → NotFound', async () => {
+    const r = rig()
+    r.chatFile(ID, BASIC)
+    const at = (id: string) => (r.raw.prepare('SELECT at FROM chat_active WHERE session_id = ?').get(id) as any)?.at
+    r.raw.prepare('INSERT INTO chat_active (session_id, at) VALUES (?, 100), (?, 200)').run('x', 'y')
+    await go(r.chats.activate(ID))
+    const t = at(ID)
+    expect(t).toBeGreaterThan(200)
+    expect((await go(r.chats.list())).find((c) => c.id === ID)).toMatchObject({ active: true })
+    await go(r.chats.activate(ID))
+    expect(at(ID)).toBe(t)
+    expect(await fail(r.chats.activate('nope'))).toMatchObject({ _tag: 'NotFound' })
+    await r.close()
+  })
+
   it('order: send keeps place, close + resend goes top, reorder is manual and keeps slots', async () => {
     const r = rig()
     r.chatFile(ID, BASIC)
@@ -1599,10 +1614,12 @@ describe('Chats: send_chat tool', () => {
     await Effect.runPromise(r.chats.send(A, body('hi')))
     await until(() => r.pi.live(fileOf(r, A)).status === 'idle' && r.pi.has(fileOf(r, A)))
     r.trustState.required = true // A's process is pooled already; only B would need a spawn
+    await Effect.runPromise(r.chats.close(B))
     expect(await ask(r, sc({ chat: B, text: 'x' }))).toEqual({
       error: 'Target needs a trust decision; ask the owner to open it',
     })
     expect(injected(r)).toEqual([])
+    expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === B)).toMatchObject({ active: true }) // activated even though the send failed
     await r.close()
   })
 

@@ -3,6 +3,7 @@ import type { ChatModel, ChatSummary } from '#shared/types/chat'
 let inflight = false
 let queued = false
 const seenAt = new Map<string, number>() // chat id -> last markSeen time (client clock)
+const activating = new Map<string, Promise<unknown>>() // chat id -> in-flight activate (closeChat waits, so a PUT never lands after its DELETE)
 const liveAt = new Map<string, { status: 'running' | 'blocked'; at: number }>() // chat id -> last markLive (client clock)
 
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
@@ -60,8 +61,22 @@ export const useChats = () => {
   }
   const moveTo = async (id: string, cwd: string) =>
     (await $fetch<{ id: string }>(`/api/chats/${id}/move`, { method: 'POST', body: { cwd } })).id
+  /** Puts an opened chat on the sidebar's active list (optimistic; a failure is fixed by the refresh). */
+  const activate = (id: string) => {
+    if (!chats.value.find((c) => c.id === id)?.active)
+      chats.value = chats.value.map((c) => (c.id === id ? { ...c, active: true } : c))
+    const p = $fetch(`/api/chats/${id}/active`, { method: 'PUT' })
+      .catch(() => {})
+      .then(refresh)
+      .finally(() => {
+        if (activating.get(id) === p) activating.delete(id)
+      })
+    activating.set(id, p)
+    return p
+  }
   /** Hides a chat from the sidebar (optimistic). */
   const closeChat = async (id: string) => {
+    await activating.get(id)
     chats.value = chats.value.map((c) => (c.id === id ? { ...c, active: undefined } : c))
     try {
       await $fetch(`/api/chats/${id}/active`, { method: 'DELETE' })
@@ -107,6 +122,7 @@ export const useChats = () => {
     closeWorktree,
     editChat,
     moveTo,
+    activate,
     closeChat,
     suggestTitle,
     markSeen,
