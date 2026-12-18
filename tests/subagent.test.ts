@@ -48,7 +48,7 @@ describe('subagentView', () => {
     const [v] = sv({ results: [res({ messages: [asst(...parts.slice(0, 5)), asst(...parts.slice(5))] })] })!
     expect(v!.items).toEqual(parts)
   })
-  it('text: 3 lines, 300 chars; task in full', () => {
+  it('text and task in full', () => {
     const [v] = sv({
       results: [
         res({
@@ -58,10 +58,10 @@ describe('subagentView', () => {
       ],
     })!
     expect(v!.task).toHaveLength(500)
-    expect(v!.items[0]).toEqual({ type: 'text', text: 'a\nb\nc' })
-    expect((v!.items[1] as any).text).toHaveLength(300)
+    expect(v!.items[0]).toEqual({ type: 'text', text: 'a\nb\nc\nd' })
+    expect((v!.items[1] as any).text).toHaveLength(400)
   })
-  it('thinking: capped like text; empty and redacted skipped', () => {
+  it('thinking in full, trimmed; empty and redacted skipped', () => {
     const [v] = sv({
       results: [
         res({
@@ -75,9 +75,9 @@ describe('subagentView', () => {
         }),
       ],
     })!
-    expect(v!.items).toEqual([{ type: 'thinking', text: 'a\nb\nc' }])
+    expect(v!.items).toEqual([{ type: 'thinking', text: 'a\nb\nc\nd' }])
     const [w] = sv({ results: [res({ messages: [asst({ type: 'thinking', thinking: 'y'.repeat(400) })] })] })!
-    expect((w!.items[0] as any).text).toHaveLength(300)
+    expect((w!.items[0] as any).text).toHaveLength(400)
     const [n] = sv({ results: [res({ messages: [asst({ type: 'thinking', thinking: '\n\n\nkeep' })] })] })!
     expect(n!.items).toEqual([{ type: 'thinking', text: 'keep' }])
   })
