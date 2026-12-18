@@ -666,6 +666,15 @@ describe('Pi pool', () => {
     expect(pi.has(file)).toBe(false)
   })
 
+  it('idle exit → idle, no error', async () => {
+    const { pi, cwd } = rig({ idleMs: 10_000 })
+    const file = '/tmp/c/idle.jsonl'
+    await pi.send(file, cwd, 'exitidle')
+    await until(() => !pi.has(file))
+    expect(pi.live(file).status).toBe('idle')
+    expect(pi.live(file).error).toBeUndefined()
+  })
+
   it('stripAnsi removes CSI and OSC', () => {
     expect(stripAnsi('\x1b[38;5;8mx\x1b[39m')).toBe('x')
     expect(stripAnsi('\x1b]8;;http://a\x07link\x1b]8;;\x1b\\!')).toBe('link!')

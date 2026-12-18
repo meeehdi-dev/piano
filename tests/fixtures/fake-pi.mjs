@@ -267,6 +267,7 @@ const run = async (message) => {
   out({ type: 'agent_end' })
   out({ type: 'agent_settled' })
   running = false
+  if (message.includes('exitidle')) setTimeout(() => process.exit(1), 50)
 }
 
 // wedge: a frozen pi (deleted cwd): never answers abort, ignores stdin EOF and SIGTERM.

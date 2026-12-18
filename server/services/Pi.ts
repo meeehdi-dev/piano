@@ -421,17 +421,23 @@ export const makePi = (o: MakePiOptions) => {
     pushLive(p)
   }
 
-  const onExit = (p: Proc) => {
+  const onExit = (p: Proc, e: { code: number | null; signal: unknown }) => {
     if (p.detached) return
     clearTimeout(p.timer)
+    const idle = p.live.status !== 'running' && !p.live.dialogs.length // before clearDialogs
     clearDialogs(p)
     if (p.key && procs.get(p.key) === p) procs.delete(p.key)
-    if (p.closing) {
+    // quiet reset: closing, the host socket dropped (server reload, pi lives on), or idle exit (nothing lost)
+    // shortcut: a pi-host crash mid-run also reports null/null and shows as idle; upgrade: host sends an explicit drop reason
+    const hostDrop = !!p.host && e.code == null && e.signal == null
+    if (p.closing || hostDrop || (idle && p.live.status !== 'error')) {
       p.live = emptyLive()
     } else {
       const tail = p.client.stderrTail.trim()
-      p.live.status = 'error'
-      p.live.error = `pi exited unexpectedly${tail ? `: ${tail.slice(-300)}` : ''}`
+      if (!idle) {
+        p.live.status = 'error'
+        p.live.error = `pi exited unexpectedly${tail ? `: ${tail.slice(-300)}` : ''}`
+      } // else: keep the model error of the last run
       p.live.dialogs = []
       p.live.statuses = {}
       p.live.widgets = {}
@@ -477,7 +483,7 @@ export const makePi = (o: MakePiOptions) => {
     }
     if (child instanceof HostChildClass) p.host = child
     p.client.on((r) => onEvent(p, r))
-    void p.client.exited.then(() => onExit(p))
+    void p.client.exited.then((e) => onExit(p, e))
     return p
   }
 
