@@ -24,6 +24,7 @@ import { makeDb, migrate } from '../server/services/Db'
 import { listTargets } from '../server/utils/targets'
 import { makePi, type PiApi } from '../server/services/Pi'
 import { fakeGit } from './fake-git'
+import { DETACHED } from '../shared/types/project'
 import { makeProjects } from '../server/services/Projects'
 import { Sessions } from '../server/services/Sessions'
 import { sessionDirName } from '../server/utils/sessionFile'
@@ -895,7 +896,7 @@ describe('Chats: closeWorktreeAt', () => {
     const repo = mkRepo(r.dir, r.fake)
     const wt = join(r.dir, 'detached-wt')
     mkdirSync(wt)
-    r.fake.worktrees.push({ repo, path: wt, branch: 'detached' })
+    r.fake.worktrees.push({ repo, path: wt, branch: DETACHED })
     await go(r.projects.create({ path: repo, name: 'P' }))
     r.fake.on('rev-list', { out: '0\n' })
     expect(await go(r.chats.closeWorktreeAt(wt, true))).toEqual({})

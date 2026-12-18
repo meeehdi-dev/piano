@@ -15,6 +15,7 @@ import type {
   ModelsResponse,
 } from '../../shared/types/chat'
 import { firstLine, pageOf, stripFrom, type SessionView } from '../utils/sessionFile'
+import { DETACHED } from '../../shared/types/project'
 import { chatIdOf, chatToken } from '../../shared/utils/chatRefs'
 import { promptHistory } from '../../shared/utils/history'
 import { AppConfig } from './Config'
@@ -527,7 +528,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     return (s: ChatSummary) => {
       if (s.project) {
         const base = ps.find((p) => p.path === s.project)?.name ?? basename(s.project)
-        return s.branch ? `${base}@${s.branch}` : base
+        return s.branch ? `${base}@${s.branch === DETACHED ? 'detached' : s.branch}` : base
       }
       return as.find((a) => a.id === s.agent)?.name ?? ''
     }
@@ -1034,7 +1035,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (!discard && !(yield* withGit(isMerged(path, branch, main))))
         return yield* new BadRequest({ message: `Branch ${branch} is not merged` })
       yield* withGit(removeWorktree(repo, path, discard))
-      if (branch === 'detached') return undefined
+      if (branch === DETACHED) return undefined
       const del = yield* withGit(deleteBranch(repo, branch, discard))
       return del.ok ? undefined : del.err || `git branch ${discard ? '-D' : '-d'} ${branch} failed`
     })

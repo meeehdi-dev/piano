@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import type { GitCommit, GitFileStat, GitStat } from '#shared/types/project'
+import { DETACHED, type GitCommit, type GitFileStat, type GitStat } from '#shared/types/project'
 import { unifiedRows, type DiffRow } from '~/utils/diffRows'
 
 const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; worktree?: boolean }>()
 const s = computed(() => props.stat)
 const sync = computed(() => !!(s.value?.ahead || s.value?.behind))
 const show = computed(() => !!(props.branch || s.value?.files || sync.value))
+const detached = computed(() => props.branch === DETACHED)
+const what = computed(() =>
+  detached.value ? `Detached HEAD${s.value?.sha ? ` at ${s.value.sha}` : ''}` : `branch ${props.branch}`,
+)
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const tip = computed(() => {
   const v = s.value
-  const parts = [props.branch && `branch ${props.branch}${v?.merged ? ', merged' : ''}`]
+  const parts = [props.branch && `${what.value}${v?.merged ? ', merged' : ''}`]
   if (v?.ahead) parts.push(`${v.ahead} ahead`)
   if (v?.behind) parts.push(`${v.behind} behind`)
   if (v?.files)
@@ -115,10 +119,11 @@ const split = (p: string) => {
     >
       <span aria-hidden="true" class="inline-flex min-w-0 max-w-full items-center gap-1">
         <template v-if="branch"
-          ><UIcon name="i-lucide-git-branch" class="size-3 shrink-0" :class="s?.merged && 'text-primary'" /><span
-            class="max-w-24 truncate"
-            >{{ branch }}</span
-          ></template
+          ><UIcon
+            :name="detached ? 'i-lucide-git-commit-horizontal' : 'i-lucide-git-branch'"
+            class="size-3 shrink-0"
+            :class="s?.merged && 'text-primary'"
+          /><span class="max-w-24 truncate">{{ detached ? s?.sha || 'detached' : branch }}</span></template
         >
         <USeparator v-if="branch && sync" orientation="vertical" class="px-0.5 h-3" />
         <template v-if="sync">
@@ -143,13 +148,13 @@ const split = (p: string) => {
       <div class="flex max-h-[60dvh] w-80 max-w-sm flex-col gap-2 overflow-y-auto p-2 text-xs" @click.stop>
         <p v-if="branch" class="flex items-start gap-1.5 p-1 break-all">
           <UIcon
-            name="i-lucide-git-branch"
+            :name="detached ? 'i-lucide-git-commit-horizontal' : 'i-lucide-git-branch'"
             class="mt-0.5 size-3 shrink-0"
             :class="s?.merged && 'text-primary'"
             aria-hidden="true"
           />
           <span
-            ><span class="font-medium text-highlighted">{{ branch }}</span
+            ><span class="font-medium text-highlighted">{{ detached ? what : branch }}</span
             ><span v-if="s?.merged" class="text-primary"> · merged</span></span
           >
         </p>

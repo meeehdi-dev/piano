@@ -1,5 +1,6 @@
 import { Effect } from 'effect'
 import { mkdirSync } from 'node:fs'
+import { DETACHED } from '../shared/types/project'
 import type { Exec, ExecResult } from '../server/utils/git'
 
 type Answer = Partial<ExecResult> & { delay?: number }
@@ -9,7 +10,7 @@ export const fakeGit = () => {
   const calls: { cmd: string; args: string[]; cwd?: string; env?: Record<string, string> }[] = []
   const repos = new Set<string>()
   const branches = new Set<string>()
-  const worktrees: { repo: string; path: string; branch: string }[] = []
+  const worktrees: { repo: string; path: string; branch: string; prunable?: true }[] = []
   const queued: [string, Answer[]][] = []
   /** Answers calls whose key (cmd, or git args after `-C <dir>`) starts with `key`; in turn, the last one sticks. */
   const on = (key: string, ...answers: Answer[]) => {
@@ -42,12 +43,13 @@ export const fakeGit = () => {
       return res()
     }
     if (k === 'worktree list --porcelain') {
-      const ent = (p: string, b: string) =>
-        `worktree ${p}\nHEAD abc\n${b === 'detached' ? 'detached' : `branch refs/heads/${b}`}\n`
+      const ent = (p: string, b: string, prunable?: true) =>
+        `worktree ${p}\nHEAD abcdef0123\n${b === DETACHED ? 'detached' : `branch refs/heads/${b}`}\n${prunable ? 'prunable gitdir file points to non-existent location\n' : ''}`
       return res({
-        out: [ent(repo, 'main'), ...worktrees.filter((w) => w.repo === repo).map((w) => ent(w.path, w.branch))].join(
-          '\n',
-        ),
+        out: [
+          ent(repo, 'main'),
+          ...worktrees.filter((w) => w.repo === repo).map((w) => ent(w.path, w.branch, w.prunable)),
+        ].join('\n'),
       })
     }
     return res({ ok: false, err: `fake git: unexpected ${cmdline(args)}` })

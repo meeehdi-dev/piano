@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
 import { mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import type { GitCommit, GitFileStat, GitStat } from '#shared/types/project'
+import { DETACHED, type GitCommit, type GitFileStat, type GitStat } from '../../shared/types/project'
 import { BadRequest } from '../services/Errors'
 
 export interface ExecResult {
@@ -56,33 +56,43 @@ export const canon = (p: string) => {
 const blocks = (out: string) => out.split(/\n\s*\n/).filter((b) => b.trim())
 const branchOf = (lines: string[]) => {
   const ref = lines.find((l) => l.startsWith('branch '))?.slice(7)
-  return ref?.startsWith('refs/heads/') ? ref.slice(11) : 'detached'
+  return ref?.startsWith('refs/heads/') ? ref.slice(11) : DETACHED
 }
+const shaOf = (lines: string[]) => lines.find((l) => l.startsWith('HEAD '))?.slice(5, 12)
 
 /** Parses `git worktree list --porcelain`; skips the main (first) and bare entries. */
-export const parseWorktrees = (out: string): { path: string; branch: string }[] =>
+export const parseWorktrees = (out: string): { path: string; branch: string; sha?: string; prunable?: true }[] =>
   blocks(out)
     .slice(1)
     .flatMap((block) => {
       const lines = block.split('\n')
       const path = lines.find((l) => l.startsWith('worktree '))?.slice(9)
       if (!path || lines.includes('bare')) return []
-      return [{ path: canon(path), branch: branchOf(lines) }]
+      const branch = branchOf(lines)
+      const sha = branch === DETACHED ? shaOf(lines) : undefined
+      const prunable = lines.some((l) => l === 'prunable' || l.startsWith('prunable '))
+      return [{ path: canon(path), branch, ...(sha && { sha }), ...(prunable && { prunable: true as const }) }]
     })
 
-/** Branch of the main (first) checkout, or `detached`; undefined when empty or bare. */
-export const mainBranch = (out: string): string | undefined => {
+/** Branch of the main (first) checkout, or `DETACHED` (then with `sha`); undefined when empty or bare. */
+export const mainBranch = (out: string): { branch: string; sha?: string } | undefined => {
   const lines = blocks(out)[0]?.split('\n')
-  return lines && !lines.includes('bare') ? branchOf(lines) : undefined
+  if (!lines || lines.includes('bare')) return undefined
+  const branch = branchOf(lines)
+  const sha = branch === DETACHED ? shaOf(lines) : undefined
+  return { branch, ...(sha && { sha }) }
 }
+
+export type WorktreeEntry = ReturnType<typeof parseWorktrees>[number]
 
 export const listWorktrees = (
   repo: string,
-): Effect.Effect<{ main?: string; list: { path: string; branch: string }[] }, BadRequest> =>
+): Effect.Effect<{ main?: string; mainSha?: string; list: WorktreeEntry[] }, BadRequest> =>
   Effect.gen(function* () {
     const r = yield* git(['-C', repo, 'worktree', 'list', '--porcelain'])
     if (!r.ok) return yield* new BadRequest({ message: r.err || 'git worktree list failed' })
-    return { main: mainBranch(r.out), list: parseWorktrees(r.out) }
+    const m = mainBranch(r.out)
+    return { main: m?.branch, ...(m?.sha && { mainSha: m.sha }), list: parseWorktrees(r.out) }
   })
 
 export const checkBranch = (repo: string, b: string): Effect.Effect<void, BadRequest> =>
@@ -233,7 +243,7 @@ export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined>
 /** `branch` has commits since creation (reflog > 1) and they're all in `base`; a detached HEAD is merged only when no commit is unreachable from any branch, tag or remote. Squash merges aren't detected. */
 export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>
   Effect.gen(function* () {
-    if (branch === 'detached') {
+    if (branch === DETACHED) {
       const c = yield* git(
         ['--no-optional-locks', '-C', cwd, 'rev-list', '--count', 'HEAD', '--not', '--branches', '--tags', '--remotes'],
         undefined,
@@ -241,7 +251,7 @@ export const isMerged = (cwd: string, branch: string, base: string | undefined):
       )
       return c.ok && c.out.trim() === '0'
     }
-    if (!base || base === 'detached' || base === branch) return false
+    if (!base || base === DETACHED || base === branch) return false
     const a = yield* git(
       ['--no-optional-locks', '-C', cwd, 'merge-base', '--is-ancestor', 'HEAD', `refs/heads/${base}`],
       undefined,

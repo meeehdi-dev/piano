@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DETACHED } from '#shared/types/project'
 const { create } = useChats()
 const { guard } = useTrust()
 const { defaultModel, load } = useModels()
@@ -14,7 +15,14 @@ const target = computed(() => {
     wid = q(route.query.worktree)
   if (wid) {
     const w = worktrees.value.find((w) => w.cwd === wid && !w.missing)
-    return w ? { cwd: w.cwd, model: null, name: w.branch, icon: 'i-lucide-git-branch' } : undefined
+    return w
+      ? {
+          cwd: w.cwd,
+          model: null,
+          name: w.branch === DETACHED ? w.sha || 'detached' : w.branch,
+          icon: 'i-lucide-git-branch',
+        }
+      : undefined
   }
   const side = agents.value.filter(isSidebarAgent)
   const a = aid ? agents.value.find((a) => a.id === aid) : pid ? undefined : side[0] // no target: the first agent

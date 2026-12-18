@@ -7,7 +7,16 @@ import { AppConfig } from './Config'
 import { Db, type DbError } from './Db'
 import { BadRequest, NotFound } from './Errors'
 import { isLucide } from '../utils/icons'
-import { canon, type Exec, GitExec, listWorktrees, toplevel } from '../utils/git'
+import { canon, type Exec, GitExec, listWorktrees, toplevel, type WorktreeEntry } from '../utils/git'
+import { Sessions } from './Sessions'
+import { listFiles } from '../utils/sessionFile'
+
+/** Any session file in `dir`? Fail-safe: a missing dir means none (listFiles), any other error counts as "has some" so rows are never forgotten by mistake. */
+export const hasSessionFiles = (dir: string, list: (d: string) => Promise<string[]> = listFiles) =>
+  Effect.tryPromise(() => list(dir)).pipe(
+    Effect.map((f) => f.length > 0),
+    Effect.orElseSucceed(() => true),
+  )
 
 interface ProjectRow {
   path: string
@@ -43,12 +52,19 @@ const validateProjectPath = (
   })
 
 /** `project` = the registered project path; `cwd === project` is its main checkout (`head` = its branch), otherwise a worktree (`branch`). */
-export type KnownCwd = { cwd: string; project: string; branch?: string; head?: string; missing?: true }
+export type KnownCwd = {
+  cwd: string
+  project: string
+  branch?: string
+  head?: string
+  sha?: string
+  missing?: true
+}
 
 export const makeProjects = (
   db: Context.Service.Shape<typeof Db>,
   gitExec?: Exec,
-  opts: { home?: string; dataDir?: string } = {},
+  opts: { home?: string; dataDir?: string; hasSessions?: (cwd: string) => Effect.Effect<boolean> } = {},
 ) => {
   const withGit = <A, E>(e: Effect.Effect<A, E>) => (gitExec ? Effect.provideService(e, GitExec, gitExec) : e)
   const build = (r: ProjectRow): Project => ({
@@ -68,10 +84,19 @@ export const makeProjects = (
     })
 
   const rememberWorktree = (project: string, path: string, branch: string) =>
-    db.run('INSERT OR IGNORE INTO repo_worktree (repo, path, branch) VALUES (?, ?, ?)', project, path, branch)
+    db.run(
+      'INSERT INTO repo_worktree (repo, path, branch) VALUES (?, ?, ?) ON CONFLICT(repo, path) DO UPDATE SET branch = excluded.branch',
+      project,
+      path,
+      branch,
+    )
 
   // shortcut: 10 s cache, drop if lists feel stale
-  const wtCache = new Map<string, { at: number; main?: string; list: { path: string; branch: string }[] }>()
+  const hasSessions = opts.hasSessions ?? (() => Effect.succeed(true))
+  const wtCache = new Map<
+    string,
+    { at: number; main?: string; mainSha?: string; list: { path: string; branch: string; sha?: string }[] }
+  >()
   /** Live `git worktree list` (cached, remembered) merged with the remembered ones. */
   const worktreesOf = (project: string) =>
     Effect.gen(function* () {
@@ -80,19 +105,27 @@ export const makeProjects = (
       if (!live) {
         // failures are cached too (empty list) so a broken repo isn't re-spawned on every poll
         const r = yield* withGit(listWorktrees(project)).pipe(
-          Effect.orElseSucceed(() => ({ main: undefined, list: [] as { path: string; branch: string }[] })),
+          Effect.orElseSucceed(() => ({ list: [] as WorktreeEntry[] })),
         )
-        live = { at: Date.now(), ...r }
+        // prunable = git lost the folder: not live, not remembered
+        const list = r.list.filter((w) => !w.prunable)
+        live = { at: Date.now(), ...r, list }
         wtCache.set(project, live)
-        for (const w of live.list) yield* rememberWorktree(project, w.path, w.branch)
+        for (const w of list) yield* rememberWorktree(project, w.path, w.branch)
+        const liveSet = new Set(list.map((w) => w.path))
+        const rows = yield* db.all<{ path: string }>('SELECT path FROM repo_worktree WHERE repo = ?', project)
+        for (const s of rows)
+          if (!liveSet.has(s.path) && !existsSync(s.path) && !(yield* hasSessions(s.path)))
+            yield* db.run('DELETE FROM repo_worktree WHERE repo = ? AND path = ?', project, s.path)
       }
-      const saved = yield* db.all<{ path: string; branch: string }>(
+      const saved: { path: string; branch: string; sha?: string }[] = yield* db.all<{ path: string; branch: string }>(
         'SELECT path, branch FROM repo_worktree WHERE repo = ? ORDER BY rowid',
         project,
       )
       const seen = new Set<string>()
       return {
         main: live?.main,
+        mainSha: live?.mainSha,
         list: [...(live?.list ?? []), ...saved].filter((w) => !seen.has(w.path) && !!seen.add(w.path)),
       }
     })
@@ -104,12 +137,13 @@ export const makeProjects = (
         rs,
         (r) =>
           worktreesOf(r.path).pipe(
-            Effect.map(({ main, list }): KnownCwd[] => [
-              { cwd: r.path, project: r.path, ...(main && { head: main }) },
+            Effect.map(({ main, mainSha, list }): KnownCwd[] => [
+              { cwd: r.path, project: r.path, ...(main && { head: main }), ...(mainSha && { sha: mainSha }) },
               ...list.map((w) => ({
                 cwd: w.path,
                 project: r.path,
                 branch: w.branch,
+                ...(w.sha && { sha: w.sha }),
                 ...(existsSync(w.path) ? {} : { missing: true as const }),
               })),
             ]),
@@ -218,7 +252,13 @@ export class Projects extends Context.Service<Projects, ReturnType<typeof makePr
   static readonly layer = Layer.effect(
     Projects,
     Effect.gen(function* () {
-      return Projects.of(makeProjects(yield* Db, undefined, { dataDir: (yield* AppConfig).dataDir }))
+      const sessions = yield* Sessions
+      return Projects.of(
+        makeProjects(yield* Db, undefined, {
+          dataDir: (yield* AppConfig).dataDir,
+          hasSessions: (cwd) => hasSessionFiles(sessions.dirFor(cwd)),
+        }),
+      )
     }),
   )
 }

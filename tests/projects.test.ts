@@ -3,22 +3,26 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { fakeGit } from './fake-git'
-import { makeProjects } from '../server/services/Projects'
+import { hasSessionFiles, makeProjects } from '../server/services/Projects'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const fail = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(e))) as any
 
-const setup = () => {
+const setup = (hasSessions?: boolean) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'projects-')))
   const dataDir = join(home, '.piano')
   mkdirSync(dataDir)
   const raw = new DatabaseSync(':memory:')
   migrate(raw)
   const fake = fakeGit()
-  const p = makeProjects(makeDb(raw), fake.exec, { home, dataDir })
+  const p = makeProjects(makeDb(raw), fake.exec, {
+    home,
+    dataDir,
+    ...(hasSessions !== undefined && { hasSessions: () => Effect.succeed(hasSessions) }),
+  })
   const folder = (name: string, git = false) => {
     const r = join(home, name)
     mkdirSync(r, { recursive: true })
@@ -139,5 +143,78 @@ describe('cwds / byCwd', () => {
     expect(s.raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 1 })
     await go(s.p.remove(repo))
     expect(s.raw.prepare('SELECT COUNT(*) AS n FROM repo_worktree').get()).toEqual({ n: 0 })
+  })
+
+  const rows = (s: ReturnType<typeof setup>) => s.raw.prepare('SELECT path, branch FROM repo_worktree').all()
+
+  it('forgets a saved worktree whose folder is gone, git no longer lists it and no chats remain', async () => {
+    const s = setup(false)
+    const repo = s.folder('repo', true)
+    const gone = join(s.home, 'gone')
+    await go(s.p.create({ path: repo }))
+    await go(s.p.rememberWorktree(repo, gone, 'old'))
+    expect((await go(s.p.cwds())).map((c) => c.cwd)).toEqual([repo])
+    expect(rows(s)).toEqual([])
+  })
+
+  it('keeps a missing worktree that still has chats (shown as missing)', async () => {
+    const s = setup(true)
+    const repo = s.folder('repo', true)
+    const gone = join(s.home, 'gone')
+    await go(s.p.create({ path: repo }))
+    await go(s.p.rememberWorktree(repo, gone, 'old'))
+    expect(await go(s.p.cwds())).toContainEqual({ cwd: gone, project: repo, branch: 'old', missing: true })
+    expect(rows(s)).toHaveLength(1)
+  })
+
+  it('keeps a saved worktree whose folder exists', async () => {
+    const s = setup(false)
+    const repo = s.folder('repo', true)
+    const wt = s.folder('wt')
+    await go(s.p.create({ path: repo }))
+    await go(s.p.rememberWorktree(repo, wt, 'old'))
+    expect((await go(s.p.cwds())).map((c) => c.cwd)).toEqual([repo, wt])
+    expect(rows(s)).toHaveLength(1)
+  })
+
+  it('does not list or store a prunable worktree', async () => {
+    const s = setup(false)
+    const repo = s.folder('repo', true)
+    s.fake.worktrees.push({ repo, path: join(s.home, 'wt'), branch: 'feat', prunable: true })
+    await go(s.p.create({ path: repo }))
+    expect((await go(s.p.cwds())).map((c) => c.cwd)).toEqual([repo])
+    expect(rows(s)).toEqual([])
+  })
+
+  it('updates the stored branch when a live worktree changes branch', async () => {
+    const s = setup(true)
+    const repo = s.folder('repo', true)
+    const wt = s.folder('wt')
+    s.fake.worktrees.push({ repo, path: wt, branch: 'a' })
+    await go(s.p.create({ path: repo }))
+    await go(s.p.cwds())
+    s.fake.worktrees[0]!.branch = 'b'
+    const now = Date.now()
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 11_000)
+    try {
+      await go(s.p.cwds())
+    } finally {
+      spy.mockRestore()
+    }
+    expect(rows(s)).toEqual([{ path: wt, branch: 'b' }])
+  })
+})
+
+describe('hasSessionFiles', () => {
+  it('is false for no files, true for files, and true when listing fails', async () => {
+    expect(await go(hasSessionFiles('/x', async () => []))).toBe(false)
+    expect(await go(hasSessionFiles('/x', async () => ['/x/a.jsonl']))).toBe(true)
+    expect(
+      await go(
+        hasSessionFiles('/x', async () => {
+          throw new Error('EACCES')
+        }),
+      ),
+    ).toBe(true)
   })
 })

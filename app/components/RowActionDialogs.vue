@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { DETACHED } from '#shared/types/project'
 // Mounted once in the default layout; state comes from useRowActions.
 const ra = useRowActions()
 const { chatPending, projectPending } = ra
@@ -28,7 +29,7 @@ const closeWtRepo = computed(() => projectName(ra.closeWtPlace.value?.project))
 const closeWtCount = computed(() => ra.closeWtChat.value?.all?.length ?? 1)
 const closeWtMissing = computed(() => !!ra.closeWtPlace.value?.missing)
 const closeWtNoChat = computed(() => !!ra.closeWtChat.value && !ra.closeWtChat.value.chat)
-const closeWtDetached = computed(() => ra.closeWtPlace.value?.branch === 'detached')
+const closeWtDetached = computed(() => ra.closeWtPlace.value?.branch === DETACHED)
 const { chats } = useChats()
 const closeWtN = computed(() => {
   const cwd = ra.closeWtPlace.value?.cwd

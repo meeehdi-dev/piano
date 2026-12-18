@@ -10,7 +10,15 @@ export default defineEventHandler(async (event) => {
       Effect.map((l) =>
         l.flatMap((c): Worktree[] =>
           c.branch
-            ? [{ cwd: c.cwd, project: c.project, branch: c.branch, ...(c.missing && { missing: true as const }) }]
+            ? [
+                {
+                  cwd: c.cwd,
+                  project: c.project,
+                  branch: c.branch,
+                  ...(c.sha && { sha: c.sha }),
+                  ...(c.missing && { missing: true as const }),
+                },
+              ]
             : [],
         ),
       ),

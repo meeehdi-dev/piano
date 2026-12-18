@@ -1,3 +1,4 @@
+import { DETACHED } from '../shared/types/project'
 import { Effect } from 'effect'
 import { mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -34,10 +35,10 @@ const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'git-')))
 
 describe('mainBranch', () => {
   it('reads the first block; detached; undefined for empty/bare', () => {
-    expect(mainBranch('worktree /r\nHEAD a\nbranch refs/heads/feat/x\n\nworktree /w\nbranch refs/heads/o\n')).toBe(
-      'feat/x',
-    )
-    expect(mainBranch('worktree /r\nHEAD a\ndetached\n')).toBe('detached')
+    expect(mainBranch('worktree /r\nHEAD a\nbranch refs/heads/feat/x\n\nworktree /w\nbranch refs/heads/o\n')).toEqual({
+      branch: 'feat/x',
+    })
+    expect(mainBranch('worktree /r\nHEAD abcdef0123\ndetached\n')).toEqual({ branch: DETACHED, sha: 'abcdef0' })
     expect(mainBranch('')).toBeUndefined()
     expect(mainBranch('worktree /r.git\nbare\n')).toBeUndefined()
   })
@@ -49,7 +50,15 @@ describe('parseWorktrees', () => {
       'worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /w1\nHEAD abc\nbranch refs/heads/feat/x\n\nworktree /w2\nHEAD abc\ndetached\n\nworktree /b\nbare\n'
     expect(parseWorktrees(out)).toEqual([
       { path: '/w1', branch: 'feat/x' },
-      { path: '/w2', branch: 'detached' },
+      { path: '/w2', branch: DETACHED, sha: 'abc' },
+    ])
+  })
+  it('a branch named detached is a normal branch; prunable sets the flag', () => {
+    const out =
+      'worktree /r\nHEAD abc\nbranch refs/heads/main\n\nworktree /w1\nHEAD abcdef0123\nbranch refs/heads/detached\n\nworktree /w2\nHEAD abc\ndetached\nprunable gitdir file points to non-existent location\n'
+    expect(parseWorktrees(out)).toEqual([
+      { path: '/w1', branch: 'detached' },
+      { path: '/w2', branch: DETACHED, sha: 'abc', prunable: true },
     ])
   })
 })
@@ -232,7 +241,7 @@ describe('isMerged', () => {
     const { g, go } = fake()
     for (const [b, base] of [
       ['f', undefined],
-      ['f', 'detached'],
+      ['f', DETACHED],
       ['f', 'f'],
     ] as const)
       expect(await go(isMerged('/w', b, base))).toBe(false)
@@ -241,10 +250,16 @@ describe('isMerged', () => {
   it('detached: merged only when no commit is unreachable from refs', async () => {
     const { g, go } = fake()
     g.on('rev-list', ok('0\n'), ok('2\n'), fail())
-    expect(await go(isMerged('/w', 'detached', 'main'))).toBe(true)
-    expect(await go(isMerged('/w', 'detached', undefined))).toBe(false)
-    expect(await go(isMerged('/w', 'detached', 'main'))).toBe(false)
+    expect(await go(isMerged('/w', DETACHED, 'main'))).toBe(true)
+    expect(await go(isMerged('/w', DETACHED, undefined))).toBe(false)
+    expect(await go(isMerged('/w', DETACHED, 'main'))).toBe(false)
     expect(g.keys().every((k) => k === 'rev-list --count HEAD --not --branches --tags --remotes')).toBe(true)
+  })
+  it('a real branch named detached takes the merge-base path', async () => {
+    const { g, go } = fake()
+    g.on('merge-base', { ok: false })
+    expect(await go(isMerged('/w', 'detached', 'main'))).toBe(false)
+    expect(g.keys()).toEqual(['merge-base --is-ancestor HEAD refs/heads/main'])
   })
   it('false when not an ancestor (one call)', async () => {
     const { g, go } = fake()

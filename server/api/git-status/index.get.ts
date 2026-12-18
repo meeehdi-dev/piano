@@ -22,7 +22,8 @@ export default defineEventHandler(async (event) => {
       const out: Record<string, GitStat> = {}
       all.forEach((c, i) => {
         const [s, merged] = stats[i]!
-        if (s) out[c.cwd] = { ...s, branch: c.head ?? c.branch, ...(merged && { merged }) }
+        if (s)
+          out[c.cwd] = { ...s, branch: c.head ?? c.branch, ...(c.sha && { sha: c.sha }), ...(merged && { merged }) }
       })
       return out
     }),
