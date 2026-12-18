@@ -314,6 +314,14 @@ export const scrollEdges = (left: number, scrollWidth: number, clientWidth: numb
   end: left + clientWidth >= scrollWidth - 1,
 })
 
+/** Scroll distance (px) over which an edge fade shrinks to nothing, so it ends as the card reaches the edge. */
+const FADE_RAMP = 96
+
+const FADE_MAX = 32
+
+/** Edge fade length in px for the remaining scroll distance on that side: FADE_MAX beyond the ramp, 0 within 1px of the edge (as scrollEdges). */
+export const edgeFade = (distance: number) => FADE_MAX * Math.min(Math.max((distance - 1) / FADE_RAMP, 0), 1)
+
 /** Path of a finished, successful `read` of an image or pdf (shown as a preview, not text), else ''. */
 export const readMedia = (t: { name: string; args?: unknown; result?: string; isError?: boolean }) => {
   const p = isObj(t.args) && str(t.args.path) ? t.args.path : ''

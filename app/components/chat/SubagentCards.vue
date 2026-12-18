@@ -79,13 +79,10 @@ const update = () => {
   const e = scrollEdges(el.scrollLeft, el.scrollWidth, el.clientWidth)
   atStart.value = e.start
   atEnd.value = e.end
+  // Straight on the element: per-frame refs would re-render the component on every scroll.
+  el.style.setProperty('--fade-l', `${edgeFade(el.scrollLeft)}px`)
+  el.style.setProperty('--fade-r', `${edgeFade(el.scrollWidth - el.clientWidth - el.scrollLeft)}px`)
 }
-// Fade only the sides that hide content.
-const mask = computed(() =>
-  many.value && !(atStart.value && atEnd.value)
-    ? `linear-gradient(to right, ${atStart.value ? '#000 0' : 'transparent 0, #000 2rem'}, ${atEnd.value ? '#000 100%' : '#000 calc(100% - 2rem), transparent 100%'})`
-    : undefined,
-)
 const page = (dir: 1 | -1) => {
   const el = track.value
   if (!el || (dir < 0 ? atStart.value : atEnd.value)) return
@@ -136,10 +133,9 @@ const usageLine = (a: SubagentView) => {
       class="relative flex min-h-0 gap-2 text-xs"
       :class="
         many
-          ? 'flex-row overflow-x-auto overflow-y-hidden snap-x snap-mandatory overscroll-x-contain'
+          ? 'carousel-fade flex-row overflow-x-auto overflow-y-hidden snap-x snap-mandatory overscroll-x-contain'
           : 'flex-col sm:flex-row'
       "
-      :style="{ maskImage: mask }"
     >
       <div
         v-for="(a, i) in agents"

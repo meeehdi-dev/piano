@@ -6,6 +6,7 @@ import {
   langFromPath,
   readMedia,
   resultView,
+  edgeFade,
   scrollEdges,
   toolIcon,
 } from '../app/utils/toolView'
@@ -239,6 +240,18 @@ describe('toolIcon / scrollEdges', () => {
     expect(scrollEdges(300, 1000, 400)).toEqual({ start: false, end: false })
     expect(scrollEdges(599.5, 1000, 400)).toEqual({ start: false, end: true })
     expect(scrollEdges(0, 400, 400)).toEqual({ start: true, end: true })
+  })
+})
+
+describe('edgeFade', () => {
+  it('ramps from 0 at the edge to 32px', () => {
+    expect(edgeFade(0)).toBe(0)
+    expect(edgeFade(1)).toBe(0)
+    expect(edgeFade(49)).toBe(16)
+    expect(edgeFade(97)).toBe(32)
+    expect(edgeFade(500)).toBe(32)
+    expect(edgeFade(-3)).toBe(0)
+    expect(edgeFade(0.33)).toBe(0)
   })
 })
 
