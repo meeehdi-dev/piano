@@ -325,3 +325,20 @@ export const readMedia = (t: { name: string; args?: unknown; result?: string; is
     ? p
     : ''
 }
+
+/** Scroll target for a carousel arrow: first bring a cut card fully into view, then move one page, keeping the moving-direction edge flush. */
+export const carouselTarget = (cards: { start: number; end: number }[], left: number, view: number, dir: 1 | -1) => {
+  const eps = 1
+  const right = left + view
+  const cut = cards.find((c) =>
+    dir > 0 ? c.start < right - eps && c.end > right + eps : c.start < left - eps && c.end > left + eps,
+  )
+  if (cut) return dir > 0 ? cut.end - view : cut.start
+  const n = Math.max(1, cards.filter((c) => c.start >= left - eps && c.end <= right + eps).length)
+  if (dir > 0) {
+    const h = cards.findIndex((c) => c.start >= right - eps)
+    return h < 0 ? left : cards[Math.min(h + n - 1, cards.length - 1)]!.end - view
+  }
+  const h = cards.findLastIndex((c) => c.end <= left + eps)
+  return h < 0 ? left : cards[Math.max(h - n + 1, 0)]!.start
+}

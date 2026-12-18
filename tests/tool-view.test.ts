@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { argBlocks, fence, langFromPath, readMedia, resultView, scrollEdges, toolIcon } from '../app/utils/toolView'
+import {
+  argBlocks,
+  carouselTarget,
+  fence,
+  langFromPath,
+  readMedia,
+  resultView,
+  scrollEdges,
+  toolIcon,
+} from '../app/utils/toolView'
 
 describe('fence', () => {
   it('is one backtick longer than the longest run', () => {
@@ -246,5 +255,24 @@ describe('readMedia', () => {
     expect(r('a.png', { isError: true })).toBe('')
     expect(r('a.png', { result: undefined })).toBe('')
     expect(readMedia({ name: 'edit', args: { path: 'a.png' }, result: 'ok' })).toBe('')
+  })
+})
+
+describe('carouselTarget', () => {
+  const cards = [0, 108, 216, 324, 432].map((start) => ({ start, end: start + 100 }))
+  it('sm+: fits a cut card first, then pages with the edge flush', () => {
+    expect(carouselTarget(cards, 0, 266, 1)).toBe(50)
+    expect(carouselTarget(cards, 50, 266, 1)).toBe(266)
+    expect(carouselTarget(cards, 266, 266, -1)).toBe(216)
+    expect(carouselTarget(cards, 216, 266, -1)).toBe(0)
+  })
+  it('phone: one card per page', () => {
+    expect(carouselTarget(cards, 0, 125, 1)).toBe(83)
+    expect(carouselTarget(cards, 83, 125, 1)).toBe(191)
+  })
+  it('tolerates fractional input', () => expect(carouselTarget(cards, 49.6, 266, 1)).toBe(266))
+  it('stays put at the ends', () => {
+    expect(carouselTarget(cards, 266, 266, 1)).toBe(266)
+    expect(carouselTarget(cards, 0, 266, -1)).toBe(0)
   })
 })

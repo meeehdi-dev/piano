@@ -88,11 +88,17 @@ const mask = computed(() =>
 )
 const page = (dir: 1 | -1) => {
   const el = track.value
-  const card = el?.firstElementChild
-  if (!el || !card || (dir < 0 ? atStart.value : atEnd.value)) return
+  if (!el || (dir < 0 ? atStart.value : atEnd.value)) return
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
-  const gap = parseFloat(getComputedStyle(el).columnGap) || 0
-  el.scrollBy({ left: dir * (card.getBoundingClientRect().width + gap), behavior: reduced ? 'instant' : 'smooth' })
+  const base = el.getBoundingClientRect().left - el.scrollLeft
+  const cards = [...el.children].map((c) => {
+    const r = c.getBoundingClientRect()
+    return { start: r.left - base, end: r.right - base }
+  })
+  el.scrollTo({
+    left: carouselTarget(cards, el.scrollLeft, el.clientWidth, dir),
+    behavior: reduced ? 'instant' : 'smooth',
+  })
 }
 let trackRo: ResizeObserver | undefined
 onMounted(() => {
@@ -140,10 +146,11 @@ const usageLine = (a: SubagentView) => {
         :key="i"
         class="flex min-h-0 min-w-0 flex-col gap-2 rounded-md bg-(--ui-bg-panel) p-2 max-sm:min-h-16"
         :class="[
-          many ? 'shrink-0 snap-start basis-[calc((100%-1rem)/2.5)] max-sm:basis-[80%]' : 'flex-1',
+          many ? 'relative shrink-0 snap-start basis-[calc((100%-1rem)/2.5)] max-sm:basis-[80%]' : 'flex-1',
           openPrompts.has(i) && !many && 'max-sm:min-h-36',
         ]"
       >
+        <span v-if="many" aria-hidden="true" class="pointer-events-none absolute inset-0 snap-end" />
         <div class="flex shrink-0 items-center gap-1.5">
           <span class="font-semibold text-highlighted" :title="`Agent defined in ${a.source} scope`">{{
             a.agent
