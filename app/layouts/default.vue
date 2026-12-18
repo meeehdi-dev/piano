@@ -171,7 +171,7 @@ const openKeys = computed(() => {
   return c ? chatKeys(c).join('\n') : ''
 })
 watch(openKeys, (k) => k && expand(k.split('\n')), { immediate: true })
-const railLink = 'grid size-9 place-items-center rounded-md text-toned hover:bg-elevated'
+const railLink = 'grid size-9 place-items-center rounded-md text-toned'
 // Nuxt UI saves the width while dragging; a drop that collapses restores the width from drag start
 // (synced to the sidebar's own cookie ref via Nuxt's BroadcastChannel).
 const sidebarCookie = useCookie<{ size: number; collapsed: boolean } | undefined>('dashboard-sidebar-main', {
@@ -291,8 +291,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       <NuxtLink
                         :to="agentTo(a)"
                         @click="closeSidebar"
-                        class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm hover:bg-elevated"
-                        :class="[agentActive(a) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned']"
+                        class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm"
+                        :class="[
+                          agentActive(a)
+                            ? 'bg-primary/20 font-medium text-highlighted'
+                            : 'text-toned hover:bg-elevated',
+                        ]"
                         :aria-current="agentActive(a) ? 'page' : undefined"
                         ><UIcon
                           :name="`i-lucide-${a.icon ?? 'bot'}`"
@@ -368,8 +372,12 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                       <NuxtLink
                         :to="projectTo(p)"
                         @click="closeSidebar"
-                        class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm hover:bg-elevated"
-                        :class="newIn('project', p.path) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned'"
+                        class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm"
+                        :class="
+                          newIn('project', p.path)
+                            ? 'bg-primary/20 font-medium text-highlighted'
+                            : 'text-toned hover:bg-elevated'
+                        "
                         :aria-current="newIn('project', p.path) ? 'page' : undefined"
                         ><UIcon
                           :name="`i-lucide-${p.icon ?? (p.git ? 'git-branch' : 'folder')}`"
@@ -434,9 +442,11 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                             v-if="!w.missing"
                             :to="wtTo(w.cwd)"
                             @click="closeSidebar"
-                            class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm hover:bg-elevated"
+                            class="flex items-center gap-2 rounded-md p-2 pointer-coarse:p-2.5 after:w-5 after:shrink-0 after:content-[''] text-sm"
                             :class="[
-                              newIn('worktree', w.cwd) ? 'bg-primary/10 font-medium text-highlighted' : 'text-toned',
+                              newIn('worktree', w.cwd)
+                                ? 'bg-primary/20 font-medium text-highlighted'
+                                : 'text-toned hover:bg-elevated',
                             ]"
                             :aria-current="newIn('worktree', w.cwd) ? 'page' : undefined"
                             ><UIcon name="i-lucide-git-branch" class="size-4 shrink-0" aria-hidden="true" /><span
@@ -543,7 +553,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                 <UTooltip :text="a.name" :content="{ side: 'right' }">
                   <NuxtLink
                     :to="agentTo(a)"
-                    :class="[railLink, agentActive(a) && 'bg-primary/10 text-highlighted']"
+                    :class="[railLink, agentActive(a) ? 'bg-primary/20 text-highlighted' : 'hover:bg-elevated']"
                     :aria-current="agentActive(a) ? 'page' : undefined"
                   >
                     <UIcon :name="`i-lucide-${a.icon ?? 'bot'}`" class="size-4 text-primary" aria-hidden="true" /><span
@@ -570,7 +580,10 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
                 <UTooltip :text="p.name" :content="{ side: 'right' }">
                   <NuxtLink
                     :to="projectTo(p)"
-                    :class="[railLink, newIn('project', p.path) && 'bg-primary/10 text-highlighted']"
+                    :class="[
+                      railLink,
+                      newIn('project', p.path) ? 'bg-primary/20 text-highlighted' : 'hover:bg-elevated',
+                    ]"
                     :aria-current="newIn('project', p.path) ? 'page' : undefined"
                   >
                     <UIcon

@@ -24,9 +24,8 @@ const revealed =
       <NuxtLink
         :to="`/chat/${chat.id}`"
         @click="sidebarOpen = false"
-        class="flex items-center rounded-md p-2 pointer-coarse:p-2.5 after:shrink-0 after:content-[''] text-sm text-toned hover:bg-elevated"
+        class="flex items-center rounded-md p-2 pointer-coarse:p-2.5 after:shrink-0 after:content-[''] text-sm text-toned hover:not-aria-[current=page]:bg-elevated aria-[current=page]:bg-primary/20 aria-[current=page]:font-medium aria-[current=page]:text-highlighted"
         :class="chat.active ? 'after:w-12 pointer-coarse:after:w-14' : 'after:w-7'"
-        active-class="bg-primary/10 font-medium text-highlighted"
       >
         <span class="-m-0.5 flex min-w-0 flex-1 items-center gap-2 overflow-hidden p-0.5">
           <ChatStatusDot :status="chat.status" :icon="chat.icon" />
