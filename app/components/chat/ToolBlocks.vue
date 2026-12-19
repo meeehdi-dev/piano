@@ -50,12 +50,14 @@ const mark = { '+': 'bg-success/25', '-': 'bg-error/25', ' ': '' }
         <li v-for="it in b.items" :key="it" class="break-words">{{ it }}</li>
       </ul>
       <div v-else-if="b.kind === 'diff'" class="overflow-x-auto rounded-md bg-(--ui-bg-panel) p-2 font-mono">
-        <div v-for="(r, j) in b.rows" :key="j" class="flex gap-2 whitespace-pre" :class="tone[r.sign]">
-          <span class="w-8 shrink-0 select-none text-end text-muted">{{ r.num }}</span>
-          <span class="w-2 shrink-0 select-none">{{ r.sign === ' ' ? '' : r.sign }}</span>
-          <span
-            ><span v-for="(p, k) in r.parts" :key="k" :class="p.changed ? mark[r.sign] : ''">{{ p.text }}</span></span
-          >
+        <div class="w-max min-w-full">
+          <div v-for="(r, j) in b.rows" :key="j" class="flex gap-2 whitespace-pre" :class="tone[r.sign]">
+            <span class="w-8 shrink-0 select-none text-end text-muted">{{ r.num }}</span>
+            <span class="w-2 shrink-0 select-none">{{ r.sign === ' ' ? '' : r.sign }}</span>
+            <span
+              ><span v-for="(p, k) in r.parts" :key="k" :class="p.changed ? mark[r.sign] : ''">{{ p.text }}</span></span
+            >
+          </div>
         </div>
       </div>
     </div>
