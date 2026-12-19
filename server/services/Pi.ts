@@ -75,7 +75,6 @@ export interface MakePiOptions {
   agentArgs?(cwd: string): Promise<string[]>
   trust: {
     check(cwd: string): Promise<{ required: boolean; cwd: string }>
-    approveFlag(cwd: string): '--approve' | '--no-approve' | undefined
   }
 }
 
@@ -461,8 +460,6 @@ export const makePi = (o: MakePiOptions) => {
       ...agent,
       ...extra,
     ]
-    const flag = o.trust.approveFlag(cwd)
-    if (flag) args.push(flag)
     const targets = nc ? await nc.targets().catch(() => [] as ChatTarget[]) : undefined
     return startChild(args, cwd, file, direct, {
       ...(direct ? {} : { PIANO_UI: '1' }),
@@ -1071,7 +1068,7 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
           : {}),
         agentDir: defaultAgentDir(),
         agentArgs: (cwd) => Effect.runPromise(agents.spawnArgs(cwd)),
-        trust: { check: (c) => Effect.runPromise(trust.check(c)), approveFlag: trust.approveFlag },
+        trust: { check: (c) => Effect.runPromise(trust.check(c)) },
       })
       const ok = yield* Effect.promise(() =>
         Promise.race([pi.ready, new Promise<undefined>((r) => setTimeout(r, 3000, undefined))]),

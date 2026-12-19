@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from 'effect'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { envAgentDir } from '../utils/sessionFile'
 
@@ -12,22 +12,13 @@ export class TrustRequired extends Schema.TaggedError<TrustRequired>()('TrustReq
 }) {}
 export class TrustError extends Schema.TaggedError<TrustError>()('TrustError', { message: Schema.String }) {}
 
-export type TrustChoice = 'trust' | 'trust_parent' | 'trust_session' | 'deny' | 'deny_session'
-export const TRUST_CHOICES: ReadonlyArray<TrustChoice> = [
-  'trust',
-  'trust_parent',
-  'trust_session',
-  'deny',
-  'deny_session',
-]
+export type TrustChoice = 'trust' | 'deny'
+export const TRUST_CHOICES: ReadonlyArray<TrustChoice> = ['trust', 'deny']
 
 export interface TrustCheck {
   required: boolean
   /** Canonical cwd (what pi's store keys on). */
   cwd: string
-  parent?: string
-  /** pi's own wording (project-trust.js). */
-  prompt: string
   options: Array<{ choice: TrustChoice; label: string }>
 }
 
@@ -82,34 +73,24 @@ export interface TrustOptions {
   agentDir: string
   /** Defaults to importing the installed release. Tests inject a fake. */
   load?: (agentDir: string) => Promise<PiTrustModule>
-  /** Session-only choices (until restart). Defaults to a process-wide map that survives HMR. */
-  session?: Map<string, boolean>
 }
 
-const g = globalThis as { __pianoTrustSession?: Map<string, boolean> }
-
-/** Pi's own options (trust-manager.js `getProjectTrustOptions`, session-only included). */
-const optionsFor = (cwd: string, parent: string | undefined) => [
-  { choice: 'trust' as const, label: 'Trust' },
-  ...(parent ? [{ choice: 'trust_parent' as const, label: `Trust parent folder (${parent})` }] : []),
-  { choice: 'trust_session' as const, label: 'Trust (this session only)' },
+/** Fewer than pi's own options (no parent / session-only), by owner choice. Deny first, Trust last (primary). */
+const options = [
   { choice: 'deny' as const, label: 'Do not trust' },
-  { choice: 'deny_session' as const, label: 'Do not trust (this session only)' },
+  { choice: 'trust' as const, label: 'Trust' },
 ]
 
 export const makeTrust = (opts: TrustOptions) => {
   const load = opts.load ?? loadInstalledPi
-  const session = opts.session ?? (g.__pianoTrustSession ??= new Map())
   const fail = (e: unknown) => new TrustError({ message: e instanceof Error ? e.message : 'trust check failed' })
 
   const check = (cwdIn: string): Effect.Effect<TrustCheck, TrustError> =>
     Effect.tryPromise({
       try: async () => {
         const cwd = canon(cwdIn)
-        const parentDir = dirname(cwd)
-        const parent = parentDir === cwd ? undefined : parentDir
-        const base = { cwd, ...(parent ? { parent } : {}), prompt: promptFor(cwd), options: optionsFor(cwd, parent) }
-        if (session.has(cwd) || readDefaultTrust(opts.agentDir) !== 'ask') return { ...base, required: false }
+        const base = { cwd, options }
+        if (readDefaultTrust(opts.agentDir) !== 'ask') return { ...base, required: false }
         const pi = await load(opts.agentDir)
         if (!pi.hasTrustRequiringProjectResources(cwd)) return { ...base, required: false }
         const saved = new pi.ProjectTrustStore(opts.agentDir).get(cwd)
@@ -122,41 +103,15 @@ export const makeTrust = (opts: TrustOptions) => {
     Effect.tryPromise({
       try: async () => {
         const cwd = canon(cwdIn)
-        if (choice === 'trust_session' || choice === 'deny_session') {
-          session.set(cwd, choice === 'trust_session')
-          return
-        }
-        const parent = dirname(cwd)
-        const updates =
-          choice === 'trust'
-            ? [{ path: cwd, decision: true }]
-            : choice === 'deny'
-              ? [{ path: cwd, decision: false }]
-              : // Same updates pi writes for "Trust parent folder": parent trusted, child key cleared.
-                parent === cwd
-                ? undefined
-                : [
-                    { path: parent, decision: true },
-                    { path: cwd, decision: null },
-                  ]
-        if (!updates) throw new Error('No parent folder')
+        const updates = [{ path: cwd, decision: choice === 'trust' }]
         const pi = await load(opts.agentDir)
         new pi.ProjectTrustStore(opts.agentDir).setMany(updates)
       },
       catch: fail,
     })
 
-  /** `--approve` / `--no-approve` for a session-only choice on this cwd, else none (pi reads its own store). */
-  const approveFlag = (cwd: string): '--approve' | '--no-approve' | undefined => {
-    const v = session.get(canon(cwd))
-    return v === undefined ? undefined : v ? '--approve' : '--no-approve'
-  }
-
-  return { check, choose, approveFlag }
+  return { check, choose }
 }
-
-const promptFor = (cwd: string) =>
-  `Trust project folder?\n${cwd}\n\nThis allows pi to load .pi settings and resources, install missing project packages, and execute project extensions.`
 
 export class Trust extends Context.Service<Trust, ReturnType<typeof makeTrust>>()('piano/services/Trust') {
   static readonly layer = Layer.sync(Trust, () => Trust.of(makeTrust({ agentDir: defaultAgentDir() })))

@@ -90,7 +90,7 @@ const rig = (
     env: { ...process.env, FAKE_PI_LOG: piLog, FAKE_PI_DIR: dir, FAKE_PI_SESSIONS: root, ...opts.env },
     ...(opts.authRetryMs ? { authRetryMs: opts.authRetryMs } : {}),
     agentArgs: (c) => Effect.runPromise(agents.spawnArgs(c)),
-    trust: { check: async (c) => ({ required: trustState.required, cwd: c }), approveFlag: () => undefined },
+    trust: { check: async (c) => ({ required: trustState.required, cwd: c }) },
     ...(opts.newChat
       ? { ext: { extension: '/x/piano.ts', targets: () => Effect.runPromise(listTargets(projects, agents)) } }
       : {}),
@@ -231,7 +231,7 @@ describe('Chats: create', () => {
       piBin: FAKE_PI,
       agentDir: r.dir,
       env: { ...process.env, FAKE_PI_LOG: join(r.dir, 'pi.log') },
-      trust: { check: async (c) => ({ required: true, cwd: c }), approveFlag: () => undefined },
+      trust: { check: async (c) => ({ required: true, cwd: c }) },
     })
     const chats = makeChats({
       db: makeDb(r.raw),

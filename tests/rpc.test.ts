@@ -19,7 +19,7 @@ const until = async (f: () => boolean | Promise<boolean>, ms = 3000) => {
   }
 }
 
-const rig = (extra: Record<string, unknown> = {}, flag?: '--approve' | '--no-approve') => {
+const rig = (extra: Record<string, unknown> = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-rpc-')))
   const logFile = join(dir, 'log.jsonl')
   const cwd = join(dir, 'cwd')
@@ -41,7 +41,7 @@ const rig = (extra: Record<string, unknown> = {}, flag?: '--approve' | '--no-app
       NITRO_PORT: '1',
       NUXT_FOO: 'x',
     },
-    trust: { check: async (c) => ({ required: false, cwd: c }), approveFlag: () => flag },
+    trust: { check: async (c) => ({ required: false, cwd: c }) },
     ...extra,
   })
   const log = () =>
@@ -395,17 +395,11 @@ describe('Pi pool', () => {
     expect(r.sessionFile).toBeTruthy()
   })
 
-  it('resume uses --session, session-only trust flag in argv', async () => {
-    const { pi, cwd, log } = rig({}, '--approve')
+  it('resume uses --session in argv', async () => {
+    const { pi, cwd, log } = rig()
     await pi.send('/tmp/x/session.jsonl', cwd, 'hello')
     await pi.closeAll()
-    expect(log().find((l) => l.kind === 'start').argv).toEqual([
-      '--mode',
-      'rpc',
-      '--session',
-      '/tmp/x/session.jsonl',
-      '--approve',
-    ])
+    expect(log().find((l) => l.kind === 'start').argv).toEqual(['--mode', 'rpc', '--session', '/tmp/x/session.jsonl'])
   })
 
   it('dialog round trip, blocks idle close', async () => {
@@ -722,7 +716,7 @@ describe('Pi pool', () => {
 
   it('missing folder and trust_required are refused before spawning', async () => {
     const { pi, log, cwd } = rig({
-      trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined },
+      trust: { check: async (c: string) => ({ required: true, cwd: c }) },
     })
     await expect(pi.send('/x.jsonl', '/nonexistent/zzz', 'a')).rejects.toThrow(/folder missing/)
     await expect(pi.send('/x.jsonl', cwd, 'a')).rejects.toMatchObject({ _tag: 'TrustRequired' })
@@ -753,7 +747,7 @@ describe('Pi pool', () => {
 
   it('fork: trust_required spawns nothing', async () => {
     const { pi, cwd, log } = rig({
-      trust: { check: async (c: string) => ({ required: true, cwd: c }), approveFlag: () => undefined },
+      trust: { check: async (c: string) => ({ required: true, cwd: c }) },
     })
     await expect(pi.fork({ cwd, source: '/x.jsonl' })).rejects.toMatchObject({ _tag: 'TrustRequired' })
     expect(() => log()).toThrow()

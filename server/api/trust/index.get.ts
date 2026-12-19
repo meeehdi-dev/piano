@@ -8,8 +8,8 @@ export default defineEventHandler(async (event) => {
   return await run(
     Effect.gen(function* () {
       if (!isUsableCwd(cwd)) return yield* new BadRequest({ message: 'cwd must be an existing absolute path' })
-      const { required, cwd: c, parent, prompt, options } = yield* (yield* Trust).check(cwd)
-      return { required, cwd: c, parent, prompt, options }
+      const { required, cwd: c, options } = yield* (yield* Trust).check(cwd)
+      return { required, cwd: c, options }
     }),
     event,
   )

@@ -1,12 +1,11 @@
 export interface TrustPrompt {
   cwd: string
-  prompt: string
   options: Array<{ choice: string; label: string }>
 }
 
 let resolver: ((choice: string | null) => void) | undefined
 
-/** Project trust: pi can't ask over RPC, so piano shows pi's prompt, saves the choice, then retries. */
+/** Project trust: pi can't ask over RPC, so piano asks, saves the choice, then retries. */
 export const useTrust = () => {
   const open = useState<TrustPrompt | undefined>('trust-prompt')
   const answer = (choice: string | null) => {
