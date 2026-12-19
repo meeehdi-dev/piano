@@ -1,35 +1,60 @@
 # piano
 
-Private single-owner UI over your own **pi**: same sessions as terminal pi, same config. It is a wrapper; it adds no behaviour of its own. Plan and decisions: `PLAN.md`.
+A web UI for your own pi coding agent. Use it from your phone or any device on your tailnet: the sessions are the same as in terminal pi, and piano adds no behaviour of its own.
 
-## Run (native, no Docker)
+## Features
+
+- **Chats are pi sessions.** Start a chat in piano and continue it in a terminal with `pi --resume`, or the other way round.
+- **Projects are folders**, git or not. Git projects also get worktrees: fork a chat into one, see branch and diff status, close it when merged.
+- **Agents are pi agent files** (`~/.pi/agent/agents/<name>.md`), each with its own working folder and instructions.
+- **Settings modal** that edits pi's own config: default model, queue, retry, compaction, `AGENTS.md`, skills, prompts and agents.
+- **Markdown composer** with attachments (paste, drop, pick) and `@` mentions of agents and projects.
+- **Chats can talk to each other:** the `new_chat` and `send_chat` tools let one chat start or message another.
+- **Live streaming** of replies, tool calls, subagents and extension dialogs; running turns survive a piano restart.
+
+## Requirements
+
+- macOS
+- Node 26 or newer, and pnpm
+- pi installed at `~/.pi/agent/bin/pi`
+- [Tailscale](https://tailscale.com) with MagicDNS and HTTPS certificates enabled
+- Optional: git (worktrees), [Ghostty](https://ghostty.org) ("Open in Ghostty")
+
+## Quick start
 
 ```sh
-pnpm install && pnpm build
-HOST=127.0.0.1 PORT=3000 PIANO_OWNER=you@github PIANO_HOSTS=your-mac.tailXXXXXX.ts.net node .output/server/index.mjs   # foreground; or: pnpm dev
+pnpm install
+cp .env.example .env   # set PIANO_OWNER and PIANO_HOSTS
+pnpm dev
 ```
 
-- Needs pi (`~/.pi/agent/bin/pi`); paths and the rest of the config are in `.env.example`.
-- Data: `~/.piano/piano.sqlite` (project folders, agent order, seen state, icons); the General agent's folder `~/.piano/agents/general` (its `cwd`; instructions = its `AGENTS.md`), other agent folders under `~/.piano/agents/`. Conversations stay in pi's session files; resume one in a terminal with `pi --resume`.
-- **Projects = folders:** a project is one local folder under `$HOME` (git or not, not inside `~/.piano`). Add one from the sidebar; removing it leaves the folder alone. Git projects also get worktrees.
-- **Agents = pi agent files:** `~/.pi/agent/agents/<name>.md` (the `subagent` extension's format: `name`, `description`, `tools`, `model`, body = the prompt used when called through the subagent tool) plus piano keys `icon`, `cwd` and `mode` (`primary | subagent`, missing = `primary`). The sidebar lists `primary`; `subagent`-only files stay hidden but callable by the model. Chats run in the agent's `cwd`; a primary agent's instructions are that folder's `AGENTS.md`, which pi loads itself (terminal `pi` there reads the same file).
-- **Settings modal** (sidebar footer): edits pi's own files under `~/.pi/agent` (or `PI_CODING_AGENT_DIR`): an allow-list of `settings.json` keys (default model/thinking, queue, retry, compaction), `AGENTS.md`, `skills/`, `prompts/` and `agents/`. Other keys and lines are preserved, symlinks are followed, and idle pi processes are released so the next send uses the new config.
+Then open <http://localhost:3000>. For access from other devices, see [Access over Tailscale](#access-over-tailscale).
 
-### Migrating from the pre-V2 data (one-off)
+## Configuration
 
-Stop piano, the pi host (`pkill -f pi-host/host.mjs`) and any dev servers first, then:
+`.env` is read only by `pnpm dev`. In production, set these in the process environment (shell or launchd plist). `PIANO_OWNER` and `PIANO_HOSTS` are required, except under `pnpm dev` on localhost. `~` is expanded.
 
-```sh
-node scripts/migrate-v2.ts                          # dry run, changes nothing
-node scripts/migrate-v2.ts --apply                  # backup, then migrate
-node scripts/migrate-v2.ts --rollback <backupDir>   # undo (skips files edited since; --force overrides)
-```
+| Variable | Default | Meaning |
+|---|---|---|
+| `PIANO_OWNER` | – | Tailscale login allowed in (`Tailscale-User-Login` header). |
+| `PIANO_HOSTS` | – | Comma-separated `Host`/`Origin` allowlist. |
+| `DATA_DIR` | `~/.piano` | Where piano keeps `piano.sqlite` and agent folders. |
+| `PI_BIN` | `~/.pi/agent/bin/pi` | pi launcher (absolute path; `PATH` is not searched). |
+| `PIANO_CHATS_CWD` | `~/.piano/chats` | Default folder for a chat created without one. |
+| `HOST` | `127.0.0.1` (`pnpm dev` only) | Bind address. Set `HOST=127.0.0.1` for the built server (loopback; `tailscale serve` proxies to it). |
+| `PORT` | `3000` | Port. |
 
-It copies projects into folders, writes the agent files (General, devops) and marks planner, builder, explorer and reviewer `mode: subagent`.
+Conversations stay in pi's own session files under `~/.pi/agent/sessions`. piano's database holds only UI state: project folders, agent order, seen state and icons.
 
-### Keep it running (launchd user agent)
+## Concepts
 
-`deploy/dev.piano.server.plist` has placeholders (`__NODE__`, `__REPO__`, `__HOME__`, `__OWNER__`, `__HOSTS__`); fill them while copying (replace the example owner and host with your own, see `.env.example`):
+- **Projects:** a project is one local folder under `$HOME`, git or not. Add one from the sidebar; removing it leaves the folder alone. Chats in a project run in that folder.
+- **Agents:** a pi agent file with piano's extra keys `icon`, `cwd` and `mode` (`primary` shows in the sidebar, `subagent` is only callable by the model). A primary agent's instructions are the `AGENTS.md` in its folder, which pi loads itself.
+- **Settings:** the sidebar footer opens a modal that edits pi's files under `~/.pi/agent` (or `PI_CODING_AGENT_DIR`). Other keys and lines are kept, and idle pi processes restart on the next message with the new config.
+
+## Run as a service (launchd)
+
+`deploy/dev.piano.server.plist` has placeholders; fill them while copying. Replace the example owner (`you@github`) and host (`your-mac.tailXXXXXX.ts.net`) in the command with your own. Run it from the repo root after `pnpm build`:
 
 ```sh
 mkdir -p ~/Library/Logs/piano ~/Library/LaunchAgents
@@ -39,17 +64,13 @@ sed -e "s|__NODE__|$(command -v node)|" -e "s|__REPO__|$PWD|" -e "s|__HOME__|$HO
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.piano.server.plist
 ```
 
-- Update/restart: `pnpm build && launchctl kickstart -k gui/$(id -u)/dev.piano.server`
+- Update: `pnpm build && launchctl kickstart -k gui/$(id -u)/dev.piano.server`
 - Uninstall: `launchctl bootout gui/$(id -u)/dev.piano.server && rm ~/Library/LaunchAgents/dev.piano.server.plist`
-- `PI_CLAUDE_CODE_CONFIG_DIR` points pi-claude-code at `~/.claude` so pi uses your Claude login (without it the provider reports logged out and pi fails with "No API key found"); after changing the plist, re-run the sed + bootout/bootstrap steps.
-- piano respawns (up to 3 spawns) a pi that started without a model, which happens when pi's one-time Claude Code auth check fails transiently.
-- Pi host: piano starts `pi-host/host.mjs` (detached, shared per data dir) to own the running pi processes, so a turn survives a piano restart. Socket: `~/.piano/pi-host-<version>.sock`; after an update a new host starts and the old one keeps its running runs and exits when they end. Log: `~/.piano/pi-host.log`. Force restart: `pkill -f pi-host/host.mjs` (aborts running turns). It exits after 10 min idle. Two piano instances may share `~/.piano`; chats held by a live other instance are left alone.
-- `pi-ext/piano.ts`: piano's own pi extension (the `new_chat` tool: the model starts a chat in a target directly, capped by the shared hop counter; the `send_chat` tool: a chat messages another by id, with a confirm card only after 10 agent hops without you). Loaded with `-e` into pooled pi processes only, and only if the file exists. Keep it import-free: if it fails to load, every piano chat fails to start. Needs no setup; processes started before a deploy get it after they respawn.
-- One-time check that `kickstart -k` spares the host: start a turn, `pgrep -f pi-host/host.mjs`, run the kickstart, confirm the same pid is alive and the turn continued. If not, the fallback is a second launchd agent for the host.
 - Logs: `tail -f ~/Library/Logs/piano/piano.{out,err}.log`
-- Run `sed` from the repo root. The agent's `PATH` is `~/.local/bin:~/.pi/agent/bin:~/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin` (the mise shims give pi's children `node` and friends; the absolute `__NODE__` path is only for the program itself).
 
-## Access: Tailscale only
+Internals (environment, pi host, extension): see "Operations" in [PLAN.md](PLAN.md).
+
+## Access over Tailscale
 
 piano binds `127.0.0.1` and has no login. Expose it on your tailnet:
 
@@ -68,3 +89,24 @@ Before the first `serve`, check in the Tailscale admin console (DNS) that MagicD
 - Local processes and other macOS users can reach `127.0.0.1:3000` and forge these headers. Run piano only on a Mac you fully trust.
 - Requests with `Sec-Fetch-Site: cross-site` get 403, so links to piano from other websites fail; open it from a bookmark or a typed URL.
 - Never use `tailscale funnel`: it exposes piano to the internet. Keep `HOST=127.0.0.1`.
+
+## Development
+
+```sh
+pnpm dev        # dev server
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm lint       # oxlint, oxfmt --check, knip, jscpd
+pnpm fix        # autofix
+```
+
+Enable the pre-commit hook (runs `pnpm lint`) once per clone: `git config core.hooksPath .githooks`. Design and decisions: [PLAN.md](PLAN.md).
+
+## Contributing
+
+This is a personal project and does not accept contributions (pull requests). For security reports, see [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

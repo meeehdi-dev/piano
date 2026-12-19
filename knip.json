@@ -1,6 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["scripts/*.ts", "pi-ext/piano.ts", "pi-host/host.mjs", "tests/fixtures/*.mjs"],
-  "ignore": ["mockups/**"],
+  "entry": ["pi-ext/piano.ts", "pi-host/host.mjs", "tests/fixtures/*.mjs"],
   "ignoreDependencies": ["vue-tsc", "h3", "vue"]
 }

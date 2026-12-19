@@ -3,7 +3,7 @@
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "node", "vue", "vitest"],
   "categories": { "correctness": "error", "suspicious": "error", "perf": "error" },
   "env": { "browser": true, "node": true, "es2024": true },
-  "ignorePatterns": ["mockups/**", ".agents/**", ".nuxt/**", ".output/**"],
+  "ignorePatterns": [".agents/**", ".nuxt/**", ".output/**"],
   "rules": {
     "eqeqeq": ["error", "smart"],
     "unicorn/consistent-function-scoping": "off",

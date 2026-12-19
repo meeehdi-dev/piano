@@ -12,13 +12,12 @@ const MAX_Q = 10,
   MAX_OPTS = 20,
   MAX_LABEL = 80,
   MAX_DESC = 500,
-  MAX_LEGACY_LABEL = 2000, // string options from older sessions/extensions
   MAX_ANSWER = 4000,
   MAX_NOTE = 4000
 
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 
-/** Validates the `piano:questionnaire` request (JSON string); undefined when invalid. A missing `message` is tolerated. */
+/** Validates the `piano:questionnaire` request (JSON string); undefined when invalid. `message` is optional. */
 export const parseQuestionnaire = (raw: unknown): Questionnaire | undefined => {
   let a: any
   try {
@@ -48,20 +47,13 @@ export const parseQuestionnaire = (raw: unknown): Questionnaire | undefined => {
       const opts: NonNullable<Question['options']> = []
       let rec = false
       for (const o of q.options) {
-        let opt: NonNullable<Question['options']>[number]
-        if (typeof o === 'string') {
-          if (!str(o, MAX_LEGACY_LABEL)) return
-          opt = { label: o }
-          if (q.recommended === o && !rec) opt.recommended = true // legacy question-level `recommended`
-        } else {
-          if (!o || typeof o !== 'object' || !str(o.label, MAX_LABEL)) return
-          opt = { label: o.label }
-          if (o.description !== undefined) {
-            if (!str(o.description, MAX_DESC)) return
-            if (o.description) opt.description = o.description
-          }
-          if (o.recommended === true && !rec) opt.recommended = true
+        if (!o || typeof o !== 'object' || !str(o.label, MAX_LABEL)) return
+        const opt: NonNullable<Question['options']>[number] = { label: o.label }
+        if (o.description !== undefined) {
+          if (!str(o.description, MAX_DESC)) return
+          if (o.description) opt.description = o.description
         }
+        if (o.recommended === true && !rec) opt.recommended = true
         if (opt.recommended) rec = true
         if (opts.some((x) => x.label === opt.label)) return
         opts.push(opt)

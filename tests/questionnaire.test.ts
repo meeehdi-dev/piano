@@ -48,13 +48,6 @@ describe('parseQuestionnaire', () => {
     })
     expect(qsOf([{ id: 'a', prompt: 'A?', options: [{ label: 'x' }], allowOther: false }])![0]!.allowOther).toBe(false)
   })
-  it('tolerates a missing message and legacy string options with recommended', () => {
-    expect(parseQuestionnaire(j([{ id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' }]))).toEqual({
-      questions: [
-        { id: 'a', prompt: 'A?', options: [{ label: 'x' }, { label: 'y', recommended: true }], allowOther: true },
-      ],
-    })
-  })
   it('first recommended wins', () => {
     const o = qsOf([
       {
@@ -79,7 +72,7 @@ describe('parseQuestionnaire', () => {
     expect(qsOf([{ id: 'a', prompt: 1 }])).toBeUndefined()
     expect(qsOf([{ id: 'a', prompt: 'A', options: [1] }])).toBeUndefined()
     expect(qsOf([{ id: 'a', prompt: 'A', options: [{ label: 'x' }, { label: 'x' }] }])).toBeUndefined()
-    expect(qsOf([{ id: 'a', prompt: 'A', options: ['x', 'x'] }])).toBeUndefined()
+    expect(qsOf([{ id: 'a', prompt: 'A', options: ['x'] }])).toBeUndefined()
   })
   it('enforces the limits', () => {
     const opt = (o: object) => qsOf([{ id: 'a', prompt: 'A', options: [o] }])

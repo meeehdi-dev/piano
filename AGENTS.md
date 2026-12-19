@@ -1,6 +1,6 @@
 # piano
 
-Private single-owner UI over the owner's own **pi** (RPC subprocess), reachable only over Tailscale. Nuxt 4 + Nuxt UI, Effect v4 on the server. Plan, decisions, slices, style rules: `PLAN.md`.
+Private single-owner UI over the owner's own **pi** (RPC subprocess), reachable only over Tailscale. Nuxt 4 + Nuxt UI, Effect v4 on the server. Design, decisions, style rules: `PLAN.md`.
 
 - **Principle: piano is a UI wrapper over pi.** It mimics pi's behaviour and adds none of its own (no own approvals, trust, tools, prompts, settings or auth) (deliberate exceptions: PLAN.md Decisions).
 - Effect: read `node_modules/effect/AGENTS.md`. Skills: `.agents/skills/` (nuxt-ui, effect-ts, frontend-design, web-design-guidelines).

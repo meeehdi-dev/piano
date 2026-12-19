@@ -94,7 +94,7 @@ describe('resultView', () => {
   })
   const args = {
     questions: [
-      { id: 'a', prompt: 'A?', options: ['x'] },
+      { id: 'a', prompt: 'A?', options: [{ label: 'x' }] },
       { id: 'b', prompt: 'B?' },
     ],
   }
@@ -107,12 +107,12 @@ describe('resultView', () => {
       ],
     })
   })
-  it('questionnaire recommended only when in options', () => {
+  it('questionnaire recommended option', () => {
     const rec = {
       questions: [
-        { id: 'a', prompt: 'A?', options: ['x', 'y'], recommended: 'y' },
-        { id: 'b', prompt: 'B?', options: ['x'], recommended: 'z' },
-        { id: 'c', prompt: 'C?', recommended: 'x' },
+        { id: 'a', prompt: 'A?', options: [{ label: 'x' }, { label: 'y', recommended: true }] },
+        { id: 'b', prompt: 'B?', options: [{ label: 'x' }] },
+        { id: 'c', prompt: 'C?' },
       ],
     }
     expect(argBlocks('questionnaire', rec)).toEqual([

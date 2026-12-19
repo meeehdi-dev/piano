@@ -31,9 +31,9 @@ describe('chatRefs', () => {
       text: 'hello\nworld',
     })
   })
-  it('does not split the old format, a mismatched id, or no blank line', () => {
-    const old = '[from chat "T" in p (an agent, not the owner); reply with send_chat chat="c1"]\n\nhi'
-    expect(splitFrom(old)).toEqual({ text: old })
+  it('does not split another bracket prefix, a mismatched id, or no blank line', () => {
+    const other = '[from chat "T" in p (an agent, not the owner); reply with send_chat chat="c1"]\n\nhi'
+    expect(splitFrom(other)).toEqual({ text: other })
     const bad = `${prefix('c1').replace('chat="c1"', 'chat="c2"')}\n\nhi`
     expect(splitFrom(bad)).toEqual({ text: bad })
     const nb = `${prefix('c1')}\nhi`

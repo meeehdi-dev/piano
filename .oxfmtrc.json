@@ -3,5 +3,5 @@
   "semi": false,
   "singleQuote": true,
   "printWidth": 120,
-  "ignorePatterns": ["mockups/**", ".agents/**", "**/*.md", "pnpm-lock.yaml", "skills-lock.json"]
+  "ignorePatterns": [".agents/**", "**/*.md", "pnpm-lock.yaml", "skills-lock.json"]
 }

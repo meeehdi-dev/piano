@@ -81,19 +81,17 @@ const MD_KEYS = ['input', 'notes', 'kickoff']
 const FIELD_TOOLS = (n: string) =>
   n === 'workflow_handoff' || n === 'workflow_phase' || n === 'spawn_worktree' || n.startsWith('plannotator')
 
-/** Options are `{label, description?, recommended?}` (or plain strings in older sessions). */
+/** Options are `{label, description?, recommended?}`. */
 const qaItem = (q: Obj) => {
   const opts = Array.isArray(q.options)
-    ? q.options.map((o) =>
-        str(o) ? { label: o } : isObj(o) && str(o.label) ? { label: o.label, rec: o.recommended === true } : undefined,
-      )
+    ? q.options.map((o) => (isObj(o) && str(o.label) ? { label: o.label, rec: o.recommended === true } : undefined))
     : []
   const labels = opts.length && opts.every(Boolean) ? opts.map((o) => o!.label) : undefined
-  const rec = opts.find((o) => o && 'rec' in o && o.rec)?.label ?? (str(q.recommended) ? q.recommended : undefined)
+  const rec = opts.find((o) => o?.rec)?.label
   return {
     q: q.prompt as string,
     options: labels ?? (str(q.placeholder) ? [q.placeholder] : undefined),
-    ...(labels && rec && labels.includes(rec) ? { recommended: rec } : {}),
+    ...(rec ? { recommended: rec } : {}),
   }
 }
 

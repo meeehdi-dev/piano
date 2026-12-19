@@ -5,7 +5,7 @@ export interface Agent {
   id: string // file stem (= name for files piano writes)
   name: string
   description: string
-  mode: AgentMode // missing (or the legacy 'all') in the file = 'primary'
+  mode: AgentMode // missing (or opencode's 'all') = 'primary'
   icon: string | null
   cwd: string | null // frontmatter value; null = default folder
   folder: string // effective canonical working folder (cwd ?? DATA_DIR/agents/<id>)
