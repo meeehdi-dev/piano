@@ -1652,7 +1652,11 @@ describe('Chats: send_chat tool', () => {
   it('A → B is delivered without a card, prefixed; an idle B is spawned and listed active, not seen', async () => {
     const r = rigS()
     await Effect.runPromise(r.chats.close(B))
-    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
+    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({
+      ok: true,
+      status: 'started',
+      waiting: 0,
+    })
     expect(injected(r)[0]!.message).toBe(
       '[from <#chat:chat-a> "hello" in general (an agent, not the owner); reply with send_chat chat="chat-a"]\n\nping',
     )
@@ -1662,13 +1666,43 @@ describe('Chats: send_chat tool', () => {
     await r.close()
   })
 
-  it('a running target gets the message as followUp', async () => {
+  it('a running target gets the message as steer', async () => {
     const r = rigS()
     await Effect.runPromise(r.chats.send(B, body('hold')))
     await until(() => r.pi.live(fileOf(r, B)).status === 'running')
-    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
-    expect(injected(r)[0]!.streamingBehavior).toBe('followUp')
+    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true, status: 'queued', waiting: 1 })
+    expect(injected(r)[0]!.streamingBehavior).toBe('steer')
     await r.pi.abort(fileOf(r, B))
+    await r.close()
+  })
+
+  it('two sends to a busy target → waiting 2', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(B, body('hold')))
+    await until(() => r.pi.live(fileOf(r, B)).status === 'running')
+    const two = `${sc({ chat: B, text: 'one' })} ||| ${sc({ chat: B, text: 'two' }).slice(9)}`
+    await Effect.runPromise(r.chats.send(A, body(two)))
+    await until(() => got(r, 'sc2').length > 0)
+    expect(got(r, 'sc1').map((g) => JSON.parse(g.value))).toEqual([{ ok: true, status: 'queued', waiting: 1 }])
+    expect(got(r, 'sc2').map((g) => JSON.parse(g.value))).toEqual([{ ok: true, status: 'queued', waiting: 2 }])
+    await r.pi.abort(fileOf(r, B))
+    await r.close()
+  })
+
+  it('crossed: B already wrote to A (steering) → A gets an error, nothing goes to B', async () => {
+    const r = rigS()
+    await Effect.runPromise(r.chats.send(A, body(`wait ${sc({ chat: B, text: 'late' })}`)))
+    await until(() => r.pi.live(fileOf(r, A)).status === 'running')
+    await Effect.runPromise(r.chats.send(B, body(sc({ chat: A, text: 'first' }))))
+    await until(() => got(r, 'sc1').length > 1)
+    const replies = got(r, 'sc1').map((g) => JSON.parse(g.value))
+    expect(replies).toContainEqual({ ok: true, status: 'queued', waiting: 1 })
+    expect(replies).toContainEqual({
+      error:
+        'Not sent: <#chat:chat-b> already wrote to you and its message reaches you right after this step. Read it, then send again only if still needed.',
+    })
+    expect(injected(r).map((l) => l.message.slice(0, 14))).toEqual(['[from <#chat:c']) // only B → A
+    expect(injected(r)[0]!.message).toMatch(/^\[from <#chat:chat-b> .*first$/s)
     await r.close()
   })
 
@@ -1726,6 +1760,11 @@ describe('Chats: send_chat tool', () => {
     expect(await Effect.runPromise(r.chats.answerUi(A, { requestId: 'sc1', confirmed: true }))).toEqual({ ok: true })
     await until(() => injected(r).some((l) => l.message.endsWith('\n\nend')), 8000)
     expect(injected(r)).toHaveLength(12)
+    expect(JSON.parse(got(r, 'sc1')[10]!.value)).toEqual({
+      ok: true,
+      status: expect.any(String),
+      waiting: expect.any(Number),
+    })
     expect(r.pi.live(fileOf(r, B)).dialogs).toEqual([]) // the next hop was hop 1, not 12
     await r.close()
   }, 30_000)
@@ -1794,7 +1833,11 @@ describe('Chats: send_chat tool', () => {
 
   it('a <#chat:B> token as target works like a bare id', async () => {
     const r = rigS()
-    expect(await ask(r, sc({ chat: `<#chat:${B}>`, text: 'ping' }))).toEqual({ ok: true })
+    expect(await ask(r, sc({ chat: `<#chat:${B}>`, text: 'ping' }))).toEqual({
+      ok: true,
+      status: 'started',
+      waiting: 0,
+    })
     expect(injected(r)[0]!.message).toMatch(/\n\nping$/)
     await r.close()
   })
@@ -1806,7 +1849,7 @@ describe('Chats: send_chat tool', () => {
     r.chatFile('chat-n', user('u1', null, pre) + asst('a1', 'u1', 'ok')) // file exists, no session name (auto-title failed)
     expect((await Effect.runPromise(r.chats.list())).find((c) => c.id === 'chat-n')!.title).toBe('hello there')
     r.chatFile(A, user('u1', null, pre) + asst('a1', 'u1', 'ok')) // the sender itself
-    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toEqual({ ok: true })
+    expect(await ask(r, sc({ chat: B, text: 'ping' }))).toMatchObject({ ok: true })
     expect(injected(r)[0]!.message).toMatch(/^\[from <#chat:chat-a> "hello there" in general /)
     await r.close()
   })

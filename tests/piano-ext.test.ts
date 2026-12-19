@@ -131,6 +131,27 @@ describe('send_chat extension', () => {
     expect(out(await run(t, { chat: '<#chat:b>', text: 'hi' }, input))).toBe('Sent to <#chat:b>')
     expect(input.mock.calls[0].slice(0, 2)).toEqual(['piano:send_chat', JSON.stringify({ chat: 'a', text: 'hi' })])
   })
+  it('reports started and queued', async () => {
+    const t = await loadSend()
+    const started = vi.fn().mockResolvedValue('{"ok":true,"status":"started","waiting":0}')
+    expect(out(await run(t, { chat: 'a', text: 'hi' }, started))).toBe(
+      'Sent to <#chat:a>. It was idle and started on it now. Do not resend; its reply arrives as a send_chat message.',
+    )
+    const queued = vi.fn().mockResolvedValue('{"ok":true,"status":"queued","waiting":2}')
+    expect(out(await run(t, { chat: '<#chat:b>', text: 'hi' }, queued))).toBe(
+      'Sent to <#chat:b>. It is busy and reads it at its next step (2 of your messages waiting). Do not resend.',
+    )
+  })
+  it('has delivery guidelines', async () => {
+    const t = await loadSend()
+    expect(t.description).toContain('delivery is immediate')
+    expect(t.promptGuidelines).toContain(
+      'A send_chat result means the message reached the target. Never send it again because no reply came yet; replies can take minutes.',
+    )
+    expect(t.promptGuidelines).toContain(
+      'Do not call send_chat in the same message as questionnaire, subagent or other long tool calls; send it alone first.',
+    )
+  })
   it('reports errors', async () => {
     const t = await loadSend()
     const r = await run(t, { chat: 'a', text: 'hi' }, vi.fn().mockResolvedValue('{"error":"no such chat"}'))

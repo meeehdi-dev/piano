@@ -83,9 +83,11 @@ export default function (pi: any) {
     name: 'send_chat',
     label: 'Send chat',
     description:
-      'Message another piano chat by id; returns at once. Replies arrive later as user messages starting with `[from <#chat:ID> …]`; answer those with send_chat. Chat ids appear as `<#chat:ID>`. Pass the ID (the token also works). Use list:true to see chats.',
+      'Message another piano chat by id; delivery is immediate: an idle chat starts on it, a busy chat reads it at its next step. Replies arrive later as user messages starting with `[from <#chat:ID> …]`; answer those with send_chat. Chat ids appear as `<#chat:ID>`. Pass the ID (the token also works). Use list:true to see chats.',
     promptGuidelines: [
       'Use send_chat only to ask or answer another chat; never reply to a send_chat message that needs no answer.',
+      'A send_chat result means the message reached the target. Never send it again because no reply came yet; replies can take minutes.',
+      'Do not call send_chat in the same message as questionnaire, subagent or other long tool calls; send it alone first.',
     ],
     parameters: {
       type: 'object',
@@ -131,9 +133,17 @@ export default function (pi: any) {
       } catch {
         return text('unexpected response from piano', true)
       }
-      return res?.ok
-        ? text(`Sent to <#chat:${chat.trim().replace(/^<#chat:(.*)>$/, '$1')}>`)
-        : text(res?.error ?? 'failed to send', true)
+      if (!res?.ok) return text(res?.error ?? 'failed to send', true)
+      const to = `<#chat:${chat.trim().replace(/^<#chat:(.*)>$/, '$1')}>`
+      if (res.status === 'started')
+        return text(
+          `Sent to ${to}. It was idle and started on it now. Do not resend; its reply arrives as a send_chat message.`,
+        )
+      if (res.status === 'queued')
+        return text(
+          `Sent to ${to}. It is busy and reads it at its next step (${res.waiting} of your messages waiting). Do not resend.`,
+        )
+      return text(`Sent to ${to}`)
     },
   })
 }

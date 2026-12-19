@@ -70,6 +70,8 @@ if (argv.includes('-p')) {
 
 const run = async (message) => {
   await new Promise((r) => setTimeout(r, 60)) // lets tests subscribe after the prompt response
+  // knob: a 'wait …' message holds the run until its own steering queue is non-empty
+  while (message.startsWith('wait ') && !steering.length) await new Promise((r) => setTimeout(r, 20))
   out({ type: 'agent_start' })
   out({ type: 'message_start', message: { role: 'assistant' } })
   out({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'a\u2028b' } })

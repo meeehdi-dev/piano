@@ -544,6 +544,9 @@ export const makeChats = (d: MakeChatsDeps) => {
     )
   }
 
+  /** Start of every agent message from chat `id` (also how a queued message is traced to its sender). */
+  const fromPrefix = (id: string) => `[from ${chatToken(id)} `
+
   /** `text` behind the "from chat" line telling the receiver who wrote it. */
   const prefixFor = (caller: Loc, text: string) =>
     Effect.gen(function* () {
@@ -554,7 +557,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       const title = firstLine(stripFrom(s?.title ?? 'New chat'))
         .slice(0, 60)
         .replaceAll('"', "'")
-      return `[from ${chatToken(id ?? 'unknown')} "${title}" in ${place} (an agent, not the owner); reply with send_chat chat="${id ?? 'unknown'}"]\n\n${text}`
+      return `${fromPrefix(id ?? 'unknown')}"${title}" in ${place} (an agent, not the owner); reply with send_chat chat="${id ?? 'unknown'}"]\n\n${text}`
     })
 
   /** Chats an agent may message: newest first, without the caller and missing worktrees. */
@@ -586,12 +589,18 @@ export const makeChats = (d: MakeChatsDeps) => {
       return loc
     })
 
-  /** Delivery of an agent message: like a normal send, but queued as `followUp` and without touching seen (a closed chat is re-activated, not marked seen). */
+  /** Messages from chat `self` still queued in `loc` (it reads them after its current step or at run end). */
+  const waitingFrom = (loc: Loc, self: string) => {
+    const q = pi.queued(loc.file)
+    return [...q.steering, ...q.followUp].filter((t) => t.startsWith(fromPrefix(self))).length
+  }
+
+  /** Delivery of an agent message: like a normal send (steer: a busy target reads it after its current tool step), without touching seen (a closed chat is re-activated, not marked seen). Returns the disposition. */
   const deliver = (id: string, loc: Loc, text: string, hop: number) =>
     Effect.gen(function* () {
       yield* exclusive(loc)
       yield* db.run(UPSERT_ACTIVE, id, Date.now()) // before the send: a slow or failing send still shows the chat
-      yield* piEffect(() => pi.send(loc.file, loc.cwd, text, 'followUp')).pipe(
+      const sent = yield* piEffect(() => pi.send(loc.file, loc.cwd, text)).pipe(
         Effect.mapError((e) =>
           e instanceof TrustRequired
             ? new BadRequest({ message: 'Target needs a trust decision; ask the owner to open it' })
@@ -600,6 +609,7 @@ export const makeChats = (d: MakeChatsDeps) => {
       )
       setHop(id, hop)
       track(loc)
+      return sent.disposition
     })
 
   /** `piano:new_chat`: creates the chat at once (no owner card). Failures reply `{ error, targets }`; the hop-cap reply is `{ error }` only. */
@@ -656,6 +666,13 @@ export const makeChats = (d: MakeChatsDeps) => {
       if (!SAFE_ID.test(chat)) return yield* new NotFound({ message: 'Chat not found' })
       if (chat === self) return yield* new BadRequest({ message: 'A chat cannot message itself' })
       const loc = yield* sendTarget(chat)
+      // crossed: that chat's message to us is still queued as steering and reaches us right after this step (followUp would refuse until run end)
+      if (pi.queued(caller.file).steering.some((t) => t.startsWith(fromPrefix(chat))))
+        return {
+          reply: {
+            error: `Not sent: ${chatToken(chat)} already wrote to you and its message reaches you right after this step. Read it, then send again only if still needed.`,
+          },
+        }
       const h = (hops.get(self) ?? 0) + 1
       if (h > HOP_CAP) {
         // shortcut: full list() scan, only on the rare card
@@ -664,8 +681,8 @@ export const makeChats = (d: MakeChatsDeps) => {
         const tt = t?.title ?? chat
         return { confirm: { title: `Send to "${tt}" in ${place}`, sendChat: { chat, title: tt, place, text } } }
       }
-      yield* deliver(chat, loc, yield* prefixFor(caller, text), h)
-      return { reply: { ok: true } }
+      const d = yield* deliver(chat, loc, yield* prefixFor(caller, text), h)
+      return { reply: { ok: true, status: d === 'queued' ? 'queued' : 'started', waiting: waitingFrom(loc, self) } }
     }).pipe(Effect.catch((e) => Effect.succeed({ reply: { error: (e as { message?: string }).message ?? 'failed' } })))
 
   pi.setPianoHandler((caller, title, placeholder) => Effect.runPromise(pianoRequest(caller, title, placeholder)))
@@ -827,11 +844,16 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function* () {
       if (accepting.has(requestId)) return yield* new Conflict({ message: 'Already sending this message' })
       accepting.add(requestId)
-      yield* Effect.gen(function* () {
+      const reply = yield* Effect.gen(function* () {
         const target = yield* sendTarget(sc.chat)
-        yield* deliver(sc.chat, target, yield* prefixFor(loc, sc.text), 0)
+        const d = yield* deliver(sc.chat, target, yield* prefixFor(loc, sc.text), 0)
         const self = yield* callerId(loc)
         if (self) setHop(self, 0) // the owner's Accept is input for the sender too
+        return {
+          ok: true,
+          status: d === 'queued' ? 'queued' : 'started',
+          waiting: self ? waitingFrom(target, self) : 0,
+        }
       }).pipe(
         Effect.tapError((e) =>
           piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ error: e.message }) })).pipe(
@@ -844,9 +866,7 @@ export const makeChats = (d: MakeChatsDeps) => {
           }),
         ),
       )
-      yield* piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify({ ok: true }) })).pipe(
-        Effect.ignore,
-      ) // the sender may have aborted meanwhile
+      yield* piEffect(() => pi.answerDialog(loc.file, { requestId, value: JSON.stringify(reply) })).pipe(Effect.ignore) // the sender may have aborted meanwhile
       return { ok: true as const }
     })
 
