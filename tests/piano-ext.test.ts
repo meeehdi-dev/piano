@@ -168,6 +168,9 @@ describe('send_chat extension', () => {
       'A send_chat result means the message reached the target. Never send it again because no reply came yet; replies can take minutes.',
     )
     expect(t.promptGuidelines).toContain(
+      'Never send status reports (progress, done, acknowledgements) to the chat that started or messaged you, unless it asked for them.',
+    )
+    expect(t.promptGuidelines).toContain(
       'Do not call send_chat in the same message as questionnaire, subagent or other long tool calls; send it alone first.',
     )
   })

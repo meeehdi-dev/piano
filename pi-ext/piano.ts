@@ -117,6 +117,7 @@ export default function (pi: any) {
       'Message another piano chat by id; delivery is immediate: an idle chat starts on it, a busy chat reads it at its next step. Replies arrive later as user messages starting with `[from <#chat:ID> …]`; answer those with send_chat. Chat ids appear as `<#chat:ID>`. Pass the ID (the token also works). Use list_chats to see chats.',
     promptGuidelines: [
       'Use send_chat only to ask or answer another chat; never reply to a send_chat message that needs no answer.',
+      'Never send status reports (progress, done, acknowledgements) to the chat that started or messaged you, unless it asked for them.',
       'A send_chat result means the message reached the target. Never send it again because no reply came yet; replies can take minutes.',
       'Do not call send_chat in the same message as questionnaire, subagent or other long tool calls; send it alone first.',
     ],
