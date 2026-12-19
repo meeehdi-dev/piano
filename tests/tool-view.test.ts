@@ -204,6 +204,9 @@ describe('chat tools', () => {
   it('results are md with hard breaks', () => {
     expect(resultView('send_chat', 'a\nb').blocks).toEqual([{ kind: 'md', text: 'a  \nb' }])
     expect(resultView('new_chat', 'Started <#chat:x>').blocks[0]!.kind).toBe('md')
+    expect(resultView('list_chats', '- <#chat:x> a\n- <#chat:y> b').blocks).toEqual([
+      { kind: 'md', text: '- <#chat:x> a  \n- <#chat:y> b' },
+    ])
   })
 })
 
@@ -226,6 +229,8 @@ describe('toolIcon / scrollEdges', () => {
       'workflow_question',
       'send_chat',
       'new_chat',
+      'list_targets',
+      'list_chats',
       'workflow_git',
       'workflow_check',
       'nope',

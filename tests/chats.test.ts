@@ -1461,14 +1461,14 @@ describe('Chats: agent file config', () => {
     return { ...r, a, file: r.chatFile(ID, BASIC, a.folder) }
   }
 
-  it("spawn never gets --append-system-prompt; --tools with piano's three; nothing without them", async () => {
+  it("spawn never gets --append-system-prompt; --tools with piano's five; nothing without them", async () => {
     const s = await mk({ tools: ['read', 'bash'] })
     await go(s.chats.send(ID, body('one')))
     await settle(s, s.file)
     const argv = starts(s)[0].argv as string[]
     expect(argv).not.toContain('--append-system-prompt')
     expect(readFileSync(join(s.a.folder, 'AGENTS.md'), 'utf8')).toBe('Be ops')
-    expect(argv[argv.indexOf('--tools') + 1]).toBe('read,bash,new_chat,send_chat,questionnaire')
+    expect(argv[argv.indexOf('--tools') + 1]).toBe('read,bash,new_chat,send_chat,list_targets,list_chats,questionnaire')
     await s.close()
     const t = rig()
     const dir = join(t.dir, 'x')

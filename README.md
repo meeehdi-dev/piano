@@ -9,7 +9,7 @@ A web UI for your own pi coding agent. Use it from your phone or any device on y
 - **Agents are pi agent files** (`~/.pi/agent/agents/<name>.md`), each with its own working folder and instructions.
 - **Settings modal** that edits pi's own config: default model, queue, retry, compaction, `AGENTS.md`, skills, prompts and agents.
 - **Markdown composer** with attachments (paste, drop, pick) and `@` mentions of agents and projects.
-- **Chats can talk to each other:** the `new_chat` and `send_chat` tools let one chat start or message another.
+- **Chats can talk to each other:** the `new_chat` and `send_chat` tools let one chat start or message another; `list_targets` and `list_chats` list where to send.
 - **Live streaming** of replies, tool calls, subagents and extension dialogs; running turns survive a piano restart.
 
 ## Requirements

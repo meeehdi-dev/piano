@@ -4,6 +4,12 @@ import { join } from 'node:path'
 
 it('Pi.layer extension path exists', () => expect(existsSync(join(process.cwd(), 'pi-ext', 'piano.ts'))).toBe(true))
 
+const loadTool = async (name: string, env = '[]') => {
+  await load(env)
+  const tools: any = {}
+  ;(await import('../pi-ext/piano')).default({ registerTool: (t: any) => (tools[t.name] = t) })
+  return tools[name]
+}
 const load = async (env?: string) => {
   if (env === undefined) delete process.env.PIANO_TARGETS
   else process.env.PIANO_TARGETS = env
@@ -43,16 +49,23 @@ describe('new_chat extension', () => {
   })
   it.each([undefined, 'nope', '{"a":1}'])('registers with bad env %s', async (env) => {
     const t = await load(env)
-    expect(t.description).toContain('list:true')
+    expect(t.description).toContain('list_targets')
     expect(t.description).not.toContain('Starter targets')
   })
   it('lists targets', async () => {
-    const t = await load('[]')
+    const t = await loadTool('list_targets')
+    expect(t.parameters.properties).toEqual({})
     const input = vi.fn().mockResolvedValue(JSON.stringify([{ id: 'x', label: 'General' }]))
-    expect(out(await run(t, { list: true }, input))).toContain('General (x)')
+    expect(out(await run(t, {}, input))).toContain('General (x)')
     expect(input.mock.calls[0][0]).toBe('piano:targets')
-    await run(t, {}, input)
-    expect(input).toHaveBeenCalledTimes(2)
+  })
+  it('missing target is an error without asking', async () => {
+    const t = await load('[]')
+    const input = vi.fn()
+    const r = await run(t, { prompt: 'p' }, input)
+    expect(r.isError).toBe(true)
+    expect(out(r)).toBe('target is required; call list_targets to see targets')
+    expect(input).not.toHaveBeenCalled()
   })
   it('creates a chat', async () => {
     const t = await load('[]')
@@ -108,19 +121,25 @@ describe('send_chat extension', () => {
     expect((await load('[]')).description).toContain('send_chat')
   })
   it('lists chats', async () => {
-    const t = await loadSend()
+    const l = await loadTool('list_chats')
     const input = vi.fn().mockResolvedValue(
       JSON.stringify([
         { id: 'a', title: 'One', place: 'General', status: 'idle', active: true, updatedAt: 1 },
         { id: 'b', title: 'Two', place: 'repo', status: 'done', active: false, updatedAt: 2 },
       ]),
     )
-    expect(out(await run(t, { list: true }, input))).toBe(
+    expect(out(await run(l, {}, input))).toBe(
       '- <#chat:a> "One" in General [idle]\n- <#chat:b> "Two" in repo [done, closed]',
     )
     expect(input.mock.calls[0][0]).toBe('piano:chats')
-    await run(t, { text: 'x' }, input)
-    expect(input.mock.calls[1][0]).toBe('piano:chats')
+  })
+  it('missing chat is an error without asking', async () => {
+    const t = await loadSend()
+    const input = vi.fn()
+    const r = await run(t, { text: 'x' }, input)
+    expect(r.isError).toBe(true)
+    expect(out(r)).toBe('chat is required; call list_chats to see chats')
+    expect(input).not.toHaveBeenCalled()
   })
   it('sends', async () => {
     const t = await loadSend()
@@ -166,17 +185,17 @@ describe('send_chat extension', () => {
     ac.abort()
     expect(out(await run(t, { chat: 'a', text: 'hi' }, input, ac.signal))).toBe('aborted')
   })
-  it('list: an error answer is an error; no answer is not "declined"', async () => {
-    const t = await loadSend()
-    const r = await run(t, { list: true }, vi.fn().mockResolvedValue('{"error":"unavailable"}'))
+  it('list_chats: an error answer is an error; no answer is not "declined"', async () => {
+    const t = await loadTool('list_chats')
+    const r = await run(t, {}, vi.fn().mockResolvedValue('{"error":"unavailable"}'))
     expect(r.isError).toBe(true)
     expect(out(r)).toBe('unavailable')
-    const n = await run(t, { list: true }, vi.fn().mockResolvedValue(undefined))
+    const n = await run(t, {}, vi.fn().mockResolvedValue(undefined))
     expect(n.isError).toBe(true)
     expect(out(n)).toBe('no answer from piano')
     const ac = new AbortController()
     ac.abort()
-    expect(out(await run(t, { list: true }, vi.fn().mockResolvedValue(undefined), ac.signal))).toBe('aborted')
+    expect(out(await run(t, {}, vi.fn().mockResolvedValue(undefined), ac.signal))).toBe('aborted')
   })
   it('requires text without asking', async () => {
     const t = await loadSend()

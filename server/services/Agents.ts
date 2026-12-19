@@ -13,7 +13,7 @@ import { PiConfig, readAgentsFile } from './PiConfig'
 import { Projects } from './Projects'
 
 /** Always allowed when an agent sets `tools` (pi ignores names it has not registered, e.g. without piano's extension). */
-const PIANO_TOOLS = ['new_chat', 'send_chat', 'questionnaire']
+const PIANO_TOOLS = ['new_chat', 'send_chat', 'list_targets', 'list_chats', 'questionnaire']
 
 /**
  * Agents are pi's agent files (`<agentDir>/agents/*.md`, via PiConfig); piano adds only the sidebar order (`agent_order`).

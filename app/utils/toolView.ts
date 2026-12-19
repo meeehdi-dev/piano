@@ -232,6 +232,8 @@ export const resultView = (
       return one({ kind: 'md', text: t })
     case 'new_chat':
     case 'send_chat':
+    case 'list_targets':
+    case 'list_chats':
       return one({ kind: 'md', text: hardBreaks(t) })
     case 'workflow_check':
     case 'workflow_git': {
@@ -301,6 +303,8 @@ const ICONS: Record<string, string> = {
   workflow_question: 'circle-help',
   send_chat: 'send',
   new_chat: 'message-square-plus',
+  list_targets: 'list',
+  list_chats: 'messages-square',
   workflow_git: 'git-branch',
   workflow_check: 'list-checks',
 }

@@ -142,10 +142,13 @@ describe('agents', () => {
     expect(s.raw.prepare('SELECT COUNT(*) AS n FROM agent_order').get()).toEqual({ n: 0 })
   })
 
-  it("spawnArgs: tools with piano's three, never a prompt; none without; not for subagents or unknown folders", async () => {
+  it("spawnArgs: tools with piano's five, never a prompt; none without; not for subagents or unknown folders", async () => {
     const s = setup()
     const a = await s.mk('t', { instructions: 'Hello body', body: 'sub prompt', tools: ['read', 'bash'] })
-    expect(await go(s.a.spawnArgs(a.folder))).toEqual(['--tools', 'read,bash,new_chat,send_chat,questionnaire'])
+    expect(await go(s.a.spawnArgs(a.folder))).toEqual([
+      '--tools',
+      'read,bash,new_chat,send_chat,list_targets,list_chats,questionnaire',
+    ])
     const p = await s.mk('p')
     expect(await go(s.a.spawnArgs(p.folder))).toEqual([])
     const sub = await s.mk('sub', { mode: 'subagent', tools: ['read'] })
