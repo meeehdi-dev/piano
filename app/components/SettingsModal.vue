@@ -53,6 +53,7 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
     v-model:open="state.open"
     title="Settings"
     description="Edits pi's own config files."
+    :content="{}"
     :ui="{
       content:
         'sm:h-[85dvh] sm:max-w-6xl max-sm:inset-0 max-sm:size-full max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none',

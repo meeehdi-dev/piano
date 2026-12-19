@@ -100,7 +100,7 @@ const projectOpen = computed({
   >
     <template #body>
       <form id="move-form" class="flex flex-col gap-2" @submit.prevent="ra.confirmMoveChat">
-        <UInput v-model="ra.moveBranch.value" placeholder="Branch name" aria-label="Branch name" autofocus />
+        <UInput v-model="ra.moveBranch.value" placeholder="Branch name" aria-label="Branch name" />
         <p class="text-sm text-muted">
           Creates branch <b>{{ ra.moveBranch.value.trim() }}</b> from {{ repoName }}'s current HEAD. Uncommitted changes
           stay in {{ repoName }}.
@@ -215,14 +215,7 @@ const projectOpen = computed({
       <form id="edit-chat-form" class="flex flex-col gap-2" @submit.prevent="ra.confirmEditChat">
         <div class="flex items-center gap-2">
           <IconPicker v-model="ra.editIcon.value" label="Chat icon" fallback="message-square" />
-          <UInput
-            v-model="ra.editName.value"
-            required
-            placeholder="Chat name"
-            aria-label="Chat name"
-            class="flex-1"
-            autofocus
-          />
+          <UInput v-model="ra.editName.value" required placeholder="Chat name" aria-label="Chat name" class="flex-1" />
           <UTooltip text="Regenerate with the small model">
             <UButton
               icon="i-lucide-sparkles"

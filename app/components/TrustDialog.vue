@@ -27,6 +27,7 @@ const isOpen = computed({
           :label="o.label"
           :color="i === 0 ? 'primary' : 'neutral'"
           :variant="i === 0 ? 'solid' : 'soft'"
+          :type="i === 0 ? 'submit' : 'button'"
           @click="answer(o.choice)"
         />
       </div>

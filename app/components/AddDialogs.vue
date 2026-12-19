@@ -62,14 +62,7 @@ const save = async () => {
       <form id="edit-project-form" class="flex flex-col gap-2" @submit.prevent="save">
         <div class="flex items-center gap-2">
           <IconPicker v-model="icon" label="Project icon" :fallback="projectEdit?.git ? 'git-branch' : 'folder'" />
-          <UInput
-            v-model="name"
-            required
-            placeholder="Project name"
-            aria-label="Project name"
-            class="flex-1"
-            autofocus
-          />
+          <UInput v-model="name" required placeholder="Project name" aria-label="Project name" class="flex-1" />
         </div>
         <p v-if="error" role="alert" class="text-sm text-error">{{ error }}</p>
       </form>
