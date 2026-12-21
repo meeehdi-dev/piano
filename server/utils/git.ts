@@ -228,17 +228,30 @@ export const diffStat = (cwd: string): Effect.Effect<GitStat | undefined> =>
     ),
   )
 
+const byPath = (a: GitFileStat, b: GitFileStat) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+
 /** Per-file changes vs HEAD (untracked appended with 0 lines), sorted by path. Any git failure => undefined. */
 export const diffFiles = (cwd: string): Effect.Effect<GitFileStat[] | undefined> =>
   diffRaw(cwd).pipe(
     Effect.map(
       (r) =>
         r &&
-        [...r.tracked, ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true }))].sort((a, b) =>
-          a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
-        ),
+        [...r.tracked, ...r.untracked.map((path) => ({ path, added: 0, removed: 0, untracked: true }))].sort(byPath),
     ),
   )
+
+/** A hex commit id (7-40 chars); anything else (`--output=x`, `HEAD`) never reaches git. */
+export const isSha = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{7,40}$/.test(s)
+
+/** Per-file changes of one commit (`git show --numstat`; merges: git's default combined diff), sorted by path. Invalid sha or git failure => undefined. */
+export const commitFiles = (cwd: string, sha: string): Effect.Effect<GitFileStat[] | undefined> =>
+  !isSha(sha)
+    ? Effect.succeed(undefined)
+    : git(
+        ['--no-optional-locks', '-C', cwd, 'show', '--format=', '--numstat', '-z', '--no-renames', sha, '--'],
+        undefined,
+        5000,
+      ).pipe(Effect.map((r) => (r.ok ? numstatFiles(r.out).sort(byPath) : undefined)))
 
 /** `branch` has commits since creation (reflog > 1) and they're all in `base`; a detached HEAD is merged only when no commit is unreachable from any branch, tag or remote. Squash merges aren't detected. */
 export const isMerged = (cwd: string, branch: string, base: string | undefined): Effect.Effect<boolean> =>
@@ -273,17 +286,21 @@ export const fetchAll = (cwds: string[]): Effect.Effect<void> =>
     discard: true,
   })
 
-/** Unified diff of one changed file vs HEAD (untracked: vs /dev/null); `path` must come from `diffFiles(cwd)`. Undefined on git failure. */
-export const fileDiff = (cwd: string, f: GitFileStat): Effect.Effect<string | undefined> =>
+/** Unified diff of one changed file vs HEAD (untracked: vs /dev/null), or of commit `sha` (`git show`); `path` must come from `diffFiles(cwd)` / `commitFiles(cwd, sha)`. Undefined on git failure. */
+export const fileDiff = (cwd: string, f: GitFileStat, sha?: string): Effect.Effect<string | undefined> =>
   git(
     [
       '--no-optional-locks',
       '-C',
       cwd,
-      'diff',
-      '--no-color',
-      '--no-ext-diff',
-      ...(f.untracked ? ['--no-index', '--', '/dev/null', f.path] : ['HEAD', '--', f.path]),
+      ...(sha
+        ? ['show', '--format=', '--no-color', '--no-ext-diff', '--no-renames', sha, '--', f.path]
+        : [
+            'diff',
+            '--no-color',
+            '--no-ext-diff',
+            ...(f.untracked ? ['--no-index', '--', '/dev/null', f.path] : ['HEAD', '--', f.path]),
+          ]),
     ],
     undefined,
     5000,

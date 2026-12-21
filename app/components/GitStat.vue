@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { DETACHED, type GitCommit, type GitFileStat, type GitStat } from '#shared/types/project'
-import { unifiedRows, type DiffRow } from '~/utils/diffRows'
+import { DETACHED, type GitCommit, type GitStat } from '#shared/types/project'
 
 const props = defineProps<{ stat?: GitStat; cwd: string; branch?: string; worktree?: boolean }>()
 const s = computed(() => props.stat)
@@ -23,35 +22,17 @@ const tip = computed(() => {
   return parts.filter(Boolean).join(', ')
 })
 
-function lazy<T>(url: string, want: () => boolean, extra?: Record<string, string>) {
-  const data = shallowRef<T>()
-  const loading = ref(false)
-  const failed = ref(false)
-  let seq = 0
-  async function load() {
-    if (!want()) return
-    const mine = ++seq
-    loading.value = true
-    failed.value = false
-    try {
-      const r = await $fetch<T>(url, { query: { cwd: props.cwd, ...extra } })
-      if (mine === seq) data.value = r
-    } catch {
-      if (mine === seq) {
-        failed.value = true
-        data.value = undefined
-      }
-    } finally {
-      if (mine === seq) loading.value = false
-    }
-  }
-  return { data, loading, failed, load }
-}
 const wantCommits = computed(() => !!props.worktree || !!s.value?.ahead)
-const fl = lazy<GitFileStat[]>('/api/git-status/files', () => !!s.value?.files)
-const c = lazy<GitCommit[]>('/api/git-status/commits', () => wantCommits.value)
-const b = lazy<GitCommit[]>('/api/git-status/commits', () => !!s.value?.behind, { behind: '1' })
-const files = fl.data
+const c = lazyFetch<GitCommit[]>(
+  '/api/git-status/commits',
+  () => ({ cwd: props.cwd }),
+  () => wantCommits.value,
+)
+const b = lazyFetch<GitCommit[]>(
+  '/api/git-status/commits',
+  () => ({ cwd: props.cwd, behind: '1' }),
+  () => !!s.value?.behind,
+)
 const groups = computed(() => {
   const v = s.value
   const g = []
@@ -87,24 +68,8 @@ const groups = computed(() => {
 })
 function load(open: boolean) {
   if (!open) return
-  void fl.load()
   void c.load()
   void b.load()
-}
-const diff = ref<{ path: string; rows?: DiffRow[]; failed?: boolean }>()
-async function loadDiff(open: boolean, path: string) {
-  if (!open) return
-  diff.value = { path }
-  try {
-    const r = await $fetch<{ diff: string }>('/api/git-status/diff', { query: { cwd: props.cwd, path } })
-    if (diff.value?.path === path) diff.value = { path, rows: unifiedRows(r.diff) }
-  } catch {
-    if (diff.value?.path === path) diff.value = { path, failed: true }
-  }
-}
-const split = (p: string) => {
-  const i = p.lastIndexOf('/')
-  return { dir: p.slice(0, i + 1), name: p.slice(i + 1) }
 }
 </script>
 
@@ -168,52 +133,33 @@ const split = (p: string) => {
           <p v-else-if="g.loading && !g.list" class="p-1 text-muted">Loading…</p>
           <p v-else-if="g.list && !g.list.length" class="p-1 text-muted">No commits.</p>
           <ul v-else-if="g.list" class="flex flex-col">
-            <li v-for="k in g.list" :key="k.sha" class="flex items-center gap-2 rounded-sm p-1" :title="k.author">
-              <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
-              <span class="min-w-0 flex-1 truncate">{{ k.subject }}</span>
-              <ChatTime :at="k.at" class="shrink-0" />
+            <li v-for="k in g.list" :key="k.sha">
+              <UPopover :content="{ side: 'right', align: 'start' }">
+                <button
+                  type="button"
+                  class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated"
+                  :title="k.author"
+                >
+                  <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
+                  <span class="min-w-0 flex-1 truncate">{{ k.subject }}</span>
+                  <ChatTime :at="k.at" class="shrink-0" />
+                </button>
+                <template #content>
+                  <div class="flex max-h-[70dvh] w-80 max-w-sm flex-col gap-2 overflow-y-auto p-2 text-xs" @click.stop>
+                    <p class="flex items-start gap-2 p-1 break-all">
+                      <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
+                      <span class="font-medium text-highlighted">{{ k.subject }}</span>
+                    </p>
+                    <GitFiles :cwd="cwd" :sha="k.sha" />
+                  </div>
+                </template>
+              </UPopover>
             </li>
             <li v-if="g.more > 0" class="p-1 text-muted">+{{ g.more }} more</li>
           </ul>
         </div>
         <USeparator v-if="(branch || groups.length) && s?.files" />
-        <template v-if="s?.files">
-          <p v-if="fl.failed.value" class="p-1 text-error" role="alert">Couldn't load changed files.</p>
-          <p v-else-if="fl.loading.value && !files" class="p-1 text-muted">Loading…</p>
-          <p v-else-if="files && !files.length" class="p-1 text-muted">No changes.</p>
-          <ul v-else-if="files" class="flex flex-col">
-            <li v-for="f in files" :key="f.path">
-              <UPopover :content="{ side: 'right', align: 'start' }" @update:open="loadDiff($event, f.path)">
-                <button
-                  type="button"
-                  class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated"
-                  :title="f.path"
-                >
-                  <span class="min-w-0 flex-1 truncate" dir="rtl">
-                    <bdi
-                      ><span class="text-muted">{{ split(f.path).dir }}</span
-                      ><span class="font-medium text-highlighted">{{ split(f.path).name }}</span></bdi
-                    >
-                  </span>
-                  <span v-if="f.untracked" class="shrink-0 text-muted">untracked</span>
-                  <span v-else-if="f.binary" class="shrink-0 text-muted">binary</span>
-                  <span v-else class="inline-flex shrink-0 gap-1 tabular-nums">
-                    <span v-if="f.added" class="text-success">+{{ f.added }}</span>
-                    <span v-if="f.removed" class="text-error">−{{ f.removed }}</span>
-                  </span>
-                </button>
-                <template #content>
-                  <div class="max-h-[70dvh] w-[min(48rem,90vw)] overflow-auto p-2 text-xs" @click.stop>
-                    <p v-if="diff?.failed" class="p-1 text-error" role="alert">Couldn't load the diff.</p>
-                    <p v-else-if="!diff?.rows" class="p-1 text-muted">Loading…</p>
-                    <p v-else-if="!diff.rows.length" class="p-1 text-muted">No text diff.</p>
-                    <ChatToolBlocks v-else :blocks="[{ kind: 'diff', label: f.path, rows: diff.rows }]" />
-                  </div>
-                </template>
-              </UPopover>
-            </li>
-          </ul>
-        </template>
+        <GitFiles v-if="s?.files" :cwd="cwd" />
       </div>
     </template>
   </UPopover>

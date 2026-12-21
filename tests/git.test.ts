@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest'
 import {
   addWorktree,
   checkBranch,
+  commitFiles,
   diffFiles,
   diffStat,
   fetchAll,
+  fileDiff,
   GitExec,
   isMerged,
   isWorktreeOf,
@@ -191,6 +193,76 @@ describe('diffFiles', () => {
     g.on('ls-files', ok())
     g.on('rev-list', fail())
     expect(await go(diffFiles('/r'))).toBeUndefined()
+  })
+})
+
+describe('commitFiles', () => {
+  it('runs show --numstat for the sha; parses and sorts', async () => {
+    const { g, go } = fake()
+    g.on('show', ok('1\t0\tb.txt\0-\t-\ta.bin\0'))
+    expect(await go(commitFiles('/r', 'abc1234'))).toEqual([
+      { path: 'a.bin', added: 0, removed: 0, binary: true },
+      { path: 'b.txt', added: 1, removed: 0 },
+    ])
+    expect(g.calls[0]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/r',
+      'show',
+      '--format=',
+      '--numstat',
+      '-z',
+      '--no-renames',
+      'abc1234',
+      '--',
+    ])
+  })
+  it('undefined on git failure', async () => {
+    const { g, go } = fake()
+    g.on('show', fail())
+    expect(await go(commitFiles('/r', 'abc1234'))).toBeUndefined()
+  })
+  it('invalid sha: undefined, git never called', async () => {
+    const { g, go } = fake()
+    for (const s of ['--output=x', 'HEAD']) expect(await go(commitFiles('/r', s))).toBeUndefined()
+    expect(g.calls).toEqual([])
+  })
+})
+
+describe('fileDiff', () => {
+  it('with sha sends show args', async () => {
+    const { g, go } = fake()
+    g.on('show', ok('d'))
+    expect(await go(fileDiff('/r', { path: 'a.txt', added: 1, removed: 0 }, 'abc1234'))).toBe('d')
+    expect(g.calls[0]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/r',
+      'show',
+      '--format=',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-renames',
+      'abc1234',
+      '--',
+      'a.txt',
+    ])
+  })
+  it('without sha still diffs against HEAD', async () => {
+    const { g, go } = fake()
+    g.on('diff', ok('d'))
+    await go(fileDiff('/r', { path: 'a.txt', added: 1, removed: 0 }))
+    expect(g.calls[0]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/r',
+      'diff',
+      '--no-color',
+      '--no-ext-diff',
+      'HEAD',
+      '--',
+      'a.txt',
+    ])
   })
 })
 
