@@ -1,6 +1,6 @@
 import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
-import { mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { DETACHED, type GitCommit, type GitFileStat, type GitStat } from '../../shared/types/project'
 import { BadRequest } from '../services/Errors'
@@ -284,6 +284,35 @@ export const fetchAll = (cwds: string[]): Effect.Effect<void> =>
   Effect.forEach(cwds, (c) => git(['-C', c, 'fetch', '--quiet'], undefined, 30000, NET_ENV), {
     concurrency: 4,
     discard: true,
+  })
+
+/** The merge or rebase in progress in `cwd`, if any (ref files, or rebase-merge / rebase-apply dirs). */
+const inProgress = (cwd: string): Effect.Effect<'merge' | 'rebase' | undefined> =>
+  Effect.gen(function* () {
+    const has = (ref: string) => git(['-C', cwd, 'rev-parse', '--verify', '--quiet', ref], undefined, 5000)
+    if ((yield* has('REBASE_HEAD')).ok) return 'rebase'
+    for (const d of ['rebase-merge', 'rebase-apply']) {
+      const r = yield* git(['-C', cwd, 'rev-parse', '--git-path', d], undefined, 5000)
+      if (r.ok && existsSync(resolve(cwd, r.out.trim()))) return 'rebase'
+    }
+    if ((yield* has('MERGE_HEAD')).ok) return 'merge'
+  })
+
+/** `git push` / `git pull --no-edit` (non-interactive, 120 s); git's stderr becomes the error message. A pull is refused while a merge or rebase is in progress; a failed pull aborts the merge or rebase it started. */
+export const syncBranch = (cwd: string, op: 'push' | 'pull'): Effect.Effect<void, BadRequest> =>
+  Effect.gen(function* () {
+    if (op === 'pull' && (yield* inProgress(cwd)))
+      return yield* new BadRequest({ message: 'A merge or rebase is in progress.' })
+    const r = yield* git(['-C', cwd, ...(op === 'push' ? ['push'] : ['pull', '--no-edit'])], undefined, 120_000, {
+      ...NET_ENV,
+      GIT_EDITOR: 'true',
+    })
+    if (r.ok) return
+    if (op === 'pull') {
+      const p = yield* inProgress(cwd)
+      if (p) yield* git(['-C', cwd, p, '--abort'], undefined, 30000)
+    }
+    return yield* new BadRequest({ message: r.err || `git ${op} failed` })
   })
 
 /** Unified diff of one changed file vs HEAD (untracked: vs /dev/null), or of commit `sha` (`git show`); `path` must come from `diffFiles(cwd)` / `commitFiles(cwd, sha)`. Undefined on git failure. */

@@ -44,6 +44,7 @@ const groups = computed(() => {
       cls: 'text-info',
       title: v?.ahead ? `${plural(v.ahead, 'commit')} ahead` : '',
       note: props.worktree ? 'Not on main' : '',
+      op: v?.ahead ? ('push' as const) : undefined,
       list,
       failed: c.failed.value,
       loading: c.loading.value,
@@ -58,6 +59,7 @@ const groups = computed(() => {
       cls: 'text-warning',
       title: `${plural(v.behind, 'commit')} behind`,
       note: '',
+      op: 'pull' as const,
       list,
       failed: b.failed.value,
       loading: b.loading.value,
@@ -66,6 +68,20 @@ const groups = computed(() => {
   }
   return g
 })
+const toast = useToast()
+const busy = ref<'push' | 'pull' | null>(null)
+async function run(op: 'push' | 'pull') {
+  busy.value = op
+  try {
+    await $fetch('/api/git-status/sync', { method: 'POST', body: { cwd: props.cwd, op } })
+    await useProjects().refreshGit()
+    await Promise.all([c.load(), b.load()])
+  } catch (e) {
+    toast.add({ title: apiError(e, `Could not ${op}.`).message, color: 'error' })
+  } finally {
+    busy.value = null
+  }
+}
 function load(open: boolean) {
   if (!open) return
   void c.load()
@@ -125,9 +141,26 @@ function load(open: boolean) {
         </p>
         <USeparator v-if="branch && groups.length" />
         <div v-for="g in groups" :key="g.key" class="flex flex-col gap-1">
-          <p v-if="g.title" class="flex items-center gap-1 p-1" :class="g.cls">
+          <UButton
+            v-if="g.op"
+            variant="ghost"
+            size="xs"
+            color="neutral"
+            :class="g.cls"
+            class="self-start"
+            :icon="g.icon"
+            :label="
+              g.op === 'push' ? `Push ${plural(s?.ahead ?? 0, 'commit')}` : `Pull ${plural(s?.behind ?? 0, 'commit')}`
+            "
+            :loading="busy === g.op"
+            :disabled="!!busy || (g.op === 'push' && !!s?.behind)"
+            :title="g.op === 'push' && s?.behind ? 'Pull first' : undefined"
+            @click="run(g.op)"
+          />
+          <p v-else-if="g.title" class="flex items-center gap-1 p-1" :class="g.cls">
             <UIcon :name="g.icon" class="size-3" aria-hidden="true" />{{ g.title }}
           </p>
+          <p v-if="g.op === 'push' && s?.behind" class="px-1 text-xs text-muted">Pull first</p>
           <p v-if="g.note" class="p-1 text-muted">{{ g.note }}</p>
           <p v-if="g.failed" class="p-1 text-error" role="alert">Couldn't load commits.</p>
           <p v-else-if="g.loading && !g.list" class="p-1 text-muted">Loading…</p>

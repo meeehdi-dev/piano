@@ -21,6 +21,7 @@ import {
   parseNumstat,
   parseWorktrees,
   recentCommits,
+  syncBranch,
 } from '../server/utils/git'
 import { fakeGit } from './fake-git'
 
@@ -380,5 +381,58 @@ describe('fetchAll', () => {
       GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
       GCM_INTERACTIVE: 'never',
     })
+  })
+})
+
+describe('syncBranch', () => {
+  const env = {
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_SSH_COMMAND: 'ssh -o BatchMode=yes',
+    GCM_INTERACTIVE: 'never',
+    GIT_EDITOR: 'true',
+  }
+  it('runs push and pull non-interactively', async () => {
+    const { g, go } = fake()
+    g.on('push', ok())
+    g.on('pull', ok())
+    await go(syncBranch('/r', 'push'))
+    await go(syncBranch('/r', 'pull'))
+    const sync = g.calls.filter((c) => c.args.includes('push') || c.args.includes('pull'))
+    expect(sync.map((c) => c.args)).toEqual([
+      ['-C', '/r', 'push'],
+      ['-C', '/r', 'pull', '--no-edit'],
+    ])
+    expect(sync.every((c) => JSON.stringify(c.env) === JSON.stringify(env))).toBe(true)
+  })
+  it('stderr becomes the BadRequest message; empty stderr gets a default', async () => {
+    const { g, bad } = fake()
+    g.on('push', fail('rejected'), fail(''))
+    expect((await bad(syncBranch('/r', 'push'))).message).toBe('rejected')
+    expect((await bad(syncBranch('/r', 'push'))).message).toBe('git push failed')
+    expect(g.keys()).toEqual(['push', 'push'])
+  })
+  it('aborts a failed pull only when a rebase or merge is in progress', async () => {
+    const { g, bad } = fake()
+    g.on('pull', fail('conflict'))
+    g.on('rev-parse', fail(''))
+    expect((await bad(syncBranch('/r', 'pull'))).message).toBe('conflict')
+    expect(g.keys().some((k) => k.includes('abort'))).toBe(false)
+    // first call is the pre-pull check (clean), the next one sees state the pull left behind
+    g.on('rev-parse --verify --quiet REBASE_HEAD', fail(''), ok())
+    g.on('rebase', ok())
+    await bad(syncBranch('/r', 'pull'))
+    expect(g.keys().at(-1)).toBe('rebase --abort')
+    g.on('rev-parse --verify --quiet REBASE_HEAD', fail(''))
+    g.on('rev-parse --verify --quiet MERGE_HEAD', fail(''), ok())
+    g.on('merge', ok())
+    await bad(syncBranch('/r', 'pull'))
+    expect(g.keys().at(-1)).toBe('merge --abort')
+  })
+  it('refuses a pull while a merge or rebase is already in progress', async () => {
+    const { g, bad } = fake()
+    g.on('rev-parse', fail(''))
+    g.on('rev-parse --verify --quiet MERGE_HEAD', ok())
+    expect((await bad(syncBranch('/r', 'pull'))).message).toBe('A merge or rebase is in progress.')
+    expect(g.keys().some((k) => k.startsWith('pull') || k.includes('abort'))).toBe(false)
   })
 })
