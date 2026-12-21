@@ -241,7 +241,7 @@ const send = async () => {
     if (m.code !== 'cancelled') toast.add({ title: m.message, color: 'error' })
   }
 }
-// Like pi's Esc: queued texts come back into the composer.
+// Like pi's Esc (Stop button, or Esc with an empty queue): queued texts come back into the composer.
 const stop = async () => {
   try {
     const r = await $fetch<{ cleared: string[]; killed?: true }>(`/api/chats/${id.value}/abort`, { method: 'POST' })
@@ -295,10 +295,10 @@ const newChat = () => {
   const c = chats.value.find((x) => x.id === id.value)
   void navigateTo(c ? newChatPath(c) : '/')
 }
-// Esc stops the run like pi, unless it's closing an open modal/popover or cancelling IME composition.
+// Esc first takes back queued messages (no abort); with no queue it stops the run (owner's deliberate exception to pi). Skipped when it's closing an open modal/popover or cancelling IME composition.
 const onEsc = (e: KeyboardEvent) => {
   if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) {
-    void stop()
+    void (rows.value.some((r) => r.queued && !r.moved) ? restore() : stop())
   }
 }
 // Ctrl+D archives (closes) the chat; like pi, only when the composer is empty, else it stays forward-delete.
