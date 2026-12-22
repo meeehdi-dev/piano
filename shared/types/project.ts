@@ -39,6 +39,12 @@ export interface DirListing {
 /** `branch` of a worktree or checkout with a detached HEAD (the space makes it an invalid git ref name). */
 export const DETACHED = '(detached HEAD)'
 
+/** GET /api/git-status/branches: one local branch; `worktree` = a different worktree has it open. */
+export interface GitBranch {
+  name: string
+  current?: true
+  worktree?: true
+}
 /** GET /api/git-status: uncommitted change counts per cwd (display only). */
 export interface GitStat {
   files: number

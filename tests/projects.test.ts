@@ -187,6 +187,17 @@ describe('cwds / byCwd', () => {
     expect(rows(s)).toEqual([])
   })
 
+  it('forget drops the cached list, so the new head shows at once', async () => {
+    const s = setup()
+    const repo = s.folder('repo', true)
+    await go(s.p.create({ path: repo }))
+    await go(s.p.cwds())
+    s.fake.on('worktree list', { out: `worktree ${repo}\nHEAD abc\nbranch refs/heads/next\n` })
+    expect((await go(s.p.cwds()))[0]!.head).toBe('main')
+    await go(s.p.forget(repo))
+    expect((await go(s.p.cwds()))[0]!.head).toBe('next')
+  })
+
   it('updates the stored branch when a live worktree changes branch', async () => {
     const s = setup(true)
     const repo = s.folder('repo', true)

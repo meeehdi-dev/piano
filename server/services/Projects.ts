@@ -155,6 +155,11 @@ export const makeProjects = (
 
   return {
     rememberWorktree,
+    /** Drops the cached worktree list and branches of `project`. */
+    forget: (project: string) =>
+      Effect.sync(() => {
+        wtCache.delete(project)
+      }),
     /** Every registered git project and its worktrees (display / trust boundary for git routes; non-git projects are never listed). */
     cwds,
 

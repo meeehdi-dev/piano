@@ -905,6 +905,75 @@ describe('Chats: closeWorktreeAt', () => {
   })
 })
 
+describe('Chats: switchBranch', () => {
+  const setup = async () => {
+    const r = rig()
+    const repo = mkRepo(r.dir, r.fake)
+    await go(r.projects.create({ path: repo, name: 'P' }))
+    r.fake.on('for-each-ref', { out: 'main\0*\0\nfeat\0 \0\n' })
+    r.fake.on('diff HEAD', {})
+    r.fake.on('ls-files', {})
+    r.fake.on('switch', {})
+    const switched = () => r.fake.keys().filter((k) => k.startsWith('switch '))
+    const lists = () => r.fake.keys().filter((k) => k.startsWith('worktree list')).length
+    return { ...r, repo, switched, lists }
+  }
+
+  it('400 for an unknown folder and a worktree', async () => {
+    const r = await setup()
+    const wt = join(r.dir, 'live-wt')
+    mkdirSync(wt)
+    r.fake.worktrees.push({ repo: r.repo, path: wt, branch: 'feat' })
+    for (const cwd of ['/nope', undefined, wt])
+      expect(await fail(r.chats.switchBranch(cwd, 'feat'))).toMatchObject({ _tag: 'BadRequest' })
+    expect(r.switched()).toEqual([])
+  })
+
+  it('409 while a chat in the folder runs; no switch call', async () => {
+    const r = await setup()
+    r.chatFile('r1', BASIC, r.repo)
+    await go(r.chats.send('r1', body('hold')))
+    expect(await fail(r.chats.switchBranch(r.repo, 'feat'))).toMatchObject({
+      _tag: 'Conflict',
+      message: 'A chat in this folder is in use',
+    })
+    expect(r.switched()).toEqual([])
+    await r.close()
+  })
+
+  it('409 while a chat in the folder waits for input; no switch call', async () => {
+    const r = await setup()
+    const file = r.chatFile('r1', BASIC, r.repo)
+    await Effect.runPromise(r.chats.send('r1', body('dialog')))
+    await until(() => !!r.pi.live(file).dialogs.length)
+    expect((await go(r.chats.list())).find((c) => c.id === 'r1')!.status).toBe('blocked')
+    expect(await fail(r.chats.switchBranch(r.repo, 'feat'))).toMatchObject({
+      _tag: 'Conflict',
+      message: 'A chat in this folder is in use',
+    })
+    expect(r.switched()).toEqual([])
+    await r.close()
+  })
+
+  it('an idle chat permits the switch; the cache is cleared after success and failure', async () => {
+    const r = await setup()
+    r.chatFile('r1', BASIC, r.repo)
+    for (const [answer, result] of [
+      [{}, { ok: true }],
+      [{ ok: false, err: 'hook failed' }, { message: 'hook failed' }],
+    ] as const) {
+      r.fake.on('switch', answer)
+      await go(r.projects.cwds())
+      const before = r.lists()
+      expect(await go(r.chats.switchBranch(r.repo, 'feat').pipe(Effect.catch(Effect.succeed)))).toMatchObject(result)
+      expect(r.lists()).toBe(before)
+      await go(r.projects.cwds())
+      expect(r.lists()).toBe(before + 1)
+    }
+    expect(r.switched()).toHaveLength(2)
+  })
+})
+
 describe('Chats: close worktree', () => {
   const setup = async () => {
     const r = rig()

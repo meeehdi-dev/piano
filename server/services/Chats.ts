@@ -41,6 +41,7 @@ import {
   isWorktreeOf,
   listWorktrees,
   removeWorktree,
+  switchBranch as gitSwitch,
 } from '../utils/git'
 import { Sessions } from './Sessions'
 
@@ -1071,6 +1072,20 @@ export const makeChats = (d: MakeChatsDeps) => {
       return branchKept ? { branchKept } : {}
     })
 
+  /** Switch the branch of a project's main checkout: refused while one of its chats runs or waits for input. */
+  const switchBranch = (cwd: unknown, branch: unknown) =>
+    Effect.gen(function* () {
+      const k = yield* knownRepo(cwd).pipe(Effect.provideService(Projects, projects))
+      if (k.cwd !== k.project) return yield* new BadRequest({ message: 'Only the main checkout can switch branches' })
+      const busy = (yield* list(k.project)).some(
+        (c) => c.cwd === k.cwd && (c.status === 'running' || c.status === 'blocked'),
+      )
+      if (busy) return yield* new Conflict({ message: 'A chat in this folder is in use' })
+      // also after an error: a failed post-checkout hook exits 1 with the branch already changed
+      yield* withGit(gitSwitch(k.cwd, branch)).pipe(Effect.ensuring(projects.forget(k.project)))
+      return { ok: true as const }
+    })
+
   /** Close a worktree chat: remove the (merged, clean) worktree, delete its branch, fork the chat into the repo. `discard` skips the merged check and forces both removals. */
   const closeWorktree = (id: string, discard = false, trashAll = false) =>
     Effect.gen(function* () {
@@ -1255,6 +1270,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     moveToWorktree,
     closeWorktree,
     closeWorktreeAt,
+    switchBranch,
     moveTo,
     edit,
     suggest,

@@ -2,7 +2,7 @@ import { Context, Effect } from 'effect'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { DETACHED, type GitCommit, type GitFileStat, type GitStat } from '../../shared/types/project'
+import { DETACHED, type GitBranch, type GitCommit, type GitFileStat, type GitStat } from '../../shared/types/project'
 import { BadRequest } from '../services/Errors'
 
 export interface ExecResult {
@@ -313,6 +313,60 @@ export const syncBranch = (cwd: string, op: 'push' | 'pull'): Effect.Effect<void
       if (p) yield* git(['-C', cwd, p, '--abort'], undefined, 30000)
     }
     return yield* new BadRequest({ message: r.err || `git ${op} failed` })
+  })
+
+/** Local branches, newest commit first. Any git failure => undefined. */
+export const listBranches = (cwd: string): Effect.Effect<GitBranch[] | undefined> =>
+  git(
+    [
+      '--no-optional-locks',
+      '-C',
+      cwd,
+      'for-each-ref',
+      '--sort=-committerdate',
+      // not `refname:short`: it changes the name when a tag has the same one
+      '--format=%(refname:lstrip=2)%00%(HEAD)%00%(worktreepath)',
+      'refs/heads',
+    ],
+    undefined,
+    5000,
+  ).pipe(
+    Effect.map((r) =>
+      r.ok
+        ? r.out
+            .split('\n')
+            .filter(Boolean)
+            .map((l): GitBranch => {
+              const [name = '', head, path] = l.split('\0')
+              return { name, ...(head === '*' ? { current: true } : path ? { worktree: true } : {}) }
+            })
+        : undefined,
+    ),
+  )
+
+/** `git switch` to an existing local branch of a clean checkout that loses no commits; git's stderr becomes the error message. */
+export const switchBranch = (cwd: string, branch: unknown): Effect.Effect<void, BadRequest> =>
+  Effect.gen(function* () {
+    const no = (message: string) => new BadRequest({ message })
+    if (typeof branch !== 'string' || branch.startsWith('-')) return yield* no('Invalid branch name')
+    const all = yield* listBranches(cwd)
+    if (!all) return yield* no('git for-each-ref failed')
+    const b = all.find((x) => x.name === branch)
+    if (!b) return yield* no('Unknown branch')
+    if (b.current) return yield* no(`Already on ${branch}`)
+    if (b.worktree) return yield* no(`Branch ${branch} is open in another worktree`)
+    const stat = yield* diffStat(cwd)
+    if (!stat) return yield* no('git status failed')
+    if (stat.files) return yield* no('There are changed files')
+    if (!all.some((x) => x.current) && !(yield* isMerged(cwd, DETACHED, undefined)))
+      return yield* no('The detached HEAD has commits that no branch, tag or remote contains')
+    const r = yield* git(
+      ['-C', cwd, 'switch', '--no-guess', '--no-overwrite-ignore', branch],
+      undefined,
+      120_000,
+      NET_ENV,
+    )
+    if (!r.ok) return yield* no(r.err || 'git switch failed')
   })
 
 /** Unified diff of one changed file vs HEAD (untracked: vs /dev/null), or of commit `sha` (`git show`); `path` must come from `diffFiles(cwd)` / `commitFiles(cwd, sha)`. Undefined on git failure. */

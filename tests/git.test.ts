@@ -15,12 +15,14 @@ import {
   GitExec,
   isMerged,
   isWorktreeOf,
+  listBranches,
   listWorktrees,
   mainBranch,
   numstatFiles,
   parseNumstat,
   parseWorktrees,
   recentCommits,
+  switchBranch,
   syncBranch,
 } from '../server/utils/git'
 import { fakeGit } from './fake-git'
@@ -434,5 +436,77 @@ describe('syncBranch', () => {
     g.on('rev-parse --verify --quiet MERGE_HEAD', ok())
     expect((await bad(syncBranch('/r', 'pull'))).message).toBe('A merge or rebase is in progress.')
     expect(g.keys().some((k) => k.startsWith('pull') || k.includes('abort'))).toBe(false)
+  })
+})
+
+describe('listBranches / switchBranch', () => {
+  const rows = 'main\0*\0/r\nfeat/x\0 \0\nwt\0 \0/w\n'
+  /** Clean tree on a branch; `over` replaces answers. */
+  const clean = (over: Record<string, { ok?: boolean; out?: string; err?: string }> = {}) => {
+    const f = fake()
+    const answers = { 'for-each-ref': ok(rows), 'diff HEAD': ok(), 'ls-files': ok(), switch: ok(), ...over }
+    for (const [k, a] of Object.entries(answers)) f.g.on(k, a)
+    const switched = () => f.g.calls.filter((c) => c.args.includes('switch'))
+    return { ...f, switched }
+  }
+
+  it('reads the current, worktree and feat/x rows; a git failure gives undefined', async () => {
+    const { g, go } = clean()
+    expect(await go(listBranches('/r'))).toEqual([
+      { name: 'main', current: true },
+      { name: 'feat/x' },
+      { name: 'wt', worktree: true },
+    ])
+    expect(g.calls[0]!.args).toEqual([
+      '--no-optional-locks',
+      '-C',
+      '/r',
+      'for-each-ref',
+      '--sort=-committerdate',
+      '--format=%(refname:lstrip=2)%00%(HEAD)%00%(worktreepath)',
+      'refs/heads',
+    ])
+    g.on('for-each-ref', fail())
+    expect(await go(listBranches('/r'))).toBeUndefined()
+  })
+
+  it('switches with the exact arguments', async () => {
+    const { go, switched } = clean()
+    await go(switchBranch('/r', 'feat/x'))
+    expect(switched().map((c) => c.args)).toEqual([
+      ['-C', '/r', 'switch', '--no-guess', '--no-overwrite-ignore', 'feat/x'],
+    ])
+    expect(switched()[0]!.env).toMatchObject({ GIT_TERMINAL_PROMPT: '0' })
+  })
+
+  it.each([
+    ['an option', '-x', {}],
+    ['a non-string', 42, {}],
+    ['an unknown name', 'nope', {}],
+    ['the current branch', 'main', {}],
+    ['a worktree branch', 'wt', {}],
+    ['a failed branch list', 'feat/x', { 'for-each-ref': fail() }],
+    ['a dirty tree', 'feat/x', { 'ls-files': ok('new.txt\0') }],
+    ['a failed status', 'feat/x', { 'diff HEAD': fail() }],
+    [
+      'a detached HEAD with lost commits',
+      'feat/x',
+      { 'for-each-ref': ok('feat/x\0 \0\n'), 'rev-list --count': ok('1\n') },
+    ],
+  ])('refuses %s without a switch call', async (_, name, over) => {
+    const { bad, switched } = clean(over)
+    expect((await bad(switchBranch('/r', name)))._tag).toBe('BadRequest')
+    expect(switched()).toEqual([])
+  })
+
+  it('switches from a detached HEAD whose commits are on a ref', async () => {
+    const { go, switched } = clean({ 'for-each-ref': ok('feat/x\0 \0\n'), 'rev-list --count': ok('0\n') })
+    await go(switchBranch('/r', 'feat/x'))
+    expect(switched()).toHaveLength(1)
+  })
+
+  it("git's stderr becomes the message", async () => {
+    const { bad } = clean({ switch: fail('error: would overwrite .env') })
+    expect((await bad(switchBranch('/r', 'feat/x'))).message).toBe('error: would overwrite .env')
   })
 })

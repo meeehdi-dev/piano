@@ -68,19 +68,27 @@ const groups = computed(() => {
   }
   return g
 })
+async function reload() {
+  await useProjects().refreshGit()
+  await Promise.all([c.load(), b.load()])
+}
 const toast = useToast()
 const busy = ref<'push' | 'pull' | null>(null)
 async function run(op: 'push' | 'pull') {
   busy.value = op
   try {
     await $fetch('/api/git-status/sync', { method: 'POST', body: { cwd: props.cwd, op } })
-    await useProjects().refreshGit()
-    await Promise.all([c.load(), b.load()])
+    await reload()
   } catch (e) {
     toast.add({ title: apiError(e, `Could not ${op}.`).message, color: 'error' })
   } finally {
     busy.value = null
   }
+}
+function switched(ok: boolean, close?: () => void) {
+  if (ok) close?.()
+  // also after an error: a failed post-checkout hook leaves the branch changed
+  void reload()
 }
 function load(open: boolean) {
   if (!open) return
@@ -127,7 +135,31 @@ function load(open: boolean) {
     </button>
     <template #content>
       <div class="flex max-h-[60dvh] w-80 max-w-sm flex-col gap-2 overflow-y-auto p-2 text-xs" @click.stop>
-        <p v-if="branch" class="flex items-start gap-1.5 p-1 break-all">
+        <UPopover v-if="branch && !worktree && stat && !stat.files" :content="{ side: 'right', align: 'start' }">
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-start gap-1.5 rounded-sm p-1 text-start break-all hover:bg-elevated"
+            title="Switch branch"
+          >
+            <UIcon
+              :name="detached ? 'i-lucide-git-commit-horizontal' : 'i-lucide-git-branch'"
+              class="mt-0.5 size-3 shrink-0"
+              :class="s?.merged && 'text-primary'"
+              aria-hidden="true"
+            />
+            <span class="min-w-0 flex-1"
+              ><span class="font-medium text-highlighted">{{ detached ? what : branch }}</span
+              ><span v-if="s?.merged" class="text-primary"> · merged</span></span
+            >
+            <UIcon name="i-lucide-chevron-right" class="mt-0.5 size-3 shrink-0 text-muted" aria-hidden="true" />
+          </button>
+          <template #content="{ close }">
+            <div class="max-h-[70dvh] w-64 max-w-sm overflow-y-auto p-2 text-xs" @click.stop>
+              <GitBranches :cwd="cwd" @done="switched($event, close)" />
+            </div>
+          </template>
+        </UPopover>
+        <p v-else-if="branch" class="flex items-start gap-1.5 p-1 break-all">
           <UIcon
             :name="detached ? 'i-lucide-git-commit-horizontal' : 'i-lucide-git-branch'"
             class="mt-0.5 size-3 shrink-0"
