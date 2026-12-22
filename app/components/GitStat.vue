@@ -42,7 +42,6 @@ const groups = computed(() => {
       key: 'ahead',
       icon: 'i-lucide-arrow-up',
       cls: 'text-info',
-      title: v?.ahead ? `${plural(v.ahead, 'commit')} ahead` : '',
       note: props.worktree ? 'Not on main' : '',
       op: v?.ahead ? ('push' as const) : undefined,
       list,
@@ -57,7 +56,6 @@ const groups = computed(() => {
       key: 'behind',
       icon: 'i-lucide-arrow-down',
       cls: 'text-warning',
-      title: `${plural(v.behind, 'commit')} behind`,
       note: '',
       op: 'pull' as const,
       list,
@@ -135,10 +133,13 @@ function load(open: boolean) {
     </button>
     <template #content>
       <div class="flex max-h-[60dvh] w-80 max-w-sm flex-col gap-2 overflow-y-auto p-2 text-xs" @click.stop>
-        <UPopover v-if="branch && !worktree && stat && !stat.files" :content="{ side: 'right', align: 'start' }">
+        <UPopover
+          v-if="branch && !worktree && stat && !stat.files"
+          :content="{ side: 'right', align: 'start', alignOffset: -8 }"
+        >
           <button
             type="button"
-            class="flex w-full cursor-pointer items-start gap-1.5 rounded-sm p-1 text-start break-all hover:bg-elevated"
+            class="flex w-full cursor-pointer items-start gap-1.5 rounded-sm p-1 text-start break-all hover:bg-elevated data-[state=open]:bg-elevated"
             title="Switch branch"
           >
             <UIcon
@@ -154,7 +155,10 @@ function load(open: boolean) {
             <UIcon name="i-lucide-chevron-right" class="mt-0.5 size-3 shrink-0 text-muted" aria-hidden="true" />
           </button>
           <template #content="{ close }">
-            <div class="max-h-[70dvh] w-64 max-w-sm overflow-y-auto p-2 text-xs" @click.stop>
+            <div
+              class="max-h-(--reka-popover-content-available-height) w-64 max-w-sm overflow-y-auto p-2 text-xs"
+              @click.stop
+            >
               <GitBranches :cwd="cwd" @done="switched($event, close)" />
             </div>
           </template>
@@ -178,8 +182,9 @@ function load(open: boolean) {
             variant="ghost"
             size="xs"
             color="neutral"
-            :class="g.cls"
-            class="self-start"
+            block
+            class="justify-start gap-1.5 rounded-sm p-1 text-highlighted"
+            :ui="{ leadingIcon: `size-3 ${g.cls}` }"
             :icon="g.icon"
             :label="
               g.op === 'push' ? `Push ${plural(s?.ahead ?? 0, 'commit')}` : `Pull ${plural(s?.behind ?? 0, 'commit')}`
@@ -189,9 +194,6 @@ function load(open: boolean) {
             :title="g.op === 'push' && s?.behind ? 'Pull first' : undefined"
             @click="run(g.op)"
           />
-          <p v-else-if="g.title" class="flex items-center gap-1 p-1" :class="g.cls">
-            <UIcon :name="g.icon" class="size-3" aria-hidden="true" />{{ g.title }}
-          </p>
           <p v-if="g.op === 'push' && s?.behind" class="px-1 text-xs text-muted">Pull first</p>
           <p v-if="g.note" class="p-1 text-muted">{{ g.note }}</p>
           <p v-if="g.failed" class="p-1 text-error" role="alert">Couldn't load commits.</p>
@@ -199,10 +201,10 @@ function load(open: boolean) {
           <p v-else-if="g.list && !g.list.length" class="p-1 text-muted">No commits.</p>
           <ul v-else-if="g.list" class="flex flex-col">
             <li v-for="k in g.list" :key="k.sha">
-              <UPopover :content="{ side: 'right', align: 'start' }">
+              <UPopover :content="{ side: 'right', align: 'start', alignOffset: -8 }">
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated"
+                  class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated data-[state=open]:bg-elevated"
                   :title="k.author"
                 >
                   <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
@@ -210,7 +212,10 @@ function load(open: boolean) {
                   <ChatTime :at="k.at" class="shrink-0" />
                 </button>
                 <template #content>
-                  <div class="flex max-h-[70dvh] w-80 max-w-sm flex-col gap-2 overflow-y-auto p-2 text-xs" @click.stop>
+                  <div
+                    class="flex max-h-(--reka-popover-content-available-height) w-80 max-w-sm flex-col gap-2 overflow-y-auto p-2 text-xs"
+                    @click.stop
+                  >
                     <p class="flex items-start gap-2 p-1 break-all">
                       <span class="shrink-0 font-mono text-muted">{{ k.sha.slice(0, 7) }}</span>
                       <span class="font-medium text-highlighted">{{ k.subject }}</span>

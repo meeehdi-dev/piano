@@ -32,10 +32,10 @@ const split = (p: string) => {
   <p v-else-if="files && !files.length" class="p-1 text-muted">No changes.</p>
   <ul v-else-if="files" class="flex flex-col">
     <li v-for="f in files" :key="f.path">
-      <UPopover :content="{ side: 'right', align: 'start' }" @update:open="loadDiff($event, f.path)">
+      <UPopover :content="{ side: 'right', align: 'start', alignOffset: -8 }" @update:open="loadDiff($event, f.path)">
         <button
           type="button"
-          class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated"
+          class="flex w-full cursor-pointer items-center gap-2 rounded-sm p-1 text-start hover:bg-elevated data-[state=open]:bg-elevated"
           :title="f.path"
         >
           <span class="min-w-0 flex-1 truncate" dir="rtl">
@@ -52,11 +52,16 @@ const split = (p: string) => {
           </span>
         </button>
         <template #content>
-          <div class="max-h-[70dvh] w-[min(48rem,90vw)] overflow-auto p-2 text-xs" @click.stop>
+          <div
+            class="max-h-(--reka-popover-content-available-height) w-[min(48rem,90vw)] overflow-auto p-2 text-xs"
+            @click.stop
+          >
             <p v-if="diff?.failed" class="p-1 text-error" role="alert">Couldn't load the diff.</p>
             <p v-else-if="!diff?.rows" class="p-1 text-muted">Loading…</p>
             <p v-else-if="!diff.rows.length" class="p-1 text-muted">No text diff.</p>
-            <ChatToolBlocks v-else :blocks="[{ kind: 'diff', label: f.path, rows: diff.rows }]" />
+            <div v-else class="pt-1">
+              <ChatToolBlocks :blocks="[{ kind: 'diff', label: f.path, rows: diff.rows }]" />
+            </div>
           </div>
         </template>
       </UPopover>
