@@ -6,3 +6,5 @@ allowBuilds:
 # @nuxt/ui's CSS does `@import 'tailwindcss'`; hoist it instead of adding a direct dep.
 publicHoistPattern:
   - tailwindcss
+# Corepack enforces the pin; this keeps pnpm-lock.yaml a single YAML document (tests/deps.test.ts, GitHub and Trivy read it).
+pmOnFail: ignore
