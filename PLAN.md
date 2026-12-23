@@ -37,7 +37,7 @@ Private single-owner agent UI on the owner's Mac. Nuxt 4 + Nuxt UI, Effect v4 on
 
 ## Data model (`DATA_DIR/piano.sqlite`, `MIGRATIONS`)
 ```sql
-project_folder(path TEXT PK, name TEXT NOT NULL, icon TEXT, position INT, git INT NOT NULL)  -- a project = one canonical folder under $HOME; git = git top-level at add time
+project_folder(path TEXT PK, name TEXT NOT NULL, icon TEXT, position INT, git INT NOT NULL)  -- a project = one canonical folder under $HOME; git = git top-level, set at add time, upgraded on read after `git init`
 agent_order(name TEXT PK, position INT NOT NULL)  -- sidebar order of agent files (UI state)
 session_seen(session_id TEXT PK, seen_at INT NOT NULL)
 chat_icon(session_id TEXT PK, icon TEXT NOT NULL)
@@ -152,7 +152,7 @@ Shared types (`shared/types/chat.ts`, `project.ts`; more in Contract): `ChatMess
 5. **Model:** an agent's `model` is only the new-chat picker default (applied through the existing `set_model` path); resumed chats keep their own model.
 
 ### Design
-- **Project** = `project_folder` row: canonical path (realpath, strictly under `$HOME`, not `DATA_DIR`), name (default basename), icon, position, `git` (folder is a git top-level, derived at add time). Git-only features (status badge, files popover, fetch, Move to worktree, Close worktree) only for `git` projects: the server answers 400 (`knownRepoCwd` lists git projects + their worktrees only), the UI hides them. A project's chats = sessions whose cwd is the folder or one of its worktrees. No project folders under `DATA_DIR`, no project `AGENTS.md` block. A folder that is both a project and an agent cwd counts as the project (Chats' existing `taken` rule); Agents refuses a project folder as `cwd` (Agents depends on Projects, never the reverse).
+- **Project** = `project_folder` row: canonical path (realpath, strictly under `$HOME`, not `DATA_DIR`), name (default basename), icon, position, `git` (folder is a git top-level, set at add time, upgraded on read after `git init`). Git-only features (status badge, files popover, fetch, Move to worktree, Close worktree) only for `git` projects: the server answers 400 (`knownRepoCwd` lists git projects + their worktrees only), the UI hides them. A project's chats = sessions whose cwd is the folder or one of its worktrees. No project folders under `DATA_DIR`, no project `AGENTS.md` block. A folder that is both a project and an agent cwd counts as the project (Chats' existing `taken` rule); Agents refuses a project folder as `cwd` (Agents depends on Projects, never the reverse).
 - **Folder picker** creates folders: `POST /api/fs/mkdir { parent, name }` → `{ path }` (parent realpath under `$HOME`; `name` one segment, no `/`, `.`/`..`, NUL, ≤ 255 bytes; must not exist; mode 0755). A deliberate write exception like worktrees.
 - **Agent file** `<agentDir>/agents/<id>.md`, `id` = file stem = `name` (piano's editor enforces it; `^[a-z0-9][a-z0-9-]{0,63}$`). Keys piano manages: `name`, `description`, `mode`, `icon` (lucide), `cwd` (absolute; missing = `DATA_DIR/agents/<id>`, created on first chat), `model` (`provider/modelId`, optionally `:thinking` as the extension passes it to `--model`), `tools`. Every other key and comment line is kept byte-identical (`spliceFrontmatter`). A file that piano cannot parse, or that lacks `name`/`description`, is listed with `error` and is not a sidebar agent (same as the extension skipping it). Sidebar order: piano table `agent_order` (UI state like `chat_active`); unknown names sort after, by name.
 - **Agent chat instructions:** a primary agent's instructions = `<cwd>/AGENTS.md`, which pi loads natively (terminal `pi` there gets the same text); piano passes no `--append-system-prompt` and writes no prompt files. The file body is the subagent-extension prompt only (used when a chat calls the agent through the `subagent` tool). Pooled spawns in an agent's folder get `--tools` when `tools` is set (see Decisions, item 4). Chats stay keyed by cwd, so history is unchanged.
@@ -166,7 +166,7 @@ Shared types (`shared/types/chat.ts`, `project.ts`; more in Contract): `ChatMess
 ```ts
 /** A registered folder. URL id = encodeURIComponent(path). */
 export interface Project { path: string; name: string; icon: string | null; position: number
-  /** Folder is a git top-level (set at add time): git status, worktrees and fetch apply only then. */
+  /** Folder is a git top-level (set at add time, upgraded on read after `git init`): git status, worktrees and fetch apply only then. */
   git: boolean }
 export interface ProjectCreate { path: string; name?: string; icon?: string | null }  // POST /api/projects → Project
 export interface ProjectPatch { name?: string; icon?: string | null }                   // PATCH /api/projects/:id → Project

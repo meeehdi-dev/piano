@@ -1,7 +1,7 @@
 import { Context, Effect, Layer } from 'effect'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, resolve, sep } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import type { Project } from '../../shared/types/project'
 import { AppConfig } from './Config'
 import { Db, type DbError } from './Db'
@@ -28,6 +28,9 @@ interface ProjectRow {
 
 const validName = (n: unknown): n is string => typeof n === 'string' && n.trim().length > 0 && n.trim().length <= 100
 
+/** git = `real` is itself a git top-level (not a subfolder of a repo). */
+const isGitTop = (real: string) => toplevel(real).pipe(Effect.map((top) => !!top && canon(top) === real))
+
 /** Absolute, existing folder strictly under `home` (symlinks resolved), not `dataDir` or anything inside it. Returns the canonical path and whether it is a git top-level. */
 const validateProjectPath = (
   p: unknown,
@@ -47,8 +50,7 @@ const validateProjectPath = (
       if (real === d || real.startsWith(d + sep))
         return yield* new BadRequest({ message: 'The data folder cannot be a project' })
     }
-    const top = yield* toplevel(real)
-    return { path: real, git: !!top && realpathSync(top) === real }
+    return { path: real, git: yield* isGitTop(real) }
   })
 
 /** `project` = the registered project path; `cwd === project` is its main checkout (`head` = its branch), otherwise a worktree (`branch`). */
@@ -74,11 +76,27 @@ export const makeProjects = (
     position: r.position ?? 0,
     git: !!r.git,
   })
-  const rows = () => db.all<ProjectRow>('SELECT * FROM project_folder ORDER BY position, path')
+  /** A folder added before `git init` is stored as git=0: upgrade it on read. `.git` guard: reads are polled. */
+  const refresh = (r: ProjectRow) =>
+    Effect.gen(function* () {
+      if (r.git || !existsSync(join(r.path, '.git')) || !(yield* withGit(isGitTop(r.path)))) return r
+      // a failed write must not fail the read; the next read retries
+      yield* db.run('UPDATE project_folder SET git = 1 WHERE path = ?', r.path).pipe(Effect.ignore)
+      return { ...r, git: 1 }
+    })
+  const rows = () =>
+    db
+      .all<ProjectRow>('SELECT * FROM project_folder ORDER BY position, path')
+      .pipe(Effect.flatMap((rs) => Effect.forEach(rs, refresh, { concurrency: 4 })))
+  const row = (path: string) =>
+    Effect.gen(function* () {
+      const r = yield* db.get<ProjectRow>('SELECT * FROM project_folder WHERE path = ?', path)
+      return r && (yield* refresh(r))
+    })
 
   const get = (path: string): Effect.Effect<Project, NotFound | DbError> =>
     Effect.gen(function* () {
-      const r = yield* db.get<ProjectRow>('SELECT * FROM project_folder WHERE path = ?', path)
+      const r = yield* row(path)
       if (!r) return yield* new NotFound({ message: 'Project not found' })
       return build(r)
     })
@@ -167,11 +185,11 @@ export const makeProjects = (
     byCwd: (cwdIn: string): Effect.Effect<{ project: Project; branch?: string } | undefined, DbError> =>
       Effect.gen(function* () {
         const cwd = resolve(cwdIn)
-        const own = yield* db.get<ProjectRow>('SELECT * FROM project_folder WHERE path = ?', cwd)
+        const own = yield* row(cwd)
         if (own) return { project: build(own) }
         const wt = (yield* cwds()).find((c) => c.cwd === cwd && c.branch)
-        const row = wt && (yield* db.get<ProjectRow>('SELECT * FROM project_folder WHERE path = ?', wt.project))
-        return wt && row ? { project: build(row), branch: wt.branch } : undefined
+        const repo = wt && (yield* row(wt.project))
+        return wt && repo ? { project: build(repo), branch: wt.branch } : undefined
       }),
 
     list: (): Effect.Effect<Project[], DbError> => rows().pipe(Effect.map((rs) => rs.map(build))),

@@ -85,6 +85,28 @@ describe('project path rules', () => {
   })
 })
 
+describe('git init after adding', () => {
+  it('a plain folder becomes git on read; a subfolder of a repo does not', async () => {
+    const s = setup()
+    const repo = s.folder('repo', true)
+    const sub = s.folder('repo/sub')
+    const plain = s.folder('plain')
+    await go(s.p.create({ path: sub }))
+    await go(s.p.create({ path: plain }))
+    const spawned = s.fake.calls.length
+    expect((await go(s.p.get(plain))).git).toBe(false)
+    expect(s.fake.calls.length).toBe(spawned)
+    mkdirSync(join(plain, '.git'))
+    s.fake.repos.add(plain)
+    expect((await go(s.p.byCwd(plain)))?.project.git).toBe(true)
+    expect(s.raw.prepare('SELECT git FROM project_folder WHERE path = ?').get(plain)).toEqual({ git: 1 })
+    expect((await go(s.p.cwds())).map((c) => c.cwd)).toEqual([plain])
+    mkdirSync(join(sub, '.git'))
+    s.fake.on('rev-parse --show-toplevel', { out: `${repo}\n` })
+    expect((await go(s.p.get(sub))).git).toBe(false)
+  })
+})
+
 describe('project CRUD', () => {
   it('create / update / list / remove / validation', async () => {
     const s = setup()

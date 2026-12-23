@@ -6,7 +6,7 @@ export interface Project {
   name: string
   icon: string | null
   position: number
-  /** Folder is a git top-level (set at add time): git status, worktrees and fetch apply only then. */
+  /** Folder is a git top-level (set at add time, upgraded on read after `git init`): git status, worktrees and fetch apply only then. */
   git: boolean
 }
 export interface ProjectCreate {
