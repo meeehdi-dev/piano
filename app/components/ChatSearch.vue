@@ -102,13 +102,18 @@ defineShortcuts({
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="chatSearch?.label" :content="{ onCloseAutoFocus: keepFocus }">
+  <UModal
+    v-model:open="open"
+    :title="chatSearch?.label"
+    :content="{ onOpenAutoFocus: focusFirstField, onCloseAutoFocus: keepFocus }"
+  >
     <template #body>
       <div ref="paletteBox">
         <UCommandPalette
           :groups="groups"
           :placeholder="chatSearch?.all ? 'Search' : 'Search chats'"
           :fuse="fuse"
+          :autofocus="!isTouch()"
           :ui="{ root: 'gap-2', viewport: 'flex flex-col gap-2', item: 'group', group: 'p-0' }"
           class="h-80"
         >

@@ -1,14 +1,28 @@
-// Dialog keyboard helpers: focus the first field on open, and ⌘/Ctrl+Enter confirms the top dialog.
+// Dialog keyboard helpers: focus the first field on open (nothing on touch), and ⌘/Ctrl+Enter confirms the top dialog.
 
-/** Reka `onOpenAutoFocus`: focus the first text field (else a select trigger) in the dialog body. */
+/** Touch devices: no dialog focuses a field or opens a list by itself (no keyboard pop-up). */
+export const isTouch = () => matchMedia('(pointer: coarse)').matches
+
+/**
+ * Reka `onOpenAutoFocus`: focus the first text field in the dialog body, else open the first select menu so typing
+ * filters at once. On touch, focus the dialog itself (else Reka focuses its first tabbable, maybe a field).
+ */
 export function focusFirstField(e: Event) {
-  const body = (e.currentTarget as HTMLElement | null)?.querySelector('[data-slot=body]')
+  const content = e.currentTarget as HTMLElement | null
+  if (isTouch()) {
+    e.preventDefault()
+    content?.focus()
+    return
+  }
+  const body = content?.querySelector('[data-slot=body]')
   const usable = (el: HTMLElement) => !(el as HTMLInputElement).disabled && el.getClientRects().length > 0
   const pick = (sel: string) => [...(body?.querySelectorAll<HTMLElement>(sel) ?? [])].find(usable)
-  const el = pick('input:not([type=hidden],[type=checkbox],[type=radio]), textarea') ?? pick('[aria-haspopup=listbox]')
+  const text = pick('input:not([type=hidden],[type=checkbox],[type=radio]), textarea')
+  const el = text ?? pick('[aria-haspopup=listbox]')
   if (!el) return
   e.preventDefault()
   el.focus()
+  if (!text) el.click()
 }
 
 /** The button ⌘+Enter should click: a submit button, else the last of two or more. */
