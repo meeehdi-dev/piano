@@ -4,6 +4,7 @@ import type { MarkdownDocument } from 'comark'
 import AttachmentBadge from './AttachmentBadge.vue'
 import ChatRef from './ChatRef.vue'
 import FileLink from './FileLink.vue'
+import MermaidDiagram from './MermaidDiagram.vue'
 import { mentionItems } from '~/utils/mentions'
 import {
   createLiveParser,
@@ -67,8 +68,10 @@ onBeforeUnmount(() => {
     :value="tree"
     :streaming="streaming"
     :effects="effects"
-    :components="streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge }"
-    class="min-w-0 space-y-2 wrap-anywhere"
+    :components="
+      streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge, Mermaid: MermaidDiagram }
+    "
+    class="min-w-0 space-y-2 wrap-anywhere [&>mermaid]:block"
   />
   <p v-else class="min-w-0 whitespace-pre-wrap wrap-anywhere">{{ text }}</p>
 </template>

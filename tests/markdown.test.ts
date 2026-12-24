@@ -245,3 +245,33 @@ describe('file links', () => {
     })
   })
 })
+
+describe('mermaid', () => {
+  const code = 'flowchart LR\n  A-->B'
+  const fence = '```mermaid\n' + code + '\n```'
+  const diagrams = (doc: { nodes: any[] }) => tags(doc, 'mermaid')
+
+  it('wraps a mermaid fence, keeping the pre as the source fallback', async () => {
+    const [d] = diagrams(await parseMarkdown(fence))
+    expect(d![1]).toEqual({ code })
+    expect(d![2][0]).toBe('pre')
+  })
+
+  it('wraps nested fences in lists and quotes', async () => {
+    const nested = (p: string, rest: string) => p + fence.replaceAll('\n', '\n' + rest)
+    const doc = await parseMarkdown(`${nested('- ', '  ')}\n\n${nested('> ', '> ')}`)
+    expect(diagrams(doc).map((d) => d[1].code)).toEqual([code, code])
+  })
+
+  it('wraps once in a live parse that reuses earlier blocks', async () => {
+    const live = createLiveParser()
+    await parseLiveMarkdown(live, fence)
+    const doc = await parseLiveMarkdown(live, fence + '\n\nmore')
+    expect(diagrams(doc)).toHaveLength(1)
+    expect(diagrams(doc)[0]![2][0]).toBe('pre')
+  })
+
+  it('leaves other languages alone', async () => {
+    expect(diagrams(await parseMarkdown('```ts\nconst a = 1\n```'))).toEqual([])
+  })
+})

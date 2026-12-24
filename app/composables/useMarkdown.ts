@@ -258,6 +258,27 @@ const footnoteRefs = defineComarkPlugin(() => ({
   ],
 }))
 
+/** A `mermaid` fence gets a `mermaid` parent holding its source; the `pre` inside is the fallback. Replaces nodes, never mutates. */
+const diagrams = defineComarkPlugin(() => ({
+  name: 'diagrams',
+  post(state) {
+    const nodes = state.tree.nodes
+    const skip = state.reusableNodes?.length ?? 0
+    const walk = (n: Node): Node => {
+      if (!Array.isArray(n)) return n
+      const [tag, attrs, ...kids] = n
+      if (tag === 'pre') {
+        const code = kids[0]
+        return attrs.language === 'mermaid' && Array.isArray(code) && typeof code[2] === 'string'
+          ? (['mermaid', { code: code[2] }, n] as Node)
+          : n
+      }
+      return [tag, attrs, ...kids.map((k) => walk(k as Node))] as Node
+    }
+    for (let i = skip; i < nodes.length; i++) nodes[i] = walk(nodes[i]!)
+  },
+}))
+
 const basePlugins = [
   linkify(),
   taskList(),
@@ -269,6 +290,7 @@ const basePlugins = [
   chatRefs(),
   mentions(),
   externalLinks({ target: '_blank' }),
+  diagrams(),
   security(),
 ]
 
