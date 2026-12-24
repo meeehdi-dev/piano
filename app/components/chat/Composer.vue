@@ -10,6 +10,8 @@ const props = withDefaults(
     disabled?: boolean
     error?: string
     history?: string[]
+    /** Agent or project the message goes to. */
+    name?: string
     dequeue?: boolean
     /** Context usage, drawn as the composer's top edge. */
     context?: ReturnType<typeof contextLabel>
@@ -115,6 +117,12 @@ const mentionSuggestion = {
   allow: ({ editor: e }: { editor: Editor }) => !e.isActive('code') && !e.isActive('codeBlock'),
 }
 watch(known, () => editor()?.commands.updateDecorations('mentionHighlight'))
+const placeholder = () => (props.name ? `Message ${props.name}…` : 'Message piano…')
+// Tiptap redraws the placeholder only on a transaction; an empty one adds no history or model update.
+watch(
+  () => props.name,
+  () => editor()?.view.dispatch(editor()!.state.tr),
+)
 const suggestion = { allow: ({ range }: { range: { from: number } }) => range.from === 1 }
 
 function onSubmit() {
@@ -389,7 +397,7 @@ onBeforeUnmount(() => {
           <UEditor
             ref="ed"
             content-type="markdown"
-            :placeholder="{ placeholder: 'Message piano…', mode: 'firstLine' }"
+            :placeholder="{ placeholder, mode: 'firstLine' }"
             :editable="!disabled"
             :mention="false"
             :image="false"

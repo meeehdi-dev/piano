@@ -6,6 +6,8 @@ const route = useRoute()
 const id = computed(() => String(route.params.id))
 const { chats, refresh, markSeen, markLive, closeChat, activate } = useChats()
 const toast = useToast()
+const { agents } = useAgents()
+const { projects } = useProjects()
 
 const {
   data: chat,
@@ -657,6 +659,11 @@ watch(
               v-model="input"
               :history="history"
               v-model:model="model"
+              :name="
+                projects.find((p) => p.path === chat?.project?.path)?.name ??
+                chat?.project?.name ??
+                agents.find((a) => a.id === chat?.agent)?.name
+              "
               :status="chatStatus"
               :context="usage"
               dequeue

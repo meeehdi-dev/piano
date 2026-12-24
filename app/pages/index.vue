@@ -20,6 +20,7 @@ const target = computed(() => {
           cwd: w.cwd,
           model: null,
           name: w.branch === DETACHED ? w.sha || 'detached' : w.branch,
+          recipient: projects.value.find((p) => p.path === w.project)?.name,
           icon: 'i-lucide-git-branch',
         }
       : undefined
@@ -54,8 +55,6 @@ watch(
 const text = useDraft(() => `new:${cwd.value ?? ''}`)
 const busy = ref(false)
 const error = ref('')
-const hour = new Date().getHours()
-const greeting = hour < 5 ? 'Still up?' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
 
 const start = async () => {
   const t = normalizeMessage(text.value)
@@ -93,29 +92,16 @@ const start = async () => {
       </UDashboardNavbar>
     </template>
     <template #body>
-      <div class="flex w-full max-w-2xl flex-col items-center gap-2 text-center">
-        <span class="grid size-11 place-items-center rounded-xl bg-primary text-inverted"
-          ><UIcon name="i-lucide-piano" class="size-6"
-        /></span>
-        <div>
-          <p v-if="notFound" class="text-sm text-error" role="alert">Worktree not found</p>
-          <p v-else-if="!target" class="text-sm text-muted">{{ greeting }}</p>
-          <p v-else class="flex items-center justify-center gap-1.5 text-sm text-muted">
-            <span class="sr-only">New chat in </span>
-            <UIcon :name="target.icon" aria-hidden="true" />{{ target.name }}
-          </p>
-          <h1 class="text-2xl font-semibold">What are we working on?</h1>
-        </div>
-        <ChatComposer
-          v-model="text"
-          v-model:model="model"
-          class="text-left"
-          :status="busy ? 'submitted' : 'ready'"
-          :disabled="busy || notFound"
-          :error="error"
-          @submit="start()"
-        />
-      </div>
+      <ChatComposer
+        v-model="text"
+        v-model:model="model"
+        class="max-w-2xl"
+        :name="target?.recipient ?? target?.name"
+        :status="busy ? 'submitted' : 'ready'"
+        :disabled="busy || notFound"
+        :error="notFound ? 'Worktree not found' : error"
+        @submit="start()"
+      />
     </template>
   </UDashboardPanel>
 </template>
