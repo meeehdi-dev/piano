@@ -184,7 +184,6 @@ describe('questionnaire wiring', () => {
     const d = r.pi.live(file).dialogs[0]!
     expect(d).toMatchObject({ requestId: 'qn1', method: 'input', title: 'Questionnaire' })
     expect(d.questionnaire).toEqual({
-      message: '## Context',
       questions: [
         {
           id: 'a',

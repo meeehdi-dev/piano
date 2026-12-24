@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mergeLiveTools, messageText, toolNeighbors } from '../app/utils/chatRows'
+import { mergeLiveTools, messageText, questionnaireReply, toolNeighbors } from '../app/utils/chatRows'
 
 const tool = (id: string, result?: string) => ({
   type: 'tool' as const,
@@ -21,6 +21,49 @@ describe('mergeLiveTools', () => {
     const { messages, rest } = mergeLiveTools(msgs, [])
     expect(messages[0]!.parts).toEqual([tool('a', 'saved')])
     expect(rest).toEqual([])
+  })
+})
+
+describe('questionnaireReply', () => {
+  const text = (t: string) => ({ type: 'text' as const, text: t })
+  const q = (extra: object = {}, args: unknown = { message: '## Plan', questions: [] }) => ({
+    type: 'tool' as const,
+    id: 'q',
+    name: 'questionnaire',
+    args,
+    ...extra,
+  })
+  const open = new Set(['q'])
+  it('open form: the message replaces the pending row', () => {
+    expect(questionnaireReply([text('hi'), q()], open)).toEqual([text('hi'), text('## Plan')])
+  })
+  it('pending with no form keeps the row', () => {
+    expect(questionnaireReply([q()])).toEqual([text('## Plan'), q()])
+  })
+  it('answered or own text: message before the row, also while another form is open', () => {
+    for (const result of ['a: x', 'The owner closed the questionnaire to answer in their own words'])
+      expect(questionnaireReply([q({ result })], open)).toEqual([text('## Plan'), q({ result })])
+  })
+  it('a text part that contains the message is not repeated', () => {
+    const parts = [text('Here:\n\n## Plan\n'), q({ result: 'a: x' })]
+    expect(questionnaireReply(parts)).toEqual(parts)
+  })
+  it('failed call has no message; Aborted keeps it', () => {
+    const failed = q({ result: 'questionnaire: duplicate id "a"', isError: true })
+    expect(questionnaireReply([failed])).toEqual([failed])
+    const aborted = q({ result: 'Aborted', isError: true })
+    expect(questionnaireReply([aborted])).toEqual([text('## Plan'), aborted])
+  })
+  it('each call in a reply gets its own message', () => {
+    const a = q({ result: 'a: x' })
+    const b = { ...q({}, { message: 'second' }), id: 'b' }
+    expect(questionnaireReply([a, b], new Set(['b']))).toEqual([text('## Plan'), a, text('second')])
+  })
+  it('missing or invalid args, and other tools, stay as they are', () => {
+    for (const args of [undefined, null, 'x', 5, {}, { message: 5 }, { message: '  ' }])
+      expect(questionnaireReply([q({ args })])).toEqual([q({ args })])
+    const other = { ...q(), name: 'bash' }
+    expect(questionnaireReply([other], open)).toEqual([other])
   })
 })
 

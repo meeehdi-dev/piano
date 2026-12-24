@@ -7,7 +7,6 @@ export type Pick = { answer: string; custom: boolean } | undefined
 
 const MAX_Q = 10,
   MAX_ID = 100,
-  MAX_MESSAGE = 20000,
   MAX_PROMPT = 2000,
   MAX_OPTS = 20,
   MAX_LABEL = 80,
@@ -17,7 +16,7 @@ const MAX_Q = 10,
 
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 
-/** Validates the `piano:questionnaire` request (JSON string); undefined when invalid. `message` is optional. */
+/** Validates the `piano:questionnaire` request (JSON string); undefined when invalid. */
 export const parseQuestionnaire = (raw: unknown): Questionnaire | undefined => {
   let a: any
   try {
@@ -25,7 +24,6 @@ export const parseQuestionnaire = (raw: unknown): Questionnaire | undefined => {
   } catch {
     return
   }
-  if (a?.message !== undefined && !str(a.message, MAX_MESSAGE)) return
   const qs = a?.questions
   if (!Array.isArray(qs) || qs.length < 1 || qs.length > MAX_Q) return
   const ids = new Set<string>()
@@ -69,7 +67,7 @@ export const parseQuestionnaire = (raw: unknown): Questionnaire | undefined => {
     }
     out.push(item)
   }
-  return a.message ? { message: a.message, questions: out } : { questions: out }
+  return { questions: out }
 }
 
 export const OTHER = Symbol('other')

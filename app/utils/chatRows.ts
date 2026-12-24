@@ -20,6 +20,20 @@ export const mergeLiveTools = <M extends Pick<ChatMessage, 'parts'>>(messages: M
   return { messages: merged, rest: liveTools.filter((t) => !seen.has(t.id)) }
 }
 
+/** A `questionnaire` call's `message` shows as reply text before the call. `formRows`: calls an open form
+ *  may stand in for; those without a result are hidden. */
+export const questionnaireReply = (parts: ChatMessage['parts'], formRows?: Set<string>): ChatMessage['parts'] =>
+  parts.flatMap((p): ChatMessage['parts'] => {
+    if (p.type !== 'tool' || p.name !== 'questionnaire') return [p]
+    const row = p.result === undefined && formRows?.has(p.id) ? [] : [p]
+    const message = (p.args as { message?: unknown } | null | undefined)?.message
+    if (typeof message !== 'string' || !message.trim()) return row
+    // A failed call is usually sent again; an aborted one is not.
+    if (p.isError && p.result !== 'Aborted') return row
+    if (parts.some((x) => x.type === 'text' && x.text.includes(message.trim()))) return row
+    return [{ type: 'text', text: message }, ...row]
+  })
+
 /** Neighbours of `id` in `ids`; both undefined if `id` is gone. */
 export const toolNeighbors = (ids: string[], id?: string) => {
   const i = id === undefined ? -1 : ids.indexOf(id)

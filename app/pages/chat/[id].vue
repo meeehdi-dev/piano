@@ -80,10 +80,13 @@ type Row = {
 const held = ref<Row[]>([])
 const rows = computed<Row[]>(() => {
   const merged = mergeLiveTools(messages.value, live.value.tools)
+  const formRows = live.value.dialogs.some((d) => d.questionnaire)
+    ? new Set(live.value.tools.map((t) => t.id))
+    : undefined
   const out: Row[] = merged.messages.map((m) => ({
     id: m.id,
     role: m.role,
-    parts: m.parts,
+    parts: questionnaireReply(m.parts, formRows),
     createdAt: m.createdAt,
     error: m.error,
   }))
@@ -99,9 +102,9 @@ const rows = computed<Row[]>(() => {
   if (l.status === 'running' || l.text || l.thinking || merged.rest.length) {
     const parts: ChatMessage['parts'] = []
     if (l.thinking) parts.push({ type: 'reasoning', text: l.thinking })
-    parts.push(...merged.rest)
     if (l.text) parts.push({ type: 'text', text: l.text })
-    out.push({ id: 'live', role: 'assistant', parts, live: true })
+    parts.push(...merged.rest)
+    out.push({ id: 'live', role: 'assistant', parts: questionnaireReply(parts, formRows), live: true })
   }
   // Steer messages waiting for the end of the current step, in server order (qIndex); ours keep their requestId key.
   // Ours the server hasn't reported yet go last, without qIndex.
@@ -517,7 +520,10 @@ watch(
               }"
             >
               <template #content="{ message }">
-                <template v-for="(part, i) in rowById.get(message.id)?.parts ?? []" :key="i">
+                <template
+                  v-for="(part, i) in rowById.get(message.id)?.parts ?? []"
+                  :key="part.type === 'tool' ? part.id : i"
+                >
                   <div v-if="part.type === 'reasoning'" :class="reasoningProse">
                     <ChatText :text="part.text" :streaming="!!rowById.get(message.id)?.live && thinking" />
                   </div>

@@ -109,11 +109,6 @@ watch(step, () => nextTick(focusFirst))
     <UCollapsible :open="!collapsed" :unmount-on-hide="false">
       <template #content>
         <div class="flex flex-col gap-2 pt-2">
-          <!-- A leading heading drops its prose top margin (h2 is mt-12). -->
-          <div v-if="questionnaire.message" class="text-sm *:*:first:mt-0" role="region" aria-label="Message">
-            <ChatText :text="questionnaire.message" :streaming="false" />
-          </div>
-
           <div v-if="stepper" class="flex flex-wrap items-center gap-1" role="group" aria-label="Questions">
             <UButton
               icon="i-lucide-arrow-left"

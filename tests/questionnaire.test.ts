@@ -13,7 +13,7 @@ const j = (questions: unknown) => JSON.stringify({ questions })
 const qsOf = (questions: unknown) => parseQuestionnaire(j(questions))?.questions
 
 describe('parseQuestionnaire', () => {
-  it('accepts option objects; message passes through; allowOther defaults true with options', () => {
+  it('accepts option objects; message is dropped; allowOther defaults true with options', () => {
     expect(
       parseQuestionnaire(
         JSON.stringify({
@@ -32,7 +32,6 @@ describe('parseQuestionnaire', () => {
         }),
       ),
     ).toEqual({
-      message: '## Hi',
       questions: [
         {
           id: 'a',
@@ -84,10 +83,6 @@ describe('parseQuestionnaire', () => {
       qsOf([{ id: 'a', prompt: 'A', options: Array.from({ length: k }, (_, i) => ({ label: `o${i}` })) }])
     expect(many(20)).toBeDefined()
     expect(many(21)).toBeUndefined()
-    expect(
-      parseQuestionnaire(JSON.stringify({ message: 'm'.repeat(20001), questions: [{ id: 'a', prompt: 'A' }] })),
-    ).toBeUndefined()
-    expect(parseQuestionnaire(JSON.stringify({ message: 5, questions: [{ id: 'a', prompt: 'A' }] }))).toBeUndefined()
   })
   it('treats empty options as free text', () => {
     const q = qsOf([{ id: 'a', prompt: 'A?', options: [] }])![0]!

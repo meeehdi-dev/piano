@@ -65,9 +65,8 @@ export interface ChatDialog {
   options?: string[]
   placeholder?: string
   prefill?: string
-  /** `questionnaire` tool: one form card (see PLAN.md Decisions). `message` is markdown shown above the questions. */
+  /** `questionnaire` tool: one form card (see PLAN.md Decisions). */
   questionnaire?: {
-    message?: string
     questions: {
       id: string
       prompt: string
