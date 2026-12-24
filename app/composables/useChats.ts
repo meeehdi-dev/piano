@@ -11,6 +11,7 @@ export const useChats = () => {
   const toast = useToast()
   const chats = useState<ChatSummary[]>('chats', () => [])
   const loaded = useState('chats-loaded', () => false)
+  const listedAt = useState('chats-listed-at', () => 0) // start time of the request behind `chats`
   const refresh = async () => {
     if (inflight) {
       queued = true
@@ -23,6 +24,7 @@ export const useChats = () => {
       // A markSeen / markLive after this request started wins over its status (the response may predate it).
       chats.value = list.map((c) => withMarks(c, startedAt, liveAt.get(c.id), seenAt.get(c.id)))
       loaded.value = true
+      listedAt.value = startedAt
     } catch {
       /* keep the stale list */
     } finally {
@@ -80,6 +82,8 @@ export const useChats = () => {
     activating.set(id, p)
     return p
   }
+  /** The in-flight activate of a chat, if any. Never rejects. */
+  const activation = (id: string) => activating.get(id)
   /** Hides a chat from the sidebar (optimistic). */
   const closeChat = async (id: string) => {
     await activating.get(id)
@@ -120,6 +124,7 @@ export const useChats = () => {
   return {
     chats,
     loaded,
+    listedAt,
     refresh,
     create,
     reorder,
@@ -130,6 +135,7 @@ export const useChats = () => {
     editChat,
     moveTo,
     activate,
+    activation,
     closeChat,
     suggestTitle,
     markSeen,

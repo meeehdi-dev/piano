@@ -33,8 +33,18 @@ const { messages, live, queued, loaded, connection, reconnect, loadingOlder, loa
   (n) => toast.add({ title: n.message, color: n.color }),
 )
 const { guard } = useTrust()
+const { cancel: cancelReturnCheck, isReturning } = useChatReturn(id, chat)
 // Opening a chat puts it on the active list; only on id change or found turning true, not per poll.
-watch([id, found], ([i, f]) => f && activate(i), { immediate: import.meta.client })
+// Not on a return (reload, discarded page): the chat may have been closed elsewhere.
+watch(
+  [id, found],
+  ([i, f]) => {
+    if (!f || isReturning()) return
+    cancelReturnCheck() // an older list must not undo the activation
+    void activate(i)
+  },
+  { immediate: import.meta.client },
+)
 // Tool cards rendered with the first frame show their glow at once; only ones appearing later slide in.
 const settled = ref(false)
 watch(loaded, (l) => {
@@ -211,6 +221,8 @@ const input = useDraft(() => `chat:${id.value}`)
 const send = async () => {
   const text = normalizeMessage(input.value)
   if (!text) return
+  // The server re-activates only after a successful send: a check still pending means activate now.
+  if (cancelReturnCheck()) void activate(id.value)
   if (connection.value !== 'open') reconnect()
   pending.value.push({ requestId: crypto.randomUUID(), text, baseSeq: lastSeq(), queued: running.value })
   const p = pending.value.at(-1)! // the reactive proxy: setting `queued` on the raw object wouldn't update the UI
