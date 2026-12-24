@@ -1,6 +1,7 @@
 minimumReleaseAge: 10080
 allowBuilds:
   esbuild: true
+  node-pty: false
   protobufjs: false
   vue-demi: false
 # @nuxt/ui's CSS does `@import 'tailwindcss'`; hoist it instead of adding a direct dep.

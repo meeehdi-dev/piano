@@ -2,6 +2,7 @@
 import { DETACHED } from '#shared/types/project'
 // Mounted once in the default layout; state comes from useRowActions.
 const ra = useRowActions()
+const { chats } = useChats()
 const { chatPending, projectPending } = ra
 const { projects } = useProjects()
 const { agents } = useAgents()
@@ -17,6 +18,15 @@ const moveOpen = computed({
     if (!v) ra.moveChat.value = undefined
   },
 })
+// Kept while the dialog fades out, so its text does not flip.
+const archiving = ref(false)
+watch(chatPending, (p) => {
+  if (p) archiving.value = !!p.archive
+})
+const { confirmArchive } = useChatMenu()
+const terminalWarning = 'A terminal is still open in it. The terminal will end.'
+// The live row, not the dialog's snapshot: a shell may start or end while the dialog is open.
+const hasTerminal = (c?: { id: string }) => !!chats.value.find((x) => x.id === c?.id)?.terminal
 const projectName = (path?: string) => projects.value.find((p) => p.path === path)?.name ?? 'the project'
 const repoName = computed(() => projectName(ra.moveChat.value?.chat.project))
 const closeWtOpen = computed({
@@ -30,7 +40,6 @@ const closeWtCount = computed(() => ra.closeWtChat.value?.all?.length ?? 1)
 const closeWtMissing = computed(() => !!ra.closeWtPlace.value?.missing)
 const closeWtNoChat = computed(() => !!ra.closeWtChat.value && !ra.closeWtChat.value.chat)
 const closeWtDetached = computed(() => ra.closeWtPlace.value?.branch === DETACHED)
-const { chats } = useChats()
 const closeWtN = computed(() => {
   const cwd = ra.closeWtPlace.value?.cwd
   return cwd ? chats.value.filter((x) => x.cwd === cwd).length : 1
@@ -83,11 +92,19 @@ const projectOpen = computed({
 </script>
 
 <template>
-  <UModal v-model:open="chatOpen" title="Delete this chat?" :description="chatPending?.chat.title || 'New chat'">
+  <UModal
+    v-model:open="chatOpen"
+    :title="archiving ? 'Close this chat?' : 'Delete this chat?'"
+    :description="archiving ? terminalWarning : chatPending?.chat.title || 'New chat'"
+  >
+    <template v-if="!archiving && hasTerminal(chatPending?.chat)" #body>
+      <p class="text-sm text-warning">{{ terminalWarning }}</p>
+    </template>
     <template #footer>
       <div class="flex w-full justify-end gap-2">
         <UButton label="Cancel" color="neutral" variant="soft" @click="chatPending = undefined" />
-        <UButton label="Delete" color="error" :loading="ra.chatDeleting.value" @click="ra.confirmDeleteChat" />
+        <UButton v-if="archiving" label="Close chat" @click="confirmArchive" />
+        <UButton v-else label="Delete" color="error" :loading="ra.chatDeleting.value" @click="ra.confirmDeleteChat" />
       </div>
     </template>
   </UModal>
@@ -105,6 +122,7 @@ const projectOpen = computed({
           Creates branch <b>{{ ra.moveBranch.value.trim() }}</b> from {{ repoName }}'s current HEAD. Uncommitted changes
           stay in {{ repoName }}.
         </p>
+        <p v-if="hasTerminal(ra.moveChat.value?.chat)" class="text-sm text-warning">{{ terminalWarning }}</p>
         <p v-if="ra.moveError.value" role="alert" class="text-sm text-error">{{ ra.moveError.value }}</p>
       </form>
     </template>
@@ -266,6 +284,7 @@ const projectOpen = computed({
           Forks this chat into <b>{{ targetLabel }}</b> with pi's --fork: new chat id, full history kept, future tool
           calls run there. The old session file goes to the Trash.
         </p>
+        <p v-if="hasTerminal(ra.moveToChat.value?.chat)" class="text-sm text-warning">{{ terminalWarning }}</p>
         <p v-if="ra.moveToError.value" role="alert" class="text-sm text-error">{{ ra.moveToError.value }}</p>
       </form>
     </template>

@@ -155,6 +155,23 @@ export interface ChatSummary {
   agent?: string
   /** In the active list (piano UI state: set on create/send, cleared by `DELETE /api/chats/:id/active`). */
   active?: true
+  /** A shell runs for this chat. */
+  terminal?: true
+}
+
+/** SSE frames of `GET /api/chats/:id/terminal`: event name = `type`, data = the whole object. */
+export type TerminalEvent =
+  /** First frame of a connection to a running shell: old output (empty for a new shell). */
+  | { type: 'replay'; data: string }
+  | { type: 'data'; data: string }
+  /** Last frame: the shell ended or none runs. `error` = it could not start or failed at once. */
+  | { type: 'exit'; error?: string }
+
+/** Body of `POST /api/chats/:id/terminal`. `data` may be '' (size only). */
+export interface TerminalInput {
+  data: string
+  cols: number
+  rows: number
 }
 
 export interface ChatDetail {

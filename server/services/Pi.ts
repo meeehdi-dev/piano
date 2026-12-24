@@ -107,7 +107,7 @@ const capTargets = (t: ChatTarget[]): string => {
   return s
 }
 
-const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
+export const childEnv = (base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {}
   for (const [k, v] of Object.entries(base)) if (!DROP_ENV.test(k)) env[k] = v
   return env

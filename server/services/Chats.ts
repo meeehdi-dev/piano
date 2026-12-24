@@ -44,6 +44,7 @@ import {
   switchBranch as gitSwitch,
 } from '../utils/git'
 import { Sessions } from './Sessions'
+import { Terminals } from './Terminals'
 
 interface Loc {
   file: string
@@ -107,6 +108,7 @@ export interface MakeChatsDeps {
   trashBin?: string
   /** Git runner (tests inject a fake). */
   gitExec?: Exec
+  terminals?: Pick<Context.Service.Shape<typeof Terminals>, 'has' | 'kill'>
 }
 
 const UPSERT_ACTIVE = 'INSERT INTO chat_active (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING' // a send to an active chat keeps its place; create / re-activation lands on top
@@ -296,6 +298,7 @@ export const makeChats = (d: MakeChatsDeps) => {
         updatedAt: i.updatedAt,
         ...tag(i.at),
         status: statusFor(i.file, i.lastAssistantAt, seen.get(i.id)),
+        ...(d.terminals?.has(i.id) ? { terminal: true as const } : {}),
         ...(icons.has(i.id) ? { icon: icons.get(i.id) } : {}),
         ...(active.has(i.id) ? { active: true as const } : {}),
       }))
@@ -309,6 +312,7 @@ export const makeChats = (d: MakeChatsDeps) => {
           updatedAt: p.createdAt,
           ...tag(p.cwd),
           status: statusFor(p.file),
+          ...(d.terminals?.has(id) ? { terminal: true as const } : {}),
           ...(icons.has(id) ? { icon: icons.get(id) } : {}),
           ...(active.has(id) ? { active: true as const } : {}),
         })
@@ -802,6 +806,7 @@ export const makeChats = (d: MakeChatsDeps) => {
     Effect.gen(function* () {
       yield* locate(id)
       yield* db.run('DELETE FROM chat_active WHERE session_id = ?', id)
+      d.terminals?.kill(id)
       return { ok: true as const }
     })
 
@@ -926,6 +931,7 @@ export const makeChats = (d: MakeChatsDeps) => {
           ),
         catch: () => new Conflict({ message: 'Could not move the chat to the trash' }),
       })
+      d.terminals?.kill(id)
       located.delete(id)
       pending.delete(id)
       lastSize.delete(loc.file)
@@ -1255,7 +1261,11 @@ export const makeChats = (d: MakeChatsDeps) => {
       )
     })
 
+  /** The folder of a chat (where its terminal starts). */
+  const cwdOf = (id: string) => locate(id).pipe(Effect.map((l) => l.cwd))
+
   return {
+    cwdOf,
     list,
     get,
     entries,
@@ -1294,6 +1304,7 @@ export class Chats extends Context.Service<Chats, ReturnType<typeof makeChats>>(
           pi: yield* Pi,
           projects: yield* Projects,
           agents: yield* Agents,
+          terminals: yield* Terminals,
           chatsCwd,
           dataDir,
         }),

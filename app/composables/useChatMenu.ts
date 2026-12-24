@@ -2,7 +2,8 @@ import type { ChatSummary } from '#shared/types/chat'
 
 /** Light per-row part of the chat actions (state + menu items only); confirmations live in useRowActions. */
 export const useChatMenu = () => {
-  const chatPending = useState<{ chat: ChatSummary; onDone?: () => unknown } | undefined>('ra-chat')
+  /** The chat behind the delete dialog; `archive` = the same dialog confirms an archive. */
+  const chatPending = useState<{ chat: ChatSummary; onDone?: () => unknown; archive?: true } | undefined>('ra-chat')
   const moveChat = useState<{ chat: ChatSummary; onDone?: () => unknown } | undefined>('ra-move-chat')
   const moveBranch = useState('ra-move-branch', () => '')
   const moveError = useState('ra-move-error', () => '')
@@ -68,8 +69,25 @@ export const useChatMenu = () => {
     closeWtToken.value++
   }
   const { projects } = useProjects()
-  const { chats } = useChats()
+  const { chats, closeChat } = useChats()
   const toast = useToast()
+  const route = useRoute()
+  const closeNow = (c: ChatSummary) => {
+    const here = route.path === `/chat/${c.id}`
+    closeChat(c.id).catch((e) => toast.add({ title: apiError(e, 'Could not close the chat.').message, color: 'error' }))
+    if (here) void navigateTo(newChatPath(c))
+  }
+  /** The one archive path (row button, Ctrl+D). It ends the chat's shell, so ask first if one runs. */
+  const archiveChat = (c: ChatSummary) => {
+    if (c.terminal) chatPending.value = { chat: c, archive: true }
+    else closeNow(c)
+  }
+  const confirmArchive = () => {
+    const p = chatPending.value
+    if (!p?.archive) return
+    chatPending.value = undefined
+    closeNow(p.chat)
+  }
   const copyId = (c: ChatSummary) => {
     return navigator.clipboard.writeText(c.id).then(
       () => toast.add({ title: 'Chat id copied' }),
@@ -130,6 +148,8 @@ export const useChatMenu = () => {
     moveToken,
     askDeleteChat,
     askMoveChat,
+    archiveChat,
+    confirmArchive,
     chatItems,
   }
 }

@@ -281,22 +281,8 @@ export const useRowActions = () => {
     }
   }
 
-  const openTerminal = async (cwd: string) => {
-    try {
-      await $fetch('/api/open-terminal', { method: 'POST', body: { cwd } })
-    } catch (e) {
-      fail(e, 'Could not open Ghostty.')
-    }
-  }
-  const terminalItem = (cwd: string) => ({
-    label: 'Open in Ghostty',
-    icon: 'i-lucide-square-terminal',
-    onSelect: () => openTerminal(cwd),
-  })
-
   const projectItems = (p: Project) => [
     [
-      terminalItem(p.path),
       {
         label: 'Search chats',
         icon: 'i-lucide-search',
@@ -357,7 +343,6 @@ export const useRowActions = () => {
     confirmCloseWorktree,
     chatItems,
     projectItems,
-    terminalItem,
     askDeleteChat,
     askMoveChat,
     confirmMoveChat,

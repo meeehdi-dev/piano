@@ -111,12 +111,14 @@ const rig = (
   const cfg = makePiConfig({ agentDir: join(dir, 'agent'), dataDir: join(dir, 'data') })
   const agents = makeAgents(db, cfg, projects, join(dir, 'data'), dir)
   Effect.runSync(agents.create({ name: 'general', description: 'General', cwd: chatsCwd, mode: 'primary' }))
+  const shells = new Set<string>()
   const chats = makeChats({
     db,
     sessions,
     pi,
     projects,
     agents,
+    terminals: { has: (id) => shells.has(id), kill: (id) => void shells.delete(id) },
     chatsCwd,
     dataDir: join(dir, 'data'),
     trashBin,
@@ -139,6 +141,7 @@ const rig = (
   return {
     agents,
     cfg,
+    shells,
     fake,
     dir,
     root,
@@ -455,6 +458,30 @@ describe('Chats: delete', () => {
     expect(r.raw.prepare('SELECT 1 FROM session_seen WHERE session_id = ?').get(ID)).toBeUndefined()
     expect(r.raw.prepare('SELECT 1 FROM chat_icon WHERE session_id = ?').get(ID)).toBeUndefined()
     expect((await fail(r.chats.get(ID)))._tag).toBe('NotFound')
+  })
+
+  it('terminal flag; archive and delete end the shell, a refused delete keeps it', async () => {
+    const r = rig()
+    const file = r.chatFile(ID, BASIC)
+    r.chatFile('chat-2', BASIC)
+    const flags = async () =>
+      Object.fromEntries((await Effect.runPromise(r.chats.list())).map((c) => [c.id, c.terminal]))
+    r.shells.add(ID).add('chat-2')
+    expect(await flags()).toEqual({ [ID]: true, 'chat-2': true })
+    expect(await Effect.runPromise(r.chats.cwdOf(ID))).toBe(r.chatsCwd)
+
+    await Effect.runPromise(r.chats.close(ID))
+    expect(await flags()).toEqual({ [ID]: undefined, 'chat-2': true })
+
+    await Effect.runPromise(r.chats.send('chat-2', body('hold')))
+    expect((await fail(r.chats.remove('chat-2')))._tag).toBe('Conflict')
+    expect([...r.shells]).toEqual(['chat-2'])
+
+    r.shells.add(ID)
+    await Effect.runPromise(r.chats.remove(ID))
+    expect(existsSync(file)).toBe(false)
+    expect([...r.shells]).toEqual(['chat-2'])
+    await r.close()
   })
 
   it('pending placeholder: not added when handled; expires after 3 min without a file', async () => {

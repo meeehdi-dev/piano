@@ -6,8 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { makeDb, migrate } from '../server/services/Db'
 import { fakeGit } from './fake-git'
-import { hasSessionFiles, makeProjects, Projects } from '../server/services/Projects'
-import { knownFolder } from '../server/utils/knownCwd'
+import { hasSessionFiles, makeProjects } from '../server/services/Projects'
 
 const go = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e)
 const fail = async <A, E>(e: Effect.Effect<A, E>) => (await Effect.runPromise(Effect.flip(e))) as any
@@ -250,21 +249,5 @@ describe('hasSessionFiles', () => {
         }),
       ),
     ).toBe(true)
-  })
-})
-
-describe('knownFolder', () => {
-  it('accepts project paths (git or not) and live worktrees; rejects the rest', async () => {
-    const s = setup()
-    const repo = s.folder('repo', true)
-    const plain = s.folder('plain')
-    const wt = s.folder('wt')
-    const gone = join(s.home, 'gone')
-    s.fake.worktrees.push({ repo, path: wt, branch: 'feat' }, { repo, path: gone, branch: 'old' })
-    await go(s.p.create({ path: repo }))
-    await go(s.p.create({ path: plain }))
-    const check = (x: unknown) => Effect.provideService(knownFolder(x), Projects, s.p)
-    for (const ok of [plain, repo, wt]) expect(await go(check(ok))).toBe(ok)
-    for (const bad of [s.folder('other'), gone, 42]) expect((await fail(check(bad)))._tag).toBe('BadRequest')
   })
 })

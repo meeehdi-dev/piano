@@ -19,7 +19,7 @@ const { agents: allAgents, refresh: refreshAgents, reorder: reorderAgents } = us
 const agents = computed(() => allAgents.value.filter(isSidebarAgent))
 const agentKeys = computed(() => agents.value.map((a) => a.id))
 const projectKeys = computed(() => projects.value.map((p) => p.path))
-const { projectItems, terminalItem, openProjectForm, agentItems, openAgentForm } = useRowActions()
+const { projectItems, openProjectForm, agentItems, openAgentForm } = useRowActions()
 usePoll(refreshAgents, 15000)
 usePoll(refreshProjects, 15000)
 usePoll(refreshWorktrees, 15000)
@@ -125,7 +125,6 @@ const worktreeItems = (w: { cwd: string; project: string; branch: string; missin
           },
         ]
       : [
-          terminalItem(w.cwd),
           // Several chats are fine: the dialog offers "Trash all chats" (moving back needs a single chat).
           // Unmerged or dirty is fine too: the dialog warns and discards.
           {

@@ -17,7 +17,7 @@ export type Exec = (
   o: { cwd?: string; timeout: number; env?: Record<string, string> },
 ) => Effect.Effect<ExecResult>
 
-/** execFile only (no shell); also starts `open` (Ghostty). Never rejects; callers read `ok`. `env` is merged over process.env. */
+/** execFile only (no shell). Never rejects; callers read `ok`. `env` is merged over process.env. */
 const execFileRunner: Exec = (cmd, args, { cwd, timeout, env }) =>
   Effect.promise(
     () =>

@@ -177,3 +177,13 @@
   transform: translateX(0.75rem);
   opacity: 0;
 }
+@media (prefers-reduced-motion: reduce) {
+  .tool-glow::before,
+  .tool-glow-icon {
+    transition-property: opacity;
+  }
+  .tool-glow-off::before,
+  .tool-glow-off .tool-glow-icon {
+    transform: none;
+  }
+}

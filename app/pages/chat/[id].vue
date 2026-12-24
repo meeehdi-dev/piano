@@ -4,7 +4,8 @@ import type { ChatDetail, ChatMessage, ChatModel, SubagentView } from '#shared/t
 
 const route = useRoute()
 const id = computed(() => String(route.params.id))
-const { chats, refresh, markSeen, markLive, closeChat, activate } = useChats()
+const { chats, refresh, markSeen, markLive, markTerminal, activate } = useChats()
+const { archiveChat } = useChatMenu()
 const toast = useToast()
 const { agents } = useAgents()
 const { projects } = useProjects()
@@ -24,7 +25,8 @@ const title = computed(
   () =>
     chats.value.find((c) => c.id === id.value)?.title || chat.value?.title || (notFound.value ? 'Not found' : 'Chat'),
 )
-const chatIcon = computed(() => `i-lucide-${chats.value.find((c) => c.id === id.value)?.icon ?? 'message-square'}`)
+const row = computed(() => chats.value.find((c) => c.id === id.value))
+const chatIcon = computed(() => row.value?.icon ?? 'message-square')
 useHead(() => ({ title: found.value ? `${title.value} · piano` : 'piano' }))
 
 const { messages, live, queued, loaded, connection, reconnect, loadingOlder, loadOlder } = useChatStream(
@@ -312,8 +314,41 @@ const newChat = () => {
   const c = chats.value.find((x) => x.id === id.value)
   void navigateTo(c ? newChatPath(c) : '/')
 }
+// --- terminal: covers the chat, which stays mounted (scroll position, draft)
+const terminal = ref(false)
+const shellRuns = computed(() => !!row.value?.terminal)
+// Each chat is a new page: the first frame shows the header as the last chat left it, then CSS slides to this chat's state.
+const headerLit = useState('header-glow', () => false)
+const wasLit = headerLit.value // the last chat's page is still mounted
+const painted = ref(false)
+const glow = computed(() => (painted.value ? shellRuns.value : wasLit && !shellRuns.value))
+watch(glow, (g) => (headerLit.value = g))
+onMounted(() => requestAnimationFrame(() => requestAnimationFrame(() => (painted.value = true))))
+onBeforeUnmount(() => (headerLit.value = false)) // a page without this header follows
+let shellEndedAt = 0
+watch(id, () => {
+  terminal.value = false
+})
+const showChat = async () => {
+  terminal.value = false
+  seen()
+  await nextTick() // the chat is inert until then
+  composer.value?.focus()
+}
+const toggleTerminal = () => {
+  if (!terminal.value) return void (terminal.value = true)
+  void showChat()
+  void refresh() // the shell may have started just before it was hidden
+}
+const shellEnded = (error?: string) => {
+  shellEndedAt = Date.now()
+  markTerminal(id.value, false)
+  if (error) toast.add({ title: error, color: 'error', ui: { title: 'whitespace-pre-wrap' } })
+  void showChat()
+}
 // Esc first takes back queued messages (no abort); with no queue it stops the run (owner's deliberate exception to pi). Skipped when it's closing an open modal/popover or cancelling IME composition.
 const onEsc = (e: KeyboardEvent) => {
+  if (terminal.value) return
   if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && running.value && !blockingLayer()) {
     void (rows.value.some((r) => r.queued && !r.moved) ? restore() : stop())
   }
@@ -329,6 +364,8 @@ const onCtrlD = (e: KeyboardEvent) => {
     e.shiftKey ||
     e.defaultPrevented ||
     e.isComposing ||
+    terminal.value ||
+    ignoreCtrlD(e.repeat, shellEndedAt) ||
     input.value ||
     blockingLayer()
   )
@@ -337,10 +374,7 @@ const onCtrlD = (e: KeyboardEvent) => {
   if (!c?.active) return
   e.preventDefault()
   e.stopPropagation()
-  closeChat(c.id).catch((err) =>
-    toast.add({ title: apiError(err, 'Could not close the chat.').message, color: 'error' }),
-  )
-  void navigateTo(newChatPath(c))
+  archiveChat(c)
 }
 onMounted(() => {
   window.addEventListener('keydown', onEsc)
@@ -465,7 +499,7 @@ const model = computed({
 
 // --- mark the reply as seen: on open, when the open chat turns 'done' in a visible tab, when the tab becomes visible
 const seen = () => {
-  if (found.value && document.visibilityState === 'visible') void markSeen(id.value)
+  if (found.value && !terminal.value && document.visibilityState === 'visible') void markSeen(id.value)
 }
 onMounted(() => {
   document.addEventListener('visibilitychange', seen)
@@ -485,9 +519,26 @@ watch(
   <div class="flex min-w-0 flex-1">
     <UDashboardPanel class="scroll-shadow" :ui="{ body: 'p-0 sm:p-0 gap-0 [container-type:size]' }">
       <template #header>
-        <UDashboardNavbar :title="title" :toggle="{ color: 'neutral', variant: 'ghost' }">
+        <UDashboardNavbar
+          :title="title"
+          :toggle="{ color: 'neutral', variant: 'ghost' }"
+          class="tool-glow"
+          :class="!glow && 'tool-glow-off'"
+          style="--tool-glow: color-mix(in oklab, var(--ui-text-highlighted) 14%, transparent)"
+        >
           <template #leading>
-            <UIcon :name="chatIcon" class="size-5 shrink-0 text-secondary" aria-hidden="true" />
+            <UIcon :name="`i-lucide-${chatIcon}`" class="size-5 shrink-0 text-secondary" aria-hidden="true" />
+          </template>
+          <template v-if="found" #right>
+            <UButton
+              icon="i-lucide-square-terminal"
+              color="neutral"
+              variant="ghost"
+              :class="terminal && 'bg-primary/20 hover:bg-primary/20'"
+              :aria-pressed="terminal"
+              :aria-label="shellRuns ? 'Terminal (running)' : 'Terminal'"
+              @click="toggleTerminal"
+            />
           </template>
         </UDashboardNavbar>
       </template>
@@ -505,7 +556,7 @@ watch(
             <UButton label="Try again" color="neutral" variant="soft" @click="refreshNuxtData(`chat-${id}`)" />
           </div>
         </div>
-        <UContainer v-else class="w-full flex-1 p-2 sm:p-4 lg:p-4">
+        <UContainer v-else class="w-full flex-1 p-2 sm:p-4 lg:p-4" :inert="terminal">
           <div v-if="above" class="sticky top-2 z-20 flex h-0 items-start justify-center">
             <UButton
               class="rounded-full shadow-xl shadow-black/10 dark:shadow-black/50"
@@ -654,7 +705,14 @@ watch(
       </template>
 
       <template v-if="found" #footer>
-        <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]">
+        <!-- Over the body and the footer, under the header. -->
+        <div
+          v-if="terminal"
+          class="absolute inset-x-0 top-(--ui-header-height) bottom-0 z-30 overflow-hidden lg:rounded-tl-lg"
+        >
+          <LazyChatTerminal :key="id" :chat="id" @running="markTerminal(id, true)" @exit="shellEnded" />
+        </div>
+        <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]" :inert="terminal">
           <UButton
             v-if="!stuck && below"
             class="absolute -top-12 left-1/2 -translate-x-1/2 rounded-full shadow-xl shadow-black/10 dark:shadow-black/50"
@@ -701,7 +759,7 @@ watch(
       </template>
     </UDashboardPanel>
     <Teleport to="body">
-      <UTooltip v-if="quote" text="Quote">
+      <UTooltip v-if="quote && !terminal" text="Quote">
         <UButton
           class="fixed z-20 border border-default bg-(--ui-bg-base) shadow-lg shadow-black/25 hover:bg-elevated dark:shadow-black/60"
           size="xs"

@@ -5,6 +5,7 @@ let queued = false
 const seenAt = new Map<string, number>() // chat id -> last markSeen time (client clock)
 const activating = new Map<string, Promise<unknown>>() // chat id -> in-flight activate (closeChat waits, so a PUT never lands after its DELETE)
 const liveAt = new Map<string, { status: 'running' | 'blocked'; at: number }>() // chat id -> last markLive (client clock)
+const terminalAt = new Map<string, { running: boolean; at: number }>() // chat id -> last markTerminal (client clock)
 
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
 export const useChats = () => {
@@ -21,8 +22,8 @@ export const useChats = () => {
     const startedAt = Date.now()
     try {
       const list = await $fetch<ChatSummary[]>('/api/chats')
-      // A markSeen / markLive after this request started wins over its status (the response may predate it).
-      chats.value = list.map((c) => withMarks(c, startedAt, liveAt.get(c.id), seenAt.get(c.id)))
+      // A mark made after this request started wins over its row (the response may predate it).
+      chats.value = list.map((c) => withMarks(c, startedAt, liveAt.get(c.id), seenAt.get(c.id), terminalAt.get(c.id)))
       loaded.value = true
       listedAt.value = startedAt
     } catch {
@@ -109,6 +110,12 @@ export const useChats = () => {
     liveAt.set(id, { status, at: Date.now() })
     chats.value = chats.value.map((c) => (c.id === id ? { ...c, status } : c))
   }
+  /** Optimistic: the open terminal saw its shell start or end; the list is loaded again. */
+  const markTerminal = (id: string, running: boolean) => {
+    terminalAt.set(id, { running, at: Date.now() })
+    chats.value = chats.value.map((c) => (c.id === id ? { ...c, terminal: running || undefined } : c))
+    void refresh()
+  }
   /** Optimistic: `ids` = a group's active chats in the new order; they take the same slots in the list. */
   const reorder = async (ids: string[]) => {
     const by = new Map(chats.value.map((c) => [c.id, c]))
@@ -140,6 +147,7 @@ export const useChats = () => {
     suggestTitle,
     markSeen,
     markLive,
+    markTerminal,
   }
 }
 
