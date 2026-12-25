@@ -133,6 +133,29 @@ describe('send_chat extension', () => {
     )
     expect(input.mock.calls[0][0]).toBe('piano:chats')
   })
+  it('list_chats sends the target as the placeholder, empty without one', async () => {
+    const l = await loadTool('list_chats')
+    const input = vi.fn().mockResolvedValue('[]')
+    expect(out(await run(l, { target: ' Alpha ' }, input))).toBe('No other chats in Alpha')
+    expect(out(await run(l, {}, input))).toBe('No chats available')
+    expect(out(await run(l, { target: ' ' }, input))).toBe('No chats available')
+    expect(input.mock.calls.map((c) => c.slice(0, 2))).toEqual([
+      ['piano:chats', 'Alpha'],
+      ['piano:chats', ''],
+      ['piano:chats', ''],
+    ])
+  })
+  it('list_chats shows an unknown target with the target labels', async () => {
+    const l = await loadTool('list_chats')
+    const input = vi
+      .fn()
+      .mockResolvedValue(
+        JSON.stringify({ error: 'Unknown target: zz', targets: [{ label: 'General' }, { label: 'Alpha' }] }),
+      )
+    const r = await run(l, { target: 'zz' }, input)
+    expect(r.isError).toBe(true)
+    expect(out(r)).toBe('Unknown target: zz. Targets: General, Alpha')
+  })
   it('missing chat is an error without asking', async () => {
     const t = await loadSend()
     const input = vi.fn()

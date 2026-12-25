@@ -1790,6 +1790,58 @@ describe('Chats: send_chat tool', () => {
     await r.close()
   })
 
+  describe('list with a target', () => {
+    const ids = (reply: any) => reply.map((c: any) => c.id).sort()
+    const setup = async () => {
+      const r = rigS()
+      const repo = mkRepo(r.dir, r.fake)
+      await go(r.projects.create({ path: repo, name: 'Alpha' }))
+      const wt = join(r.dir, 'live-wt')
+      mkdirSync(wt)
+      r.fake.worktrees.push({ repo, path: wt, branch: 'feat' })
+      return { ...r, repo, wt }
+    }
+
+    it('a project: its folder and worktree chats, no agent chats', async () => {
+      const r = await setup()
+      r.chatFile('chat-p', user('u1', null, 'x'), r.repo)
+      r.chatFile('chat-wt', user('u1', null, 'x'), r.wt)
+      expect(ids(await ask(r, 'listchats:alpha'))).toEqual(['chat-p', 'chat-wt'])
+      await r.close()
+    })
+
+    it('an agent: only its chats, without the caller', async () => {
+      const r = await setup()
+      r.chatFile('chat-p', user('u1', null, 'x'), r.repo)
+      expect(ids(await ask(r, 'listchats:agent:general'))).toEqual([B])
+      await r.close()
+    })
+
+    it('the cap applies after the filter: a project chat older than 60 agent chats is listed', async () => {
+      const r = await setup()
+      r.chatFile('chat-p', user('u1', null, 'x'), r.repo)
+      const newer = user('u1', null, 'x') + asst('a1', 'u1', 'y', '2026-02-01T10:00:00.000Z')
+      for (let i = 0; i < 60; i++) r.chatFile(`bulk-${i}`, newer)
+      expect(ids(await ask(r, 'listchats:Alpha'))).toEqual(['chat-p'])
+      await r.close()
+    })
+
+    it('unknown → the error and the targets, not a list', async () => {
+      const r = await setup()
+      expect(await ask(r, 'listchats:nope')).toMatchObject({
+        error: 'Unknown target: nope',
+        targets: [{ id: 'agent:general' }, { id: `project:${r.repo}` }],
+      })
+      await r.close()
+    })
+
+    it('no other chats → an empty list', async () => {
+      const r = await setup()
+      expect(await ask(r, 'listchats:Alpha')).toEqual([])
+      await r.close()
+    })
+  })
+
   it('A → B is delivered without a card, prefixed; an idle B is spawned and listed active, not seen', async () => {
     const r = rigS()
     await Effect.runPromise(r.chats.close(B))

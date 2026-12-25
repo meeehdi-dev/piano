@@ -24,6 +24,11 @@ const text = (t: string, isError = false) => ({
   ...(isError ? { isError } : {}),
 })
 
+const errorWithTargets = (res: any, fallback: string) => {
+  const l = parseTargets(JSON.stringify(res?.targets))
+  return text(`${res?.error ?? fallback}${l.length ? `. Targets: ${describeTargets(l)}` : ''}`, true)
+}
+
 export default function (pi: any) {
   const labels = describeTargets(parseTargets(process.env.PIANO_TARGETS))
   pi.registerTool({
@@ -65,8 +70,7 @@ export default function (pi: any) {
         return text(
           `Started chat <#chat:${res.id}> in ${target}. It was told your chat id; its replies arrive as messages from send_chat. Use send_chat chat="${res.id}" to talk to it.`,
         )
-      const l = parseTargets(JSON.stringify(res?.targets))
-      return text(`${res?.error ?? 'failed to start chat'}${l.length ? `. Targets: ${describeTargets(l)}` : ''}`, true)
+      return errorWithTargets(res, 'failed to start chat')
     },
   })
   pi.registerTool({
@@ -89,24 +93,35 @@ export default function (pi: any) {
   pi.registerTool({
     name: 'list_chats',
     label: 'List chats',
-    description: 'List piano chats you can message with send_chat.',
-    parameters: { type: 'object', properties: {}, additionalProperties: false },
-    async execute(_id: string, _params: unknown, signal: AbortSignal | undefined, _u: unknown, ctx: any) {
+    description:
+      'List piano chats you can message with send_chat: at most 50, newest first. ' +
+      'If you know the agent or project, pass target to list only its chats.',
+    parameters: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', description: 'Target label or id (see list_targets); leave out for all chats' },
+      },
+      additionalProperties: false,
+    },
+    async execute(_id: string, params: { target?: string }, signal: AbortSignal | undefined, _u: unknown, ctx: any) {
       if (!ctx?.hasUI) return text('list_chats is only available in piano', true)
-      const raw = await ctx.ui.input('piano:chats', '', { signal })
+      const target = params?.target?.trim() ?? ''
+      const raw = await ctx.ui.input('piano:chats', target, { signal })
       if (raw === undefined) return text(signal?.aborted ? 'aborted' : 'no answer from piano', true)
       let l: any[] = []
       try {
         const v = JSON.parse(String(raw))
         if (Array.isArray(v)) l = v.filter((c) => c && typeof c.id === 'string')
-        else if (typeof v?.error === 'string') return text(v.error, true)
+        else if (typeof v?.error === 'string') return errorWithTargets(v, 'failed to list chats')
       } catch {}
       return text(
         l.length
           ? l
               .map((c) => `- <#chat:${c.id}> "${c.title}" in ${c.place} [${c.status}${c.active ? '' : ', closed'}]`)
               .join('\n')
-          : 'No chats available',
+          : target
+            ? `No other chats in ${target}`
+            : 'No chats available',
       )
     },
   })

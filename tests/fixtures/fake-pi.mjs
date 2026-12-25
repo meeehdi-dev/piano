@@ -195,7 +195,9 @@ const run = async (message) => {
     out({ type: 'extension_ui_request', id: 'nc1', method: 'input', title: 'piano:new_chat', placeholder: raw })
     await Promise.all(['nt1', 'nc1'].map((id) => new Promise((r) => dialogs.set(id, r))))
   } else if (message.includes('listchats')) {
-    out({ type: 'extension_ui_request', id: 'lc1', method: 'input', title: 'piano:chats', placeholder: '' })
+    // 'listchats:<target>' sends the target as the placeholder; 'listchats' alone sends an empty one
+    const placeholder = message.includes('listchats:') ? message.slice(message.indexOf('listchats:') + 10) : ''
+    out({ type: 'extension_ui_request', id: 'lc1', method: 'input', title: 'piano:chats', placeholder })
     await new Promise((r) =>
       dialogs.set('lc1', (c) => {
         log({ kind: 'got', id: 'lc1', response: c })

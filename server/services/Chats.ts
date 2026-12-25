@@ -566,14 +566,14 @@ export const makeChats = (d: MakeChatsDeps) => {
       return `${fromPrefix(id ?? 'unknown')}"${title}" in ${place} (an agent, not the owner); reply with send_chat chat="${id ?? 'unknown'}"]\n\n${text}`
     })
 
-  /** Chats an agent may message: newest first, without the caller and missing worktrees. */
-  const listRefs = (caller: Loc): Effect.Effect<ChatRef[]> =>
+  /** Chats an agent may message: newest first, without the caller and missing worktrees; with `cwd`, only that target's chats (a project includes its worktrees). */
+  const listRefs = (caller: Loc, cwd?: string): Effect.Effect<ChatRef[]> =>
     Effect.gen(function* () {
       const self = yield* callerId(caller)
       const place = yield* placeOf
-      // shortcut: 50 most recent chats; add a query/offset param if agents need older ones
+      // shortcut: 50 most recent chats (per target if given); add an offset param if agents need older ones
       return (yield* list())
-        .filter((c) => c.id !== self && !c.missing)
+        .filter((c) => c.id !== self && !c.missing && (!cwd || c.cwd === cwd || c.project === cwd))
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .slice(0, 50)
         .map((c): ChatRef => ({
@@ -658,7 +658,14 @@ export const makeChats = (d: MakeChatsDeps) => {
   /** `piano:chats`, `piano:send_chat` and `piano:new_chat`, from the process `caller`. Every failure is a reply `{ error }`. */
   const pianoRequest = (caller: Loc, title: string, placeholder: string) =>
     Effect.gen(function* () {
-      if (title === 'piano:chats') return { reply: yield* listRefs(caller) as Effect.Effect<unknown> }
+      if (title === 'piano:chats') {
+        const name = placeholder.trim()
+        if (!name) return { reply: (yield* listRefs(caller)) as unknown }
+        const targets = yield* listTargets(projects, agents)
+        const t = resolveTarget(targets, name)
+        if (!t) return { reply: { error: `Unknown target: ${name}`, targets } }
+        return { reply: yield* listRefs(caller, t.cwd) }
+      }
       if (title === 'piano:new_chat') return yield* newChatRequest(caller, placeholder)
       const a = yield* Effect.try({
         try: () => JSON.parse(placeholder),
