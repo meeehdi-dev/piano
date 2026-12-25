@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { FitAddon } from '@xterm/addon-fit'
+import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import type { TerminalEvent } from '#shared/types/chat'
 
@@ -42,9 +43,17 @@ onMounted(async () => {
     document.fonts.load(`13px ${iconFont}`, '\uf018\ue0b0').catch(() => {}),
   ])
   if (disposed) return
-  const term = new Terminal({ fontFamily, fontSize: 13, cursorBlink: true })
+  // xterm passes a MouseEvent for a tap too: only the pointer event before it tells them apart (iPad with a trackpad).
+  let pointerType = 'mouse'
+  el.addEventListener('pointerdown', (e) => (pointerType = e.pointerType), true)
+  const activate = (e: MouseEvent, uri: string) => {
+    const link = linkToOpen(uri, e.metaKey, pointerType)
+    if (link) window.open(link, '_blank', 'noopener,noreferrer')
+  }
+  const term = new Terminal({ fontFamily, fontSize: 13, cursorBlink: true, linkHandler: { activate } })
   const fit = new FitAddon()
   term.loadAddon(fit)
+  term.loadAddon(new WebLinksAddon(activate))
 
   const color = colorReader(el)
   const paint = () => {

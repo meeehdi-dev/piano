@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { TerminalInput } from '../shared/types/chat'
-import { ignoreCtrlD, terminalInput } from '../app/utils/terminalInput'
+import { ignoreCtrlD, linkToOpen, terminalInput } from '../app/utils/terminalInput'
 
 /** A POST that stays open until `next()`. */
 const fake = () => {
@@ -89,4 +89,12 @@ it('ignores Ctrl+D on key repeat and for 1 s after the shell ended', () => {
   expect(ignoreCtrlD(false, 50_000, 50_999)).toBe(true)
   expect(ignoreCtrlD(false, 50_000, 51_000)).toBe(false)
   expect(ignoreCtrlD(false, 0, 50_000)).toBe(false)
+})
+
+it('opens http(s) links only, with Cmd for a mouse and with a plain tap', () => {
+  expect(linkToOpen('https://example.com/a?b=1', true, 'mouse')).toBe('https://example.com/a?b=1')
+  expect(linkToOpen('http://example.com/', false, 'mouse')).toBeUndefined()
+  expect(linkToOpen('http://example.com/', false, 'touch')).toBe('http://example.com/')
+  for (const uri of ['javascript:alert(1)', 'java\nscript:alert(1)', 'file:///etc/passwd', '/api/chats', 'not a url'])
+    expect(linkToOpen(uri, true, 'touch')).toBeUndefined()
 })

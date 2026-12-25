@@ -51,3 +51,10 @@ export const terminalInput = (
 /** The Ctrl+D that ended the shell must not go on to archive the chat (long press, double press). */
 export const ignoreCtrlD = (repeat: boolean, shellEndedAt: number, now = Date.now()) =>
   repeat || now - shellEndedAt < 1000
+
+/** The URL a click on a terminal link opens, if any: Cmd+click with a mouse, a tap with a finger or pen. */
+export const linkToOpen = (uri: string, metaKey: boolean, pointerType: string) => {
+  if (pointerType === 'mouse' && !metaKey) return
+  const url = URL.parse(uri) // terminal output is untrusted
+  return url && ['http:', 'https:'].includes(url.protocol) ? url.href : undefined
+}
