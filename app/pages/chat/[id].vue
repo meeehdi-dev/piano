@@ -547,14 +547,14 @@ watch(
       </template>
 
       <template #body>
-        <div v-if="!found" class="grid flex-1 place-items-center p-6 text-center">
-          <div v-if="notFound" class="space-y-3">
+        <div v-if="!found" class="grid flex-1 place-items-center p-2 text-center">
+          <div v-if="notFound" class="flex flex-col items-center gap-2">
             <UIcon name="i-lucide-message-square-x" class="size-8 text-muted" />
             <h1 class="text-lg font-semibold">Chat not found</h1>
             <p class="text-sm text-muted">It may have been deleted.</p>
             <UButton to="/" label="Back home" icon="i-lucide-house" />
           </div>
-          <div v-else-if="loadStatus === 'error'" class="space-y-3">
+          <div v-else-if="loadStatus === 'error'" class="flex flex-col items-center gap-2">
             <p class="text-sm text-muted">Could not load this chat.</p>
             <UButton label="Try again" color="neutral" variant="soft" @click="refreshNuxtData(`chat-${id}`)" />
           </div>
