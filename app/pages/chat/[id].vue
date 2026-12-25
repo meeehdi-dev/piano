@@ -559,7 +559,7 @@ watch(
             <UButton label="Try again" color="neutral" variant="soft" @click="refreshNuxtData(`chat-${id}`)" />
           </div>
         </div>
-        <UContainer v-else class="w-full flex-1 p-2 sm:p-4 lg:p-4" :inert="terminal">
+        <UContainer v-else class="w-full flex-1 p-2 sm:p-2 lg:p-2" :inert="terminal">
           <div v-if="above" class="sticky top-2 z-20 flex h-0 items-start justify-center">
             <UButton
               class="rounded-full shadow-xl shadow-black/10 dark:shadow-black/50"
@@ -728,7 +728,7 @@ watch(
             @click="stick(true)"
           />
           <UContainer
-            class="flex w-full flex-col gap-2 p-2 sm:p-4 lg:p-4 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:pb-[max(--spacing(4),env(safe-area-inset-bottom))] lg:pb-[max(--spacing(4),env(safe-area-inset-bottom))]"
+            class="flex w-full flex-col gap-2 p-2 sm:p-2 lg:p-2 pb-[max(--spacing(2),env(safe-area-inset-bottom))] sm:pb-[max(--spacing(2),env(safe-area-inset-bottom))] lg:pb-[max(--spacing(2),env(safe-area-inset-bottom))]"
           >
             <pre
               v-for="[key, w] in widgetsAt('aboveEditor')"
