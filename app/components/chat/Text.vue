@@ -4,6 +4,7 @@ import type { MarkdownDocument } from 'comark'
 import AttachmentBadge from './AttachmentBadge.vue'
 import ChatRef from './ChatRef.vue'
 import FileLink from './FileLink.vue'
+import InlineCode from './InlineCode.vue'
 import MermaidDiagram from './MermaidDiagram.vue'
 import { mentionItems } from '~/utils/mentions'
 import {
@@ -69,7 +70,9 @@ onBeforeUnmount(() => {
     :streaming="streaming"
     :effects="effects"
     :components="
-      streaming ? { ChatRef, AttachmentBadge } : { FileLink, ChatRef, AttachmentBadge, Mermaid: MermaidDiagram }
+      streaming
+        ? { ProseCode: InlineCode, ChatRef, AttachmentBadge }
+        : { ProseCode: InlineCode, FileLink, ChatRef, AttachmentBadge, Mermaid: MermaidDiagram }
     "
     class="min-w-0 space-y-2 wrap-anywhere [&>mermaid]:block"
   />

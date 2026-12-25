@@ -187,6 +187,7 @@ export default defineAppConfig({
       td: { base: 'border-0 first:border-s-0 bg-(--ui-bg-panel) p-1.5' },
       blockquote: { base: 'border-0 bg-(--ui-bg-base) rounded-md p-2' },
       hr: { base: 'border-0 h-px bg-(--ui-bg-base)' },
+      a: { base: 'hover:[&>code]:text-highlighted' }, // code chips look the same on hover, linked or not
       code: { variants: { color: { neutral: 'border-0 bg-(--ui-bg-base)' } } },
     },
   },
