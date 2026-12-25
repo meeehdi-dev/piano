@@ -44,7 +44,7 @@ chat_icon(session_id TEXT PK, icon TEXT NOT NULL)
 repo_worktree(repo TEXT, path TEXT, branch TEXT, PRIMARY KEY(repo, path))  -- remembers worktrees so chats in removed worktrees stay listed (rows are forgotten as in Worktrees: folder missing, not listed or prunable, no sessions; `branch` follows the live branch via upsert); repo = a git project's path
 chat_active(session_id TEXT PRIMARY KEY, at INTEGER)  -- sidebar active list; set on create/send/open, cleared by close; copied on move, dropped on delete
 ```
-Unused tables `project`, `project_repo`, `agent`, `general_agent` and `meta` stay because migrations are append-only. Agents are `~/.pi/agent/agents/*.md`.
+The old tables `project`, `project_repo`, `agent`, `general_agent` and `meta` are dropped by appended migrations. Agents are `~/.pi/agent/agents/*.md`.
 
 Project paths: absolute, existing folder, realpath strictly under `$HOME`, not `DATA_DIR`; `git` = `git -C <p> rev-parse --show-toplevel` == p. Sessions, names, models: not stored.
 
@@ -268,7 +268,7 @@ export const useSettingsModal = () => {
 32. **Every saved config change releases idle processes:** the next send pays a cold spawn and a prompt-cache miss.
 33. **Every agent is a subagent too** (the extension lists all files, `mode` included); every agent becomes callable from any chat. A primary agent has no prompt there unless its file has a body.
 34. **Skills list scope:** only `<agentDir>/skills`; `~/.agents/skills` and package skills (ponytail, shopify) are not shown.
-35. **Unused tables:** `project`, `project_repo`, `agent`, `general_agent` and `meta` stay in the schema (migrations are append-only); no code reads them.
+35. **Dropped tables:** appended migrations drop `project`, `project_repo`, `agent`, `general_agent` and `meta` with their rows; only a backup brings the data back. Migrations are append-only and all re-run on every boot, so these tables are created and dropped again each time.
 36. **Writes resolve symlinks:** config files are written through their realpath, so dotfiles-managed links (`AGENTS.md`, `agents/*.md`, …) survive instead of being replaced by a regular file.
 37. **Stale config also releases project chats:** an idle project process is released on a changed pi-config generation or folder `AGENTS.md`, like agent chats.
 38. **`new_chat` targets only sidebar agents** (`mode` `primary`) and projects; `subagent`-only files are not targets.

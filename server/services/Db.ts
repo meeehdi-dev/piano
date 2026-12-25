@@ -42,10 +42,16 @@ const MIGRATIONS: ReadonlyArray<string> = [
   `ALTER TABLE agent ADD COLUMN position INTEGER`,
   `ALTER TABLE project ADD COLUMN position INTEGER`,
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
-  // A project = one canonical folder under $HOME; git = git top-level, set at add time, upgraded on read after `git init`. The project, project_repo and agent tables are unused.
+  // A project = one canonical folder under $HOME; git = git top-level, set at add time, upgraded on read after `git init`. The old project, project_repo and agent tables are dropped below.
   `CREATE TABLE IF NOT EXISTS project_folder (path TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, position INTEGER, git INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS agent_order (name TEXT PRIMARY KEY, position INTEGER NOT NULL)`,
   `DROP TABLE IF EXISTS usage`,
+  // project_repo first: it references project.
+  `DROP TABLE IF EXISTS project_repo`,
+  `DROP TABLE IF EXISTS project`,
+  `DROP TABLE IF EXISTS agent`,
+  `DROP TABLE IF EXISTS general_agent`,
+  `DROP TABLE IF EXISTS meta`,
 ]
 
 const openDb = (dataDir: string): DatabaseSync => {

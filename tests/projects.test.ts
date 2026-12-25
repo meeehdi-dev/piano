@@ -36,16 +36,43 @@ const setup = (hasSessions?: boolean) => {
 }
 
 describe('Db', () => {
-  it('migrates twice and creates project_folder + agent_order', () => {
+  it('migrates twice, drops the old tables and keeps project_folder + agent_order rows', () => {
     const raw = new DatabaseSync(':memory:')
+    raw.exec(`
+      PRAGMA foreign_keys = ON;
+      CREATE TABLE project (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER, updated_at INTEGER, icon TEXT, position INTEGER);
+      CREATE TABLE project_repo (project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE, path TEXT NOT NULL, position INTEGER, PRIMARY KEY (project_id, path));
+      CREATE TABLE agent (id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, cwd TEXT NOT NULL UNIQUE, created_at INTEGER, updated_at INTEGER, position INTEGER);
+      CREATE TABLE general_agent (id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, icon TEXT);
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE project_folder (path TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT, position INTEGER, git INTEGER NOT NULL);
+      CREATE TABLE agent_order (name TEXT PRIMARY KEY, position INTEGER NOT NULL);
+      INSERT INTO project (id, name) VALUES ('p1', 'Old');
+      INSERT INTO project_repo (project_id, path) VALUES ('p1', '/old/repo');
+      INSERT INTO agent (id, name, cwd) VALUES ('a1', 'Old agent', '/old/agent');
+      INSERT INTO general_agent (id, name) VALUES (1, 'General');
+      INSERT INTO meta (key, value) VALUES ('k', 'v');
+      INSERT INTO project_folder (path, name, position, git) VALUES ('/kept', 'Kept', 0, 1);
+      INSERT INTO agent_order (name, position) VALUES ('kept-agent', 3);
+    `)
     migrate(raw)
     migrate(raw)
-    expect(
-      raw
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
-        .all()
-        .map((r: any) => r.name),
-    ).toEqual(expect.arrayContaining(['project_folder', 'agent_order', 'session_seen']))
+    const tables = raw
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")
+      .all()
+      .map((r: any) => r.name)
+    expect(tables).toEqual([
+      'agent_order',
+      'chat_active',
+      'chat_icon',
+      'project_folder',
+      'repo_worktree',
+      'session_seen',
+    ])
+    expect(raw.prepare('SELECT path, name, position, git FROM project_folder').all()).toEqual([
+      { path: '/kept', name: 'Kept', position: 0, git: 1 },
+    ])
+    expect(raw.prepare('SELECT name, position FROM agent_order').all()).toEqual([{ name: 'kept-agent', position: 3 }])
   })
 })
 
