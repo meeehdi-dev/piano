@@ -250,6 +250,12 @@ function onPick(e: Event) {
   input.value = ''
 }
 
+// The context tooltip is anchored to the mouse; a new object per move makes it reposition.
+const pointer = shallowRef<{ getBoundingClientRect: () => DOMRect }>()
+function followPointer({ clientX, clientY }: PointerEvent) {
+  pointer.value = { getBoundingClientRect: () => new DOMRect(clientX, clientY) }
+}
+
 // per-path missing-file state (useFileState is a composable: run it in the setup context, once per path)
 const nuxtApp = useNuxtApp()
 const scope = effectScope()
@@ -482,6 +488,40 @@ onBeforeUnmount(() => {
         :style="{ width: `${props.context.pct}%` }"
       />
     </div>
+    <!-- Hover strip: 6px above the composer and 2px over the bar, clear of the New chat button and the tiles' ✕. -->
+    <UTooltip
+      v-if="props.context?.pct !== undefined"
+      :reference="pointer"
+      :delay-duration="200"
+      disable-hoverable-content
+      :content="{
+        side: 'right',
+        sideOffset: 12,
+        ariaLabel: `Current context ${props.context.used}, max context ${props.context.max}`,
+      }"
+      :ui="{ content: 'context-tip pointer-events-none h-auto flex-col items-stretch p-2' }"
+    >
+      <div class="absolute inset-x-0 -top-1.5 h-2" aria-hidden="true" @pointermove="followPointer" />
+      <template #content>
+        <p class="flex items-center gap-2">
+          <UIcon name="i-lucide-gauge" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <span class="text-muted">Current context</span>
+          <span class="ml-auto tabular-nums">{{ props.context.used }}</span>
+        </p>
+        <p class="flex items-center gap-2">
+          <UIcon name="i-lucide-ruler" class="size-3.5 shrink-0 text-muted" aria-hidden="true" />
+          <span class="text-muted">Max context</span>
+          <span class="ml-auto tabular-nums">{{ props.context.max }}</span>
+        </p>
+      </template>
+    </UTooltip>
     <p v-if="error" class="text-sm text-error" role="alert">{{ error }}</p>
   </div>
 </template>
+
+<style>
+/* Reka's positioned wrapper would still catch a fast pointer: that closes the tooltip (flicker) and blocks clicks. */
+[data-reka-popper-content-wrapper]:has(> .context-tip) {
+  pointer-events: none;
+}
+</style>

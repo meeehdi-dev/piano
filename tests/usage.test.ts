@@ -17,7 +17,13 @@ describe('formatTokens', () => {
 
 describe('contextLabel', () => {
   it('window + tokens', () => {
-    expect(contextLabel(50000, 200000, false)).toEqual({ text: '25.0%/200k', color: undefined, pct: 25 })
+    expect(contextLabel(50000, 200000, false)).toEqual({
+      text: '25.0%/200k',
+      color: undefined,
+      pct: 25,
+      used: '50k',
+      max: '200k',
+    })
     expect(contextLabel(50000, 200000, true).text).toBe('25.0%/200k (auto)')
   })
   it('window, unknown tokens', () => {
@@ -35,6 +41,26 @@ describe('contextLabel', () => {
     expect(contextLabel(70.1, 100, false).color).toBe('warning')
     expect(contextLabel(90, 100, false).color).toBe('warning')
     expect(contextLabel(90.1, 100, false).color).toBe('error')
+  })
+})
+
+describe('used and max', () => {
+  it('0 tokens', () => {
+    expect(contextLabel(0, 200000, false)).toMatchObject({ pct: 0, used: '0', max: '200k' })
+  })
+  it('tokens over the max are not clamped', () => {
+    expect(contextLabel(250000, 200000, false)).toMatchObject({ pct: 100, used: '250k', max: '200k' })
+  })
+  it('absent when a value is unknown', () => {
+    for (const label of [
+      contextLabel(null, 200000, false),
+      contextLabel(1500, undefined, false),
+      contextLabel(1500, 0, false),
+      contextLabel(null, undefined, false),
+    ]) {
+      expect(label).not.toHaveProperty('used')
+      expect(label).not.toHaveProperty('max')
+    }
   })
 })
 

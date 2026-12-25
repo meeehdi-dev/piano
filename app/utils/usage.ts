@@ -7,12 +7,12 @@ export const formatTokens = (n: number): string => {
   return `${Math.round(n / 1000000)}M`
 }
 
-/** Context usage text like pi's footer: `12.3%/200k (auto)`. */
+/** Context usage text like pi's footer: `12.3%/200k (auto)`. `pct`, `used` and `max` only when both values are known. */
 export const contextLabel = (
   tokens: number | null,
   window: number | undefined,
   auto: boolean,
-): { text: string; color?: 'warning' | 'error'; pct?: number } => {
+): { text: string; color?: 'warning' | 'error'; pct?: number; used?: string; max?: string } => {
   const a = auto ? ' (auto)' : ''
   if (window && window > 0) {
     if (tokens === null) return { text: `?/${formatTokens(window)}${a}` }
@@ -21,6 +21,8 @@ export const contextLabel = (
       text: `${pct.toFixed(1)}%/${formatTokens(window)}${a}`,
       color: pct > 90 ? 'error' : pct > 70 ? 'warning' : undefined,
       pct: Math.min(100, Math.max(0, pct)),
+      used: formatTokens(tokens),
+      max: formatTokens(window),
     }
   }
   return { text: `${tokens === null ? '?' : formatTokens(tokens)}${a}` }
