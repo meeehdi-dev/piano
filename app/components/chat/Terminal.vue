@@ -32,9 +32,15 @@ const colorReader = (probe: HTMLElement) => {
 
 onMounted(async () => {
   const el = host.value!
-  const fontFamily = getComputedStyle(el).fontFamily
-  // Cells are measured once, at open: the font must be there.
-  await document.fonts.load(`13px ${fontFamily}`).catch(() => {})
+  const iconFont = "'Symbols Nerd Font Mono'"
+  const [textFont, ...fallbacks] = getComputedStyle(el).fontFamily.split(',')
+  const fontFamily = [textFont, iconFont, ...fallbacks].join(',')
+  // Cells are measured once, at open: the fonts must be there.
+  await Promise.all([
+    document.fonts.load(`13px ${fontFamily}`).catch(() => {}),
+    // The default sample (a space) is outside its unicode-range: name one glyph per face.
+    document.fonts.load(`13px ${iconFont}`, '\uf018\ue0b0').catch(() => {}),
+  ])
   if (disposed) return
   const term = new Terminal({ fontFamily, fontSize: 13, cursorBlink: true })
   const fit = new FitAddon()

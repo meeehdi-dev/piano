@@ -1,6 +1,26 @@
 @import 'tailwindcss';
 @import '@nuxt/ui';
 
+/* Terminal icons only (Terminal.vue). Private-use ranges only, so text stays in Geist Mono. */
+@font-face {
+  font-family: 'Symbols Nerd Font Mono';
+  src: url('../fonts/SymbolsNerdFontMono-Regular.ttf') format('truetype');
+  unicode-range: U+E000-F8FF, U+F0000-F1AF0;
+}
+/* Powerline separators (the later face wins): icons are 1em wide, these must fit the 0.6em cell. */
+@font-face {
+  font-family: 'Symbols Nerd Font Mono';
+  src: url('../fonts/SymbolsNerdFontMono-Regular.ttf') format('truetype');
+  unicode-range: U+E0B0-E0D4;
+  size-adjust: 60%;
+}
+/* xterm gives a too-wide glyph its own span with a negative letter-spacing: paint it over the next
+   cell's background. 3 is above xterm's selection (1) and selected text (2). */
+.xterm-rows span[style*='letter-spacing: -'] {
+  position: relative;
+  z-index: 3;
+}
+
 @utility carousel-fade {
   mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
 }
