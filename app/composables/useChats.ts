@@ -7,12 +7,38 @@ const activating = new Map<string, Promise<unknown>>() // chat id -> in-flight a
 const liveAt = new Map<string, { status: 'running' | 'blocked'; at: number }>() // chat id -> last markLive (client clock)
 const terminalAt = new Map<string, { running: boolean; at: number }>() // chat id -> last markTerminal (client clock)
 
+let folderReads = 0 // bumped by each read and each local mark: only the newest answer counts
+
+/** Folders that have a shell (the new chat page's terminal). */
+export const useTerminalFolders = () => {
+  const folders = useState<string[]>('terminal-folders', () => [])
+  const refresh = async () => {
+    const n = ++folderReads
+    try {
+      const list = await $fetch<string[]>('/api/terminals')
+      if (n === folderReads) folders.value = list
+    } catch {
+      /* keep the stale list */
+    }
+  }
+  /** Optimistic: the shell of `cwd` started, ended or moved to a chat; the list is loaded again. */
+  const mark = (cwd: string, running: boolean) => {
+    folderReads++
+    const rest = folders.value.filter((f) => f !== cwd)
+    folders.value = running ? [...rest, cwd] : rest
+    void refresh()
+  }
+  return { folders, refresh, mark }
+}
+
 /** Shared chat list (sidebar). Call refresh() after anything that changes titles or order. */
 export const useChats = () => {
   const toast = useToast()
   const chats = useState<ChatSummary[]>('chats', () => [])
   const loaded = useState('chats-loaded', () => false)
   const listedAt = useState('chats-listed-at', () => 0) // start time of the request behind `chats`
+  const takenShell = useState<string | undefined>('taken-shell') // chat that just took a folder shell; its page reads it once
+  const terminalFolders = useTerminalFolders()
   const refresh = async () => {
     if (inflight) {
       queued = true
@@ -36,29 +62,45 @@ export const useChats = () => {
       }
     }
   }
+  /** The new chat takes the shell of its folder, if one runs. */
   const create = async (text?: string, model?: ChatModel | null, cwd?: string) => {
-    const { id } = await $fetch<{ id: string | null }>('/api/chats', {
+    const { id, terminal } = await $fetch<{ id: string | null; terminal?: true }>('/api/chats', {
       method: 'POST',
-      body: { text, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}) },
+      body: { text, ...(model ? { model } : {}), ...(cwd ? { cwd } : {}), terminal: true },
     })
+    if (id && terminal) {
+      takenShell.value = id
+      markTerminal(id, true)
+      if (cwd) terminalFolders.mark(cwd, false)
+    }
     // null = an extension handled the message: no chat exists, stay on the page.
     if (!id) toast.add({ title: 'Handled by an extension' })
     else void refresh()
     return id
   }
+  /** The chat is gone or archived: its terminal view is not restored. */
+  const forgetView = (id: string) => dropDraft(terminalViewKey(id))
   const remove = async (id: string) => {
     await $fetch(`/api/chats/${id}`, { method: 'DELETE' })
     chats.value = chats.value.filter((c) => c.id !== id)
     dropDraft(`chat:${id}`)
+    forgetView(id)
   }
-  const moveToWorktree = async (id: string, branch: string) =>
-    (await $fetch<{ id: string }>(`/api/chats/${id}/worktree`, { method: 'POST', body: { branch } })).id
+  const moveToWorktree = async (id: string, branch: string) => {
+    const r = await $fetch<{ id: string }>(`/api/chats/${id}/worktree`, { method: 'POST', body: { branch } })
+    forgetView(id)
+    return r.id
+  }
   /** `trash`: trash every chat in the worktree (→ `trashed`) instead of moving this one back (→ `id`). */
-  const closeWorktree = (id: string, discard = false, trash = false) =>
-    $fetch<{ id?: string; trashed?: string[]; branchKept?: string }>(`/api/chats/${id}/worktree`, {
+  const closeWorktree = async (id: string, discard = false, trash = false) => {
+    const r = await $fetch<{ id?: string; trashed?: string[]; branchKept?: string }>(`/api/chats/${id}/worktree`, {
       method: 'DELETE',
       ...(discard || trash ? { query: { ...(trash && { trash: 1 }), ...(discard && { discard: 1 }) } } : {}),
     })
+    if (r.id) forgetView(id)
+    r.trashed?.forEach(forgetView)
+    return r
+  }
   /** Closes a live worktree that has no chats. */
   const closeWorktreeAt = (cwd: string, discard = false) =>
     $fetch<{ branchKept?: string }>('/api/worktrees', {
@@ -68,8 +110,11 @@ export const useChats = () => {
   const editChat = async (id: string, body: { name?: string; icon?: string | null }) => {
     await $fetch(`/api/chats/${id}`, { method: 'PATCH', body })
   }
-  const moveTo = async (id: string, cwd: string) =>
-    (await $fetch<{ id: string }>(`/api/chats/${id}/move`, { method: 'POST', body: { cwd } })).id
+  const moveTo = async (id: string, cwd: string) => {
+    const r = await $fetch<{ id: string }>(`/api/chats/${id}/move`, { method: 'POST', body: { cwd } })
+    forgetView(id)
+    return r.id
+  }
   /** Puts an opened chat on the sidebar's active list (optimistic; a failure is fixed by the refresh). */
   const activate = (id: string) => {
     if (!chats.value.find((c) => c.id === id)?.active)
@@ -87,6 +132,7 @@ export const useChats = () => {
   const activation = (id: string) => activating.get(id)
   /** Hides a chat from the sidebar (optimistic). */
   const closeChat = async (id: string) => {
+    forgetView(id)
     await activating.get(id)
     chats.value = chats.value.map((c) => (c.id === id ? { ...c, active: undefined } : c))
     try {

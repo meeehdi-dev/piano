@@ -53,6 +53,9 @@ export const createDraftWriter = (ms = 300) => {
   return { set, flush }
 }
 
+/** Stored while the chat's terminal panel shows (read/write/drop as a draft). */
+export const terminalViewKey = (id: string) => `terminal:${id}`
+
 /** Copies a draft to another key and drops the old one (a chat that got a new id). */
 export const moveDraft = (from: string, to: string) => {
   const text = readDraft(from)

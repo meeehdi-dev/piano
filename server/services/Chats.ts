@@ -108,7 +108,7 @@ export interface MakeChatsDeps {
   trashBin?: string
   /** Git runner (tests inject a fake). */
   gitExec?: Exec
-  terminals?: Pick<Context.Service.Shape<typeof Terminals>, 'has' | 'kill'>
+  terminals?: Pick<Context.Service.Shape<typeof Terminals>, 'has' | 'kill' | 'move'>
 }
 
 const UPSERT_ACTIVE = 'INSERT INTO chat_active (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING' // a send to an active chat keeps its place; create / re-activation lands on top
@@ -450,11 +450,12 @@ export const makeChats = (d: MakeChatsDeps) => {
       const model = yield* parseModel(b.model)
       if (b.cwd !== undefined && (typeof b.cwd !== 'string' || !b.cwd.startsWith('/')))
         return yield* new BadRequest({ message: 'cwd must be an absolute path' })
-      return yield* createIn({
-        text,
-        cwd: typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd,
-        ...(model ? { model } : {}),
-      })
+      const cwd = typeof b.cwd === 'string' ? resolve(b.cwd) : chatsCwd
+      const made = yield* createIn({ text, cwd, ...(model ? { model } : {}) })
+      // Last step, nothing can fail after it: the new chat takes the folder's shell.
+      return b.terminal === true && made.id && d.terminals?.move(cwd, made.id)
+        ? { ...made, terminal: true as const }
+        : made
     })
 
   /** `text` goes to pi; `title` (default `text`) is the raw prompt behind the chat's title and pending view. */
@@ -1261,8 +1262,14 @@ export const makeChats = (d: MakeChatsDeps) => {
       )
     })
 
-  /** The folder of a chat (where its terminal starts). */
-  const cwdOf = (id: string) => locate(id).pipe(Effect.map((l) => l.cwd))
+  /** Where a terminal starts: the folder of chat `id`, or `id` itself when it is a folder `create` accepts. */
+  const cwdOf = (id: string): Effect.Effect<string, NotFound> => {
+    if (!id.startsWith('/')) return locate(id).pipe(Effect.map((l) => l.cwd))
+    const cwd = resolve(id)
+    return cwdKind(cwd).pipe(
+      Effect.flatMap((k) => (k ? Effect.succeed(cwd) : Effect.fail(new NotFound({ message: 'Folder not found' })))),
+    )
+  }
 
   return {
     cwdOf,

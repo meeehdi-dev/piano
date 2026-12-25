@@ -4,7 +4,8 @@ import { Terminal } from '@xterm/xterm'
 import type { TerminalEvent } from '#shared/types/chat'
 
 // Mounted only while visible: showing it again rejoins the shell, which sends `replay` and redraws.
-const props = defineProps<{ chat: string }>()
+/** `rejoin`: a restored view, which attaches to a running shell only and ends silently without one. */
+const props = defineProps<{ chat: string; rejoin?: boolean }>()
 const emit = defineEmits<{ running: []; exit: [error?: string] }>()
 const host = useTemplateRef<HTMLElement>('host')
 const lost = ref(false)
@@ -60,7 +61,7 @@ onMounted(async () => {
   fit.fit()
   if (!isTouch()) term.focus() // a tap still focuses it
 
-  const url = `/api/chats/${props.chat}/terminal`
+  const url = `/api/chats/${encodeURIComponent(props.chat)}/terminal`
   let connected = false
   let replayed = false
   let replaying = 0
@@ -114,17 +115,21 @@ onMounted(async () => {
       close()
       input.close()
       // A retry may not start a shell: a plain `exit` then means the first request never did.
-      emit('exit', e.error ?? (!start && !replayed ? 'The terminal could not start. Try again.' : undefined))
+      const failed = !props.rejoin && !start && !replayed
+      emit('exit', e.error ?? (failed ? 'The terminal could not start. Try again.' : undefined))
     })
     // Native retry would reuse the URL, `start=1` included.
     source.addEventListener('error', () => {
       if (es !== source) return
+      const refused = source.readyState === EventSource.CLOSED // read first: close() sets it
       close()
+      // An HTTP error on the first connection (unknown folder) would repeat for ever; a network error reconnects.
+      if (start && refused) return emit('exit', 'The terminal could not start. Try again.')
       lost.value = true
       timer = setTimeout(() => open(false), Math.min(1000 * 2 ** attempt++, 10000))
     })
   }
-  open(true)
+  open(!props.rejoin)
 
   const sizes = new ResizeObserver(() => {
     if (el.clientWidth && el.clientHeight) fit.fit()
@@ -141,7 +146,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="relative flex size-full flex-col bg-(--ui-bg-panel) p-2">
+  <!-- Over the page's body and footer, under the header. -->
+  <div
+    class="absolute inset-x-0 top-(--ui-header-height) bottom-0 z-30 flex flex-col overflow-hidden bg-(--ui-bg-panel) p-2 lg:rounded-tl-lg"
+  >
     <div ref="host" class="min-h-0 flex-1 overflow-hidden font-mono" />
     <p v-if="lost" class="absolute top-2 right-4 text-xs text-muted" role="status">Reconnecting…</p>
   </div>

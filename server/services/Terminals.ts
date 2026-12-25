@@ -25,6 +25,8 @@ const EARLY_MS = 2000
 const MODES = new Set([1, 9, 47, 1000, 1002, 1003, 1005, 1006, 1015, 1016, 1047, 1049, 2004])
 
 interface Session {
+  /** Chat id, or the folder path of a folder shell (a chat id has no `/`). */
+  key: string
   pty: Pty
   cwd: string
   cols: number
@@ -75,7 +77,7 @@ const resize = (s: Session, cols: number, rows: number) => {
   }
 }
 
-/** One login shell per chat id. */
+/** One login shell per key: a chat id or a folder path. */
 export const makeTerminals = (d: TerminalsDeps = {}) => {
   const spawn = d.spawn ?? spawnShell
   const sessions = new Map<string, Session>()
@@ -101,11 +103,27 @@ export const makeTerminals = (d: TerminalsDeps = {}) => {
     void s.gone.then(() => clearTimeout(timer))
   }
 
+  /** Gives the running shell of `from` to `to`; open streams of `from` get `exit`. False: nothing moved. */
+  const move = (from: string, to: string) => {
+    const s = sessions.get(from)
+    if (!s || sessions.has(to)) return false
+    sessions.delete(from)
+    emit(s, { type: 'exit' })
+    s.listeners.clear()
+    s.key = to
+    sessions.set(to, s)
+    return true
+  }
+
+  /** Folders that have a shell. */
+  const folders = () => [...sessions.keys()].filter((k) => k.startsWith('/'))
+
   const start = (id: string, cwd: string, cols: number, rows: number): Session => {
     const pty = spawn(cwd, cols, rows)
     let release = () => {}
     const gone = new Promise<void>((resolve) => (release = resolve))
     const s: Session = {
+      key: id,
       pty,
       cwd,
       cols,
@@ -123,14 +141,14 @@ export const makeTerminals = (d: TerminalsDeps = {}) => {
     sessions.set(id, s)
     alive.add(s)
     pty.onData((data) => {
-      if (sessions.get(id) !== s) return
+      if (sessions.get(s.key) !== s) return
       keep(s, data)
       emit(s, { type: 'data', data })
     })
     pty.onExit(({ exitCode, signal }) => {
       s.release()
-      if (sessions.get(id) !== s) return
-      sessions.delete(id)
+      if (sessions.get(s.key) !== s) return
+      sessions.delete(s.key)
       const failed = (exitCode !== 0 || !!signal) && Date.now() - s.startedAt < EARLY_MS
       const last = failed ? stripVTControlCharacters(s.output).trim().slice(-500) : ''
       const how = signal ? `signal ${signal}` : `code ${exitCode}`
@@ -215,7 +233,7 @@ export const makeTerminals = (d: TerminalsDeps = {}) => {
     await closeAll()
   }
 
-  return { has: (id: string) => sessions.has(id), attach, input, parseSize, kill, closeAll, dispose }
+  return { has: (id: string) => sessions.has(id), attach, input, parseSize, kill, move, folders, closeAll, dispose }
 }
 
 export class Terminals extends Context.Service<Terminals, ReturnType<typeof makeTerminals>>()(

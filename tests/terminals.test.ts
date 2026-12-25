@@ -241,6 +241,32 @@ describe('Terminals', () => {
     expect([r.t.has('a'), r.t.has('b')]).toEqual([false, true])
   })
 
+  it('move: output, input and exit use the new key, the old one is free, no signal', async () => {
+    const r = rig()
+    const open = r.join('/f')
+    r.join('b')
+    expect(r.t.folders()).toEqual(['/f'])
+    expect(r.t.move('/f', 'b')).toBe(false)
+    expect(r.t.move('/none', 'c')).toBe(false)
+    expect(r.t.move('/f', 'c')).toBe(true)
+    expect(open.got).toEqual([{ type: 'replay', data: '' }, { type: 'exit' }])
+    expect(r.ptys[0]!.signals).toEqual([])
+    expect([r.t.has('/f'), r.t.has('c'), r.t.folders()]).toEqual([false, true, []])
+
+    const chat = r.join('c', { start: false })
+    r.ptys[0]!.out('x')
+    expect(chat.got.at(-1)).toEqual({ type: 'data', data: 'x' })
+    expect(open.got).toHaveLength(2)
+    await r.input('c', { data: 'ls', cols: 80, rows: 24 })
+    expect(r.ptys[0]!.written).toEqual(['ls'])
+
+    r.join('/f')
+    expect(r.ptys).toHaveLength(3)
+    r.ptys[0]!.end(0)
+    expect(chat.got.at(-1)).toEqual({ type: 'exit' })
+    expect([r.t.has('c'), r.t.has('/f')]).toEqual([false, true])
+  })
+
   it('cleanup waits for every shell, also killed ones', async () => {
     vi.useFakeTimers()
     const r = rig()

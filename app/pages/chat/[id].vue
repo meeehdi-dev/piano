@@ -315,28 +315,35 @@ const newChat = () => {
   void navigateTo(c ? newChatPath(c) : '/')
 }
 // --- terminal: covers the chat, which stays mounted (scroll position, draft)
+// Whether it shows is stored per chat; only the toggle and the shell's end change that, not leaving the page.
 const terminal = ref(false)
-const shellRuns = computed(() => !!row.value?.terminal)
-// Each chat is a new page: the first frame shows the header as the last chat left it, then CSS slides to this chat's state.
-const headerLit = useState('header-glow', () => false)
-const wasLit = headerLit.value // the last chat's page is still mounted
-const painted = ref(false)
-const glow = computed(() => (painted.value ? shellRuns.value : wasLit && !shellRuns.value))
-watch(glow, (g) => (headerLit.value = g))
-onMounted(() => requestAnimationFrame(() => requestAnimationFrame(() => (painted.value = true))))
-onBeforeUnmount(() => (headerLit.value = false)) // a page without this header follows
+const rejoin = ref(false) // shown from storage: never starts a shell
+const setTerminal = (show: boolean) => {
+  terminal.value = show
+  rejoin.value = false
+  writeDraft(terminalViewKey(id.value), show ? '1' : '')
+}
+// A shell taken over from the new chat page shows at once, before the list has this chat.
+const takenShell = useState<string | undefined>('taken-shell')
+const tookShell = takenShell.value === id.value ? id.value : undefined
+takenShell.value = undefined
+const shellRuns = computed(() => (row.value ? !!row.value.terminal : id.value === tookShell))
 let shellEndedAt = 0
-watch(id, () => {
-  terminal.value = false
-})
+watch(
+  id,
+  (i) => {
+    terminal.value = rejoin.value = !!readDraft(terminalViewKey(i))
+  },
+  { immediate: true },
+)
 const showChat = async () => {
-  terminal.value = false
+  setTerminal(false)
   seen()
   await nextTick() // the chat is inert until then
   composer.value?.focus()
 }
 const toggleTerminal = () => {
-  if (!terminal.value) return void (terminal.value = true)
+  if (!terminal.value) return setTerminal(true)
   void showChat()
   void refresh() // the shell may have started just before it was hidden
 }
@@ -519,28 +526,18 @@ watch(
   <div class="flex min-w-0 flex-1">
     <UDashboardPanel class="scroll-shadow" :ui="{ body: 'p-0 sm:p-0 gap-0 [container-type:size]' }">
       <template #header>
-        <UDashboardNavbar
+        <ChatHeader
           :title="title"
-          :toggle="{ color: 'neutral', variant: 'ghost' }"
-          class="tool-glow"
-          :class="!glow && 'tool-glow-off'"
-          style="--tool-glow: color-mix(in oklab, var(--ui-text-highlighted) 14%, transparent)"
+          :button="found"
+          :pressed="terminal"
+          :running="shellRuns"
+          :instant="!!tookShell"
+          @toggle="toggleTerminal"
         >
           <template #leading>
             <UIcon :name="`i-lucide-${chatIcon}`" class="size-5 shrink-0 text-secondary" aria-hidden="true" />
           </template>
-          <template v-if="found" #right>
-            <UButton
-              icon="i-lucide-square-terminal"
-              color="neutral"
-              variant="ghost"
-              :class="terminal && 'bg-primary/20 hover:bg-primary/20'"
-              :aria-pressed="terminal"
-              :aria-label="shellRuns ? 'Terminal (running)' : 'Terminal'"
-              @click="toggleTerminal"
-            />
-          </template>
-        </UDashboardNavbar>
+        </ChatHeader>
       </template>
 
       <template #body>
@@ -706,12 +703,14 @@ watch(
 
       <template v-if="found" #footer>
         <!-- Over the body and the footer, under the header. -->
-        <div
+        <LazyChatTerminal
           v-if="terminal"
-          class="absolute inset-x-0 top-(--ui-header-height) bottom-0 z-30 overflow-hidden lg:rounded-tl-lg"
-        >
-          <LazyChatTerminal :key="id" :chat="id" @running="markTerminal(id, true)" @exit="shellEnded" />
-        </div>
+          :key="id"
+          :chat="id"
+          :rejoin="rejoin"
+          @running="markTerminal(id, true)"
+          @exit="shellEnded"
+        />
         <div class="relative bg-(--ui-bg-panel) [--ui-bg-field:var(--ui-bg-base)]" :inert="terminal">
           <UButton
             v-if="!stuck && below"

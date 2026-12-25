@@ -56,6 +56,31 @@ const text = useDraft(() => `new:${cwd.value ?? ''}`)
 const busy = ref(false)
 const error = ref('')
 
+// --- terminal: the shell of the selected folder, over the composer; the first message takes it along
+const toast = useToast()
+const { folders, refresh: refreshFolders, mark: markFolder } = useTerminalFolders()
+usePoll(refreshFolders, 4000)
+const terminal = ref(false)
+// Held while sending: a takeover must not slide the gradient off before the chat page is there.
+const shellRuns = computed<boolean>((prev) => (busy.value ? !!prev : !!cwd.value && folders.value.includes(cwd.value)))
+watch(cwd, () => (terminal.value = false))
+const composer = useTemplateRef<{ focus: () => void }>('composer')
+const showComposer = async () => {
+  terminal.value = false
+  await nextTick() // the composer is inert until then
+  composer.value?.focus()
+}
+const toggleTerminal = () => {
+  if (!terminal.value) return void (terminal.value = true)
+  void showComposer()
+  void refreshFolders() // the shell may have started just before it was hidden
+}
+const shellEnded = (message?: string) => {
+  markFolder(cwd.value!, false)
+  if (message) toast.add({ title: message, color: 'error', ui: { title: 'whitespace-pre-wrap' } })
+  void showComposer()
+}
+
 const start = async () => {
   const t = normalizeMessage(text.value)
   if (busy.value || !t || notFound.value) return
@@ -81,7 +106,14 @@ const start = async () => {
 <template>
   <UDashboardPanel :ui="{ body: 'items-center justify-center' }">
     <template #header>
-      <UDashboardNavbar :title="target?.name ?? 'piano'" :toggle="{ color: 'neutral', variant: 'ghost' }">
+      <ChatHeader
+        :title="target?.name ?? 'piano'"
+        :button="!!cwd"
+        :pressed="terminal"
+        :running="shellRuns"
+        :disabled="busy"
+        @toggle="toggleTerminal"
+      >
         <template #leading>
           <UIcon
             :name="target?.icon ?? 'i-lucide-message-square'"
@@ -89,19 +121,24 @@ const start = async () => {
             aria-hidden="true"
           />
         </template>
-      </UDashboardNavbar>
+      </ChatHeader>
     </template>
     <template #body>
       <ChatComposer
+        ref="composer"
         v-model="text"
         v-model:model="model"
         class="max-w-2xl"
+        :inert="terminal"
         :name="target?.recipient ?? target?.name"
         :status="busy ? 'submitted' : 'ready'"
         :disabled="busy || notFound"
         :error="notFound ? 'Worktree not found' : error"
         @submit="start()"
       />
+    </template>
+    <template v-if="terminal && cwd" #footer>
+      <LazyChatTerminal :key="cwd" :chat="cwd" @running="markFolder(cwd, true)" @exit="shellEnded" />
     </template>
   </UDashboardPanel>
 </template>

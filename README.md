@@ -10,7 +10,7 @@ A web UI for your own pi coding agent. Use it from your phone or any device on y
 - **Settings modal** that edits pi's own config: default model, queue, retry, compaction, `AGENTS.md`, skills, prompts and agents.
 - **Markdown composer** with attachments (paste, drop, pick) and `@` mentions of agents and projects.
 - **Chats can talk to each other:** the `new_chat` and `send_chat` tools let one chat start or message another; `list_targets` and `list_chats` list where to send.
-- **Terminal:** one login shell per chat, in the chat's folder, over the chat. Hiding it keeps it running; a piano restart ends it.
+- **Terminal:** one login shell per chat, in the chat's folder, over the chat. The new chat page has one for the selected folder, and the first message gives it to the new chat. Hiding it keeps it running; a piano restart ends it.
 - **Live streaming** of replies, tool calls, subagents and extension dialogs; running turns survive a piano restart.
 
 ## Requirements
@@ -87,7 +87,7 @@ Before the first `serve`, check in the Tailscale admin console (DNS) that MagicD
 
 - There is no login. The only boundary is the Tailscale Serve identity header (`Tailscale-User-Login` must equal `PIANO_OWNER`) plus the `Host` allowlist (`PIANO_HOSTS`).
 - Any allowed request gets a shell as the macOS user: pi runs bash, and `/api/files` reads anything under `$HOME`, including `~/.ssh`.
-- The terminal gives each allowed request a direct, interactive login shell in a chat's folder, with no approval step.
+- The terminal gives each allowed request a direct, interactive login shell in a chat's, project's, worktree's or agent's folder, with no approval step.
 - Local processes and other macOS users can reach `127.0.0.1:3000` and forge these headers. Run piano only on a Mac you fully trust.
 - Requests with `Sec-Fetch-Site: cross-site` get 403, so links to piano from other websites fail; open it from a bookmark or a typed URL.
 - Never use `tailscale funnel`: it exposes piano to the internet. Keep `HOST=127.0.0.1`.

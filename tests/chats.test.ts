@@ -118,7 +118,11 @@ const rig = (
     pi,
     projects,
     agents,
-    terminals: { has: (id) => shells.has(id), kill: (id) => void shells.delete(id) },
+    terminals: {
+      has: (id) => shells.has(id),
+      kill: (id) => void shells.delete(id),
+      move: (from, to) => shells.delete(from) && !!shells.add(to),
+    },
     chatsCwd,
     dataDir: join(dir, 'data'),
     trashBin,
@@ -482,6 +486,47 @@ describe('Chats: delete', () => {
     expect(existsSync(file)).toBe(false)
     expect([...r.shells]).toEqual(['chat-2'])
     await r.close()
+  })
+
+  it('create with terminal: true takes only the shell of its own folder', async () => {
+    const r = rig()
+    await Effect.runPromise(r.projects.create({ path: r.other, name: 'P' }))
+    r.shells.add(r.other).add(r.chatsCwd)
+
+    const plain = await Effect.runPromise(r.chats.create({ text: 'hi', cwd: r.other }))
+    expect(plain).not.toHaveProperty('terminal')
+    expect((await fail(r.chats.create({ text: '  ', cwd: r.other, terminal: true })))._tag).toBe('BadRequest')
+    expect([...r.shells]).toEqual([r.other, r.chatsCwd])
+
+    const made = await Effect.runPromise(r.chats.create({ text: 'hi', cwd: `${r.other}/`, terminal: true }))
+    expect(made).toMatchObject({ terminal: true })
+    expect([...r.shells]).toEqual([r.chatsCwd, made.id])
+    // no shell left in that folder
+    const next = await Effect.runPromise(r.chats.create({ text: 'hi', cwd: r.other, terminal: true }))
+    expect(next).not.toHaveProperty('terminal')
+    await r.close()
+  })
+
+  it('a handled message leaves the shell with the folder', async () => {
+    const r = rig({
+      spyPi: (pi) =>
+        ({ ...pi, start: async (a: any) => ({ ...(await pi.start(a)), disposition: 'handled' }) }) as PiApi,
+    })
+    r.shells.add(r.chatsCwd)
+    expect(await Effect.runPromise(r.chats.create({ text: 'cmd', terminal: true }))).toEqual({
+      id: null,
+      disposition: 'handled',
+    })
+    expect([...r.shells]).toEqual([r.chatsCwd])
+    await r.close()
+  })
+
+  it('cwdOf accepts a folder that create accepts; others are NotFound', async () => {
+    const r = rig()
+    expect(await Effect.runPromise(r.chats.cwdOf(`${r.chatsCwd}/`))).toBe(r.chatsCwd)
+    expect((await fail(r.chats.cwdOf(r.other)))._tag).toBe('NotFound')
+    await Effect.runPromise(r.projects.create({ path: r.other, name: 'P' }))
+    expect(await Effect.runPromise(r.chats.cwdOf(r.other))).toBe(r.other)
   })
 
   it('pending placeholder: not added when handled; expires after 3 min without a file', async () => {
