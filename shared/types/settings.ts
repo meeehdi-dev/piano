@@ -28,6 +28,11 @@ export type SettingsPatch = Partial<Omit<PiSettings, 'retry' | 'compaction'>> & 
   retry?: Partial<PiSettings['retry']>
   compaction?: Partial<PiSettings['compaction']>
 }
+/** GET/PUT /api/settings/piano: piano's own <dataDir>/settings.json. null = Automatic; `error` = file is not valid JSON. */
+export interface PianoSettings {
+  titleModel: { provider: string; modelId: string } | null
+  error?: string
+}
 /** GET/PUT /api/instructions: <agentDir>/AGENTS.md ('' when missing). */
 export interface Instructions {
   text: string

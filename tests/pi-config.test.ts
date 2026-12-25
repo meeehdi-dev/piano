@@ -248,3 +248,74 @@ describe('files', () => {
     expect(readFileSync(real, 'utf8')).toBe(ln)
   })
 })
+
+describe('piano settings', () => {
+  const model = { provider: 'anthropic', modelId: 'claude-haiku' }
+  const piano = () => {
+    const s = setup()
+    const dir = join(s.agentDir, '..', 'data')
+    const file = join(dir, 'settings.json')
+    const put = (text: string) => {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(file, text)
+    }
+    return { ...s, file, put, json: () => JSON.parse(readFileSync(file, 'utf8')) }
+  }
+  it('missing file → Automatic', () => {
+    expect(piano().c.piano.get()).toEqual({ titleModel: null })
+  })
+  it('write/read round trip', async () => {
+    const s = piano()
+    expect(await s.ok(s.c.piano.put({ titleModel: model }))).toEqual({ titleModel: model })
+    expect(s.c.piano.get()).toEqual({ titleModel: model })
+    expect(s.json()).toEqual({ titleModel: model })
+  })
+  it('keeps unknown keys; null deletes only titleModel', async () => {
+    const s = piano()
+    s.put('{ "other": { "a": 1 } }')
+    await s.ok(s.c.piano.put({ titleModel: model }))
+    expect(s.json()).toEqual({ other: { a: 1 }, titleModel: model })
+    expect(await s.ok(s.c.piano.put({ titleModel: null }))).toEqual({ titleModel: null })
+    expect(s.json()).toEqual({ other: { a: 1 } })
+  })
+  it('bad bodies → BadRequest, no file created', async () => {
+    const s = piano()
+    for (const body of [
+      undefined,
+      null,
+      [],
+      {},
+      { titleModel: null, other: 1 },
+      { titleModel: 'm' },
+      { titleModel: { provider: 'p' } },
+      { titleModel: { provider: 'p', modelId: ' ' } },
+      { titleModel: { provider: 1, modelId: 'm' } },
+      { titleModel: { provider: 'p', modelId: 'x'.repeat(201) } },
+      { titleModel: { ...model, extra: 1 } },
+    ])
+      expect(await tag(s.c.piano.put(body))).toBe('BadRequest')
+    expect(existsSync(s.file)).toBe(false)
+  })
+  it('broken JSON → error on read, Conflict on write, file unchanged', async () => {
+    const s = piano()
+    s.put('{ nope')
+    expect(s.c.piano.get()).toEqual({ titleModel: null, error: expect.any(String) })
+    expect(await tag(s.c.piano.put({ titleModel: model }))).toBe('Conflict')
+    expect(readFileSync(s.file, 'utf8')).toBe('{ nope')
+  })
+  it('bad titleModel shape → Automatic, no error', () => {
+    const s = piano()
+    for (const bad of ['"m"', '{ "provider": "p" }', '{ "provider": "p", "modelId": 3 }']) {
+      s.put(`{ "titleModel": ${bad} }`)
+      expect(s.c.piano.get()).toEqual({ titleModel: null })
+    }
+  })
+  it('leaves generation() and pi’s settings.json alone', async () => {
+    const s = piano()
+    writeFileSync(s.settings, '{"defaultModel":"m"}')
+    const g = s.c.generation()
+    await s.ok(s.c.piano.put({ titleModel: model }))
+    expect(s.c.generation()).toBe(g)
+    expect(readFileSync(s.settings, 'utf8')).toBe('{"defaultModel":"m"}')
+  })
+})

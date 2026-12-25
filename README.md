@@ -7,7 +7,7 @@ A web UI for your own pi coding agent. Use it from your phone or any device on y
 - **Chats are pi sessions.** Start a chat in piano and continue it in a terminal with `pi --resume`, or the other way round.
 - **Projects are folders**, git or not. Git projects also get worktrees: fork a chat into one, see branch and diff status, close it when merged.
 - **Agents are pi agent files** (`~/.pi/agent/agents/<name>.md`), each with its own working folder and instructions.
-- **Settings modal** that edits pi's own config: default model, queue, retry, compaction, `AGENTS.md`, skills, prompts and agents.
+- **Settings modal** that edits pi's own config: default model, queue, retry, compaction, `AGENTS.md`, skills, prompts and agents. It also picks the model for chat titles (piano's own setting; default Automatic).
 - **Markdown composer** with attachments (paste, drop, pick) and `@` mentions of agents and projects.
 - **Chats can talk to each other:** the `new_chat` and `send_chat` tools let one chat start or message another; `list_targets` and `list_chats` list where to send.
 - **Terminal:** one login shell per chat, in the chat's folder, over the chat. The new chat page has one for the selected folder, and the first message gives it to the new chat. Hiding it keeps it running; a piano restart ends it.
@@ -39,7 +39,7 @@ Then open <http://localhost:3000>. For access from other devices, see [Access ov
 |---|---|---|
 | `PIANO_OWNER` | – | Tailscale login allowed in (`Tailscale-User-Login` header). |
 | `PIANO_HOSTS` | – | Comma-separated `Host`/`Origin` allowlist. |
-| `DATA_DIR` | `~/.piano` | Where piano keeps `piano.sqlite` and agent folders. |
+| `DATA_DIR` | `~/.piano` | Where piano keeps `piano.sqlite`, its own `settings.json` and agent folders. |
 | `PI_BIN` | `~/.pi/agent/bin/pi` | pi launcher (absolute path; `PATH` is not searched). |
 | `PIANO_CHATS_CWD` | `~/.piano/chats` | Default folder for a chat created without one. |
 | `HOST` | `127.0.0.1` (`pnpm dev` only) | Bind address. Set `HOST=127.0.0.1` for the built server (loopback; `tailscale serve` proxies to it). |
@@ -51,7 +51,7 @@ Conversations stay in pi's own session files under `~/.pi/agent/sessions`. piano
 
 - **Projects:** a project is one local folder under `$HOME`, git or not. Add one from the sidebar; removing it leaves the folder alone. Chats in a project run in that folder.
 - **Agents:** a pi agent file with piano's extra keys `icon`, `cwd` and `mode` (`primary` shows in the sidebar, `subagent` is only callable by the model). A primary agent's instructions are the `AGENTS.md` in its folder, which pi loads itself.
-- **Settings:** the sidebar footer opens a modal that edits pi's files under `~/.pi/agent` (or `PI_CODING_AGENT_DIR`). Other keys and lines are kept, and idle pi processes restart on the next message with the new config.
+- **Settings:** the sidebar footer opens a modal that edits pi's files under `~/.pi/agent` (or `PI_CODING_AGENT_DIR`). Other keys and lines are kept, and idle pi processes restart on the next message with the new config. The Piano section is the exception: its title model goes to piano's own `settings.json` in `DATA_DIR`, because pi has no title model.
 
 ## Run as a service (launchd)
 

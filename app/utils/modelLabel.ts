@@ -74,3 +74,11 @@ export const groupModels = (models: ModelOption[]) => {
     )
   return { top, other }
 }
+
+/** USelectMenu items (`provider/modelId` values): top models, then the others under a label. */
+export const modelItems = (models: ModelOption[]) => {
+  const item = (m: ModelOption) => ({ label: m.name, value: `${m.provider}/${m.modelId}` })
+  const { top, other } = groupModels(models)
+  const more = other.length ? [{ type: 'label' as const, label: 'More models', value: '' }, ...other.map(item)] : []
+  return [...top.map(item), ...more]
+}

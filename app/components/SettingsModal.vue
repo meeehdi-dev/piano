@@ -33,6 +33,7 @@ const sections: { label: string; value: SettingsSection; icon: string }[] = [
   { label: 'Agents', value: 'agents', icon: 'i-lucide-bot' },
   { label: 'Skills', value: 'skills', icon: 'i-lucide-wrench' },
   { label: 'Prompts', value: 'prompts', icon: 'i-lucide-message-square-text' },
+  { label: 'Piano', value: 'piano', icon: 'i-lucide-piano' },
 ]
 const items = computed<NavigationMenuItem[]>(() =>
   sections.map((s) => ({
@@ -52,7 +53,7 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
   <UModal
     v-model:open="state.open"
     title="Settings"
-    description="Edits pi's own config files."
+    description="Edits pi's config files and piano's own settings."
     :content="{}"
     :ui="{
       content:
@@ -99,6 +100,7 @@ const current = computed(() => sections.find((s) => s.value === state.value.sect
               />
               <SettingsInstructions v-else-if="state.section === 'instructions'" />
               <SettingsAgents v-else-if="state.section === 'agents'" />
+              <SettingsPiano v-else-if="state.section === 'piano'" />
               <SettingsLibrary v-else :key="state.section" :kind="state.section as 'skills'" />
             </template>
           </UCard>

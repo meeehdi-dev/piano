@@ -18,7 +18,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { Agent, AgentInput, AgentMode } from '../../shared/types/agent'
 import type { LibraryInput, LibraryItem, SkillInput } from '../../shared/types/library'
-import type { PiSettings, SettingsResponse } from '../../shared/types/settings'
+import type { PianoSettings, PiSettings, SettingsResponse } from '../../shared/types/settings'
 import {
   frontmatterErrorText,
   parseFrontmatter,
@@ -139,6 +139,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
     agentsSkills: join(opts.homeDir ?? homedir(), '.agents', 'skills'),
     prompts: join(agentDir, 'prompts'),
     agents: join(agentDir, 'agents'),
+    piano: join(dataDir, 'settings.json'),
   }
   let generation = 0
   /** Every piano write to a pi config file bumps this; pooled processes spawned with an older value are released when idle. */
@@ -177,8 +178,8 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
   }
 
   // ---- settings.json
-  const readSettingsFile = (): { raw: Record<string, unknown>; error?: string } => {
-    const t = read(P.settings)
+  const readSettingsFile = (file = P.settings): { raw: Record<string, unknown>; error?: string } => {
+    const t = read(file)
     if (t === undefined) return { raw: {} }
     try {
       const j = JSON.parse(t.replace(/^\uFEFF/, ''))
@@ -256,6 +257,32 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
         }),
       )
       return view()
+    })
+
+  // ---- piano's own <dataDir>/settings.json
+  const isModel = (v: unknown): v is NonNullable<PianoSettings['titleModel']> =>
+    isObj(v) && text(v.provider) && text(v.modelId)
+  const pianoView = (): PianoSettings => {
+    const { raw, error } = readSettingsFile(P.piano)
+    const m = raw.titleModel
+    return {
+      titleModel: isModel(m) ? { provider: m.provider, modelId: m.modelId } : null,
+      ...(error && { error }),
+    }
+  }
+  // No lock: only piano writes this file, and read + write is one synchronous step.
+  const putPiano = (body: unknown): Effect.Effect<PianoSettings, BadRequest | Conflict> =>
+    Effect.gen(function* () {
+      const m = isObj(body) && Object.keys(body).length === 1 ? body.titleModel : undefined
+      if (m !== null && !(isModel(m) && Object.keys(m).length === 2))
+        return yield* new BadRequest({ message: 'Body must be { titleModel: null | { provider, modelId } }' })
+      const { raw, error } = readSettingsFile(P.piano)
+      if (error) return yield* new Conflict({ message: error })
+      if (m === null) delete raw.titleModel
+      else raw.titleModel = m
+      // not `write`: pi does not read this file, so idle pi processes must not restart
+      yield* tryWrite('settings.json', () => writeFileAtomic(P.piano, JSON.stringify(raw, null, 2) + '\n'))
+      return pianoView()
     })
 
   // ---- AGENTS.md
@@ -597,6 +624,7 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
     validId,
     generation: () => generation,
     settings: { get: () => view(), patch: patchSettings },
+    piano: { get: pianoView, put: putPiano },
     instructions: {
       get: () => ({ text: read(P.instructions) ?? '' }),
       put: (t: unknown) =>

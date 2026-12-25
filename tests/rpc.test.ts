@@ -762,6 +762,44 @@ describe('Pi.suggestTitle', () => {
   })
 })
 
+describe('title model', () => {
+  const OPUS = { provider: 'claude-code', modelId: 'claude-opus-5-5' }
+  const HAIKU = 'claude-code/claude-haiku-4-5'
+  const titleRuns = (r: ReturnType<typeof rig>) =>
+    r
+      .log()
+      .filter((l) => l.kind === 'start' && l.argv.includes('-p'))
+      .map((l) => l.argv as string[])
+  const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1]
+
+  it('uses the selected model and keeps --thinking off', async () => {
+    const r = rig({ titleModel: () => OPUS })
+    await r.pi.suggestTitle({ user: 'hello' })
+    const [argv] = titleRuns(r)
+    expect(flag(argv!, '--model')).toBe('claude-code/claude-opus-5-5')
+    expect(flag(argv!, '--thinking')).toBe('off')
+  })
+
+  it.each([
+    ['an unavailable model', { provider: 'claude-code', modelId: 'gone' }],
+    ['the same id from another provider', { provider: 'anthropic', modelId: 'claude-opus-5-5' }],
+    ['no selection', null],
+  ])('falls back to Automatic for %s', async (_name, selected) => {
+    const r = rig({ titleModel: () => selected })
+    await r.pi.suggestTitle({ user: 'hello' })
+    expect(flag(titleRuns(r)[0]!, '--model')).toBe(HAIKU)
+  })
+
+  it('reads the selection for every title', async () => {
+    let selected: typeof OPUS | null = null
+    const r = rig({ titleModel: () => selected })
+    await r.pi.suggestTitle({ user: 'one' })
+    selected = OPUS
+    await r.pi.suggestTitle({ user: 'two' })
+    expect(titleRuns(r).map((a) => flag(a, '--model'))).toEqual([HAIKU, 'claude-code/claude-opus-5-5'])
+  })
+})
+
 describe('RpcClient ids', () => {
   it('are unique across clients', async () => {
     const { cwd } = rig()

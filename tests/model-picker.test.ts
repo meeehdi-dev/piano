@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupModels, isPiDefault, levelFor, shortName } from '../app/utils/modelLabel'
+import { groupModels, isPiDefault, levelFor, modelItems, shortName } from '../app/utils/modelLabel'
 
 const m = (name: string, levels: string[], reasoning = true) => ({
   provider: 'p',
@@ -44,6 +44,21 @@ describe('modelLabel', () => {
     expect(top.map((x) => x.modelId)).toEqual(['opus-5-5', 's55', 'h55', 'fable'])
     expect(other.map((x) => x.modelId)).toEqual(['default', 'opus-5-1', 'opus-4-6', 's45', 'claude-haiku-4-5-20251001'])
     expect(list.filter(isPiDefault).map((x) => x.modelId)).toEqual(['default'])
+  })
+  it('lists top models, then the More models label, then the others', () => {
+    const o = (name: string, modelId: string) => ({
+      provider: 'a',
+      modelId,
+      name,
+      reasoning: true,
+      thinkingLevels: ['off'],
+    })
+    expect(modelItems([o('Claude Opus 4.6', 'o46'), o('Claude Opus 5.5', 'o55')])).toEqual([
+      { label: 'Claude Opus 5.5', value: 'a/o55' },
+      { type: 'label', label: 'More models', value: '' },
+      { label: 'Claude Opus 4.6', value: 'a/o46' },
+    ])
+    expect(modelItems([o('Claude Opus 5.5', 'o55')])).toEqual([{ label: 'Claude Opus 5.5', value: 'a/o55' }])
   })
   it('keeps the family suffix after the version', () => {
     const o = (name: string, modelId: string) => ({

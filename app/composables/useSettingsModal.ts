@@ -7,6 +7,7 @@ export type SettingsSection =
   | 'agents'
   | 'skills'
   | 'prompts'
+  | 'piano'
 export const useSettingsModal = () => {
   const state = useState('settings-modal', () => ({
     open: false,

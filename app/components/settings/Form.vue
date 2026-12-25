@@ -115,12 +115,7 @@ const setVal = (f: Field, v: unknown) => {
     form.value.defaultModel = m.length ? m.join('/') : null
   } else set(form.value as unknown as Record<string, unknown>, f.key, v === '' ? null : v)
 }
-const modelItems = computed(() => {
-  const item = (m: (typeof models.value)[number]) => ({ label: m.name, value: `${m.provider}/${m.modelId}` })
-  const { top, other } = groupModels(models.value)
-  const more = other.length ? [{ type: 'label' as const, label: 'More models', value: '' }, ...other.map(item)] : []
-  return [...top.map(item), ...more]
-})
+const modelOptions = computed(() => modelItems(models.value))
 const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: ${dflt(f)}`)
 </script>
 
@@ -149,7 +144,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
       <USelectMenu
         v-else-if="f.type === 'model'"
         :model-value="(val(f) ?? undefined) as string | undefined"
-        :items="modelItems"
+        :items="modelOptions"
         value-key="value"
         class="w-full"
         :disabled="readOnly"

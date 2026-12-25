@@ -50,7 +50,17 @@ const act = (label: string, icon: string, run: () => unknown) => ({
     run()
   },
 })
-const sections = ['general', 'queue', 'retry', 'compaction', 'instructions', 'agents', 'skills', 'prompts'] as const
+const sections = [
+  'general',
+  'queue',
+  'retry',
+  'compaction',
+  'instructions',
+  'agents',
+  'skills',
+  'prompts',
+  'piano',
+] as const
 const globalGroups = computed(() => {
   const p = paletteItems(chats.value, agents.value, projects.value, worktrees.value, openId.value)
   const link = (i: PaletteItem) => ({ ...i, onSelect: go(i.to) })

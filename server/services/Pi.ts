@@ -22,6 +22,7 @@ import { thinkingLevels } from '../utils/thinking'
 import { listTargets } from '../utils/targets'
 import { AppConfig } from './Config'
 import { Agents } from './Agents'
+import { PiConfig } from './PiConfig'
 import { Projects } from './Projects'
 import { defaultAgentDir, Trust, TrustRequired } from './Trust'
 
@@ -69,6 +70,8 @@ export interface MakePiOptions {
   /** Test-only: dead-cwd sweep interval (default 15 s). */
   sweepMs?: number
   modelsTtlMs?: number
+  /** piano's selected title model, read for each title; null = Automatic (pickCheapModel). */
+  titleModel?(): ChatModel | null
   /** piano's own extension tools (`new_chat`, `send_chat`): `-e <extension>` and `PIANO_TARGETS` for pooled spawns; the marked extension-UI requests are answered here. */
   ext?: { extension: string; targets(): Promise<ChatTarget[]> }
   /** Extra args for a pooled spawn in `cwd` (a sidebar agent's `--append-system-prompt` / `--tools`). pi ignores `--tools` names it has not registered, so piano's own tools are harmless without the extension. */
@@ -965,9 +968,14 @@ export const makePi = (o: MakePiOptions) => {
         return true
       }
     },
-    /** Title + icon via `pi -p` (cheapest model). Writes nothing and never spawns an RPC process. */
+    /** Title + icon via `pi -p` (the selected title model, else the cheapest). Writes nothing and never spawns an RPC process. */
     async suggestTitle(a: { user: string; current?: ChatModel | null }): Promise<{ title?: string; icon?: string }> {
-      const model = pickCheapModel(await api.models(), a.current)
+      const models = await api.models()
+      const selected = o.titleModel?.()
+      const model =
+        selected && models.some((m) => m.provider === selected.provider && m.modelId === selected.modelId)
+          ? selected
+          : pickCheapModel(models, a.current)
       const prompt = `<conversation>\n<user>\n${a.user.slice(0, 2000)}\n</user>\n</conversation>\n\nReply with the JSON object only.`
       const out = await oneShot([
         '-p',
@@ -1047,6 +1055,7 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
       const trust = yield* Trust
       const projects = yield* Projects
       const agents = yield* Agents
+      const config = yield* PiConfig
       const extension = join(process.cwd(), 'pi-ext', 'piano.ts')
       const script = join(process.cwd(), 'pi-host', 'host.mjs')
       const sock = () => join(dataDir, `pi-host-${hostVersion(script).slice(0, 12)}.sock`)
@@ -1067,6 +1076,7 @@ export class Pi extends Context.Service<Pi, PiApi>()('piano/services/Pi') {
           ? { ext: { extension, targets: () => Effect.runPromise(listTargets(projects, agents)) } }
           : {}),
         agentDir: defaultAgentDir(),
+        titleModel: () => config.piano.get().titleModel,
         agentArgs: (cwd) => Effect.runPromise(agents.spawnArgs(cwd)),
         trust: { check: (c) => Effect.runPromise(trust.check(c)) },
       })
