@@ -1,7 +1,4 @@
 <script lang="ts">
-// One shared clock for every timestamp; client-only app (ssr: false).
-const now = ref(Date.now())
-setInterval(() => (now.value = Date.now()), 30_000)
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' })
 const units: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 31_536_000],
@@ -16,6 +13,7 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false })
 const props = defineProps<{ at: number }>()
+const now = useNow()
 const relative = computed(() => {
   const s = (props.at - now.value) / 1000
   const [unit, size] = units.find(([, n]) => Math.abs(s) >= n) ?? []

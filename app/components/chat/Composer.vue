@@ -15,6 +15,8 @@ const props = withDefaults(
     dequeue?: boolean
     /** Context usage, drawn as the composer's top edge. */
     context?: ReturnType<typeof contextLabel>
+    /** The prompt cache has probably expired: fades the context bar. */
+    cold?: boolean
   }>(),
   { status: 'ready', history: () => [] },
 )
@@ -468,10 +470,15 @@ onBeforeUnmount(() => {
       :aria-label="`Context usage ${props.context.text}`"
     >
       <div
-        class="h-0.5 transition-[width] duration-500 motion-reduce:transition-none"
-        :class="
-          props.context.color === 'error' ? 'bg-error' : props.context.color === 'warning' ? 'bg-warning' : 'bg-primary'
-        "
+        class="h-0.5 transition-[width,opacity] duration-500 motion-reduce:transition-none"
+        :class="[
+          props.context.color === 'error'
+            ? 'bg-error'
+            : props.context.color === 'warning'
+              ? 'bg-warning'
+              : 'bg-primary',
+          props.cold && 'opacity-40',
+        ]"
         :style="{ width: `${props.context.pct}%` }"
       />
     </div>

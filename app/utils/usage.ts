@@ -25,3 +25,7 @@ export const contextLabel = (
   }
   return { text: `${tokens === null ? '?' : formatTokens(tokens)}${a}` }
 }
+
+/** `84k tokens in context (42%)`; `pct` comes from `contextLabel`. Undefined when there is nothing to show. */
+export const contextHint = (tokens: number | null | undefined, pct: number | undefined): string | undefined =>
+  tokens ? `${formatTokens(tokens)} tokens in context${pct === undefined ? '' : ` (${Math.round(pct)}%)`}` : undefined

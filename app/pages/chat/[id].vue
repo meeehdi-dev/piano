@@ -488,6 +488,12 @@ const usage = computed(() => {
     : undefined
   return contextLabel(chat.value?.context.tokens ?? null, win, chat.value?.context.autoCompact ?? false)
 })
+// Cache probably expired: gone at once on send, back if the send fails. `running` ignores a new message after a failed run.
+const now = useNow()
+const cold = computed(
+  () => !!row.value && !running.value && !open.value.some((p) => !p.queued) && isCold(row.value, now.value),
+)
+const hint = computed(() => contextHint(chat.value?.context.tokens, usage.value.pct))
 const model = computed({
   get: () => modelState.value,
   async set(next) {
@@ -729,6 +735,21 @@ watch(
               :key="key"
               class="font-mono text-xs text-muted whitespace-pre overflow-x-auto"
               >{{ w.lines.join('\n') }}</pre>
+            <div v-if="cold && row" class="flex items-center gap-2 text-xs text-muted">
+              <UIcon name="i-lucide-moon" class="size-3.5 shrink-0" aria-hidden="true" />
+              <p class="min-w-0">
+                Last active <ChatTime :at="row.updatedAt" />{{ hint ? ` · ${hint}` : '' }} · cache probably expired
+              </p>
+              <UButton
+                class="shrink-0"
+                label="New chat"
+                icon="i-lucide-square-pen"
+                size="xs"
+                color="neutral"
+                variant="soft"
+                @click="newChat"
+              />
+            </div>
             <ChatComposer
               ref="composer"
               v-model="input"
@@ -741,6 +762,7 @@ watch(
               "
               :status="chatStatus"
               :context="usage"
+              :cold="cold"
               dequeue
               @submit="send"
               @command="newChat"

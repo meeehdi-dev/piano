@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { contextLabel, formatTokens } from '../app/utils/usage'
+import { contextHint, contextLabel, formatTokens } from '../app/utils/usage'
 
 describe('formatTokens', () => {
   it('matches pi', () => {
@@ -44,5 +44,20 @@ describe('pct', () => {
     expect(contextLabel(300, 100, false).pct).toBe(100)
     expect(contextLabel(null, 200000, false).pct).toBeUndefined()
     expect(contextLabel(1500, undefined, false).pct).toBeUndefined()
+  })
+})
+
+describe('contextHint', () => {
+  it('tokens and window', () => {
+    expect(contextHint(84000, 42)).toBe('84k tokens in context (42%)')
+    expect(contextHint(84000, 42.4)).toBe('84k tokens in context (42%)')
+  })
+  it('unknown window', () => {
+    expect(contextHint(84000, undefined)).toBe('84k tokens in context')
+  })
+  it('no text without tokens', () => {
+    expect(contextHint(null, undefined)).toBeUndefined()
+    expect(contextHint(undefined, undefined)).toBeUndefined()
+    expect(contextHint(0, 0)).toBeUndefined()
   })
 })

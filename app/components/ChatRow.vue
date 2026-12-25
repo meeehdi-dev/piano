@@ -5,7 +5,11 @@ const props = defineProps<{ chat: ChatSummary; onDone?: () => unknown; indent?: 
 const { chatItems, archiveChat } = useChatMenu()
 const sidebarOpen = useSidebarOpen()
 const items = computed(() => chatItems(props.chat, props.onDone))
+const now = useNow()
 const title = computed(() => props.chat.title || 'New chat')
+// a cold row is faded, except on hover, on keyboard focus, when its chat is open or when a menu is open
+const faded =
+  'opacity-60 hover:opacity-100 has-focus-visible:opacity-100 has-aria-[current=page]:opacity-100 has-aria-expanded:opacity-100 data-[state=open]:opacity-100'
 // hover-only on desktop; always visible on touch
 const revealed =
   'lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
@@ -13,7 +17,7 @@ const revealed =
 
 <template>
   <UContextMenu :items="items">
-    <div class="group relative" :class="indent">
+    <div class="group relative" :class="[indent, isCold(chat, now) && faded]">
       <NuxtLink
         :to="`/chat/${chat.id}`"
         @click="sidebarOpen = false"
