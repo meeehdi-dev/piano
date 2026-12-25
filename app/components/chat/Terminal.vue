@@ -55,6 +55,14 @@ onMounted(async () => {
   term.loadAddon(fit)
   term.loadAddon(new WebLinksAddon(activate))
 
+  // For the CSS below. The mouse also tells: Cmd may go down while another window has the focus.
+  const listeners = new AbortController()
+  const trackCmd = (e: KeyboardEvent | MouseEvent) => el.toggleAttribute('data-cmd', e.metaKey)
+  for (const type of ['keydown', 'keyup', 'mousemove'] as const)
+    window.addEventListener(type, trackCmd, { capture: true, signal: listeners.signal })
+  // Cmd+Tab: the keyup goes to the other app.
+  window.addEventListener('blur', () => el.removeAttribute('data-cmd'), { signal: listeners.signal })
+
   const color = colorReader(el)
   const paint = () => {
     const background = color('var(--ui-bg-panel)')
@@ -155,6 +163,7 @@ onMounted(async () => {
     close()
     sizes.disconnect()
     themes.disconnect()
+    listeners.abort()
     term.dispose()
   }
 })
@@ -165,9 +174,32 @@ onMounted(async () => {
   <div
     class="absolute inset-x-0 top-(--ui-header-height) bottom-0 z-30 flex flex-col overflow-hidden bg-(--ui-bg-panel) p-2 lg:rounded-tl-lg"
   >
-    <div ref="host" class="min-h-0 flex-1 overflow-hidden font-mono" />
+    <div ref="host" class="terminal-host min-h-0 flex-1 overflow-hidden font-mono" />
     <p v-if="lost" class="absolute top-2 right-4 text-xs text-muted" role="status">Reconnecting…</p>
   </div>
 </template>
 
 <style src="@xterm/xterm/css/xterm.css" />
+
+<!-- Not scoped: xterm makes these elements. A link shows as one only on hover with Cmd. -->
+<style>
+/* xterm draws every OSC 8 link as style 5 (dashed), so a program's own dashed underline is hidden too. */
+.terminal-host .xterm-underline-5:not(.xterm-strikethrough) {
+  text-decoration-line: none;
+}
+
+/* The hover underline is an inline style. Underlines 1-4 come from the program: keep them. */
+.terminal-host:not([data-cmd])
+  .xterm-rows
+  [style*='underline']:not(.xterm-underline-1, .xterm-underline-2, .xterm-underline-3, .xterm-underline-4) {
+  text-decoration-line: none !important;
+}
+
+.terminal-host:not([data-cmd]) .xterm-rows .xterm-strikethrough[style*='underline'] {
+  text-decoration-line: line-through !important;
+}
+
+.terminal-host:not([data-cmd]) .xterm .xterm-cursor-pointer {
+  cursor: inherit;
+}
+</style>
