@@ -24,6 +24,7 @@ usePoll(refreshAgents, 15000)
 usePoll(refreshProjects, 15000)
 usePoll(refreshWorktrees, 15000)
 usePoll(refreshGit, 15000)
+usePoll(useClaudeUsage().refresh, 60_000)
 onMounted(() => {
   void fetchGit()
 })
@@ -248,6 +249,15 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
           />
         </button>
         <div v-else class="relative flex w-full items-center justify-center">
+          <!-- Touch devices have no ⌘K. -->
+          <UButton
+            icon="i-lucide-search"
+            color="neutral"
+            variant="ghost"
+            aria-label="Search"
+            class="absolute start-1 hidden pointer-coarse:inline-flex"
+            @click="chatSearch = { label: 'Search', all: true }"
+          />
           <NuxtLink
             :to="logoTo"
             @click="closeSidebar"
@@ -599,7 +609,7 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
         </nav>
       </template>
       <template #footer="{ collapsed }">
-        <div class="flex w-full items-center gap-1" :class="collapsed && 'flex-col justify-center'">
+        <div class="flex w-full items-center" :class="collapsed && 'flex-col gap-3'">
           <UTooltip :text="muted ? 'Unmute sound' : 'Mute sound'" :content="{ side: collapsed ? 'right' : 'top' }">
             <UButton
               :icon="muted ? 'i-lucide-volume-x' : 'i-lucide-volume-2'"
@@ -610,30 +620,18 @@ const onResizeStart = (e: MouseEvent | TouchEvent, start: (e: any) => void) => {
               @click="muted = !muted"
             />
           </UTooltip>
-          <UTooltip v-if="collapsed" text="Search (⌘K)" :content="{ side: 'right' }">
-            <UButton
-              icon="i-lucide-search"
-              color="neutral"
-              variant="ghost"
-              aria-label="Search"
-              @click="chatSearch = { label: 'Search', all: true }"
-            />
-          </UTooltip>
-          <UButton
-            v-else
-            color="neutral"
-            variant="soft"
-            icon="i-lucide-search"
-            aria-label="Search"
-            class="min-w-0 flex-1 text-dimmed"
-            @click="chatSearch = { label: 'Search', all: true }"
-          >
-            <span class="truncate">Search…</span>
-            <span class="ms-auto flex shrink-0 items-center gap-0.5 pointer-coarse:hidden">
-              <UKbd value="meta" class="bg-(--ui-bg-base)" />
-              <UKbd value="k" class="bg-(--ui-bg-base)" />
-            </span>
-          </UButton>
+          <!-- Uneven margins: the button's own padding is part of the gap, so both sides look the same. -->
+          <USeparator
+            v-if="!collapsed"
+            orientation="vertical"
+            class="ms-0.5 me-2 h-auto self-stretch pointer-coarse:ms-0"
+          />
+          <ClaudeUsage :collapsed="collapsed" />
+          <USeparator
+            v-if="!collapsed"
+            orientation="vertical"
+            class="ms-2 me-0.5 h-auto self-stretch pointer-coarse:me-0"
+          />
           <UTooltip text="Settings" :content="{ side: collapsed ? 'right' : 'top' }">
             <UButton
               icon="i-lucide-settings"

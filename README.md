@@ -11,6 +11,7 @@ A web UI for your own pi coding agent. Use it from your phone or any device on y
 - **Markdown composer** with attachments (paste, drop, pick) and `@` mentions of agents and projects.
 - **Chats can talk to each other:** the `new_chat` and `send_chat` tools let one chat start or message another; `list_targets` and `list_chats` list where to send.
 - **Terminal:** one login shell per chat, in the chat's folder, over the chat. The new chat page has one for the selected folder, and the first message gives it to the new chat. Hiding it keeps it running; a piano restart ends it.
+- **Claude usage** in the sidebar footer: the 5-hour and 7-day limits of your Claude plan, read through the `claude` CLI with the same login as pi. Set `PI_CLAUDE_CODE_CONFIG_DIR` (e.g. `~/.claude` as an absolute path; the launchd plist sets it).
 - **Live streaming** of replies, tool calls, subagents and extension dialogs; running turns survive a piano restart.
 
 ## Requirements
