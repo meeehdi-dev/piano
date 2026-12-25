@@ -103,7 +103,7 @@ pnpm lint       # oxlint, oxfmt --check, knip, jscpd
 pnpm fix        # autofix
 ```
 
-Enable the pre-commit hook (runs `pnpm lint`) once per clone: `git config core.hooksPath .githooks`. Design and decisions: [PLAN.md](PLAN.md).
+`pnpm install` enables the pre-commit hook (lefthook: `pnpm lint`, `pnpm typecheck` and `pnpm test`). Design and decisions: [PLAN.md](PLAN.md).
 
 ## Contributing
 
