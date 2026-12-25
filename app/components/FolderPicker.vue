@@ -164,7 +164,7 @@ function add(path: string) {
             v-model="newName"
             placeholder="Folder name"
             aria-label="New folder name"
-            autofocus
+            :autofocus="!isTouch()"
             class="min-w-0 flex-1"
           />
           <UButton type="submit" label="Create" :loading="mkBusy" :disabled="!newName.trim()" />

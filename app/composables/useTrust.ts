@@ -27,6 +27,8 @@ export const useTrust = () => {
           resolver?.(null)
           const choice = await new Promise<string | null>((ok) => {
             resolver = ok
+            // The dialog stores the focused element and refocuses it on close: the keyboard would pop up.
+            if (isTouch()) (document.activeElement as HTMLElement | null)?.blur()
             open.value = t
           })
           if (!choice) throw Object.assign(new Error('Cancelled'), { cancelled: true })

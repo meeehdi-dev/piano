@@ -7,9 +7,9 @@ const emit = defineEmits<{ answer: [body: { value?: string; confirmed?: boolean;
 const text = ref(props.dialog.prefill ?? '')
 const root = useTemplateRef<HTMLElement>('root')
 
-// Only the oldest card focuses; first control is the input/textarea, else the first button.
+// Only the oldest card focuses, never on touch; first control is the input/textarea, else the first button.
 function focusFirst() {
-  if (props.first && !props.dialog.questionnaire)
+  if (props.first && !props.dialog.questionnaire && !isTouch())
     root.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
 }
 onMounted(focusFirst)

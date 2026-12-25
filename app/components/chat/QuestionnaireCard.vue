@@ -78,7 +78,7 @@ const tab = (i: number, key: string | typeof OTHER, first: boolean) =>
   sel.value[i] === key || (sel.value[i] === undefined && first) ? 0 : -1
 
 function focusFirst() {
-  if (props.first) body.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
+  if (props.first && !isTouch()) body.value?.querySelector<HTMLElement>('textarea, input, button')?.focus()
 }
 onMounted(focusFirst)
 watch(() => props.first, focusFirst, { flush: 'post' })
@@ -202,7 +202,7 @@ watch(step, () => nextTick(focusFirst))
                   aria-label="Other answer"
                   maxlength="4000"
                   class="w-full"
-                  autofocus
+                  :autofocus="!isTouch()"
                   @keydown.enter.exact.prevent="enter"
                 />
               </template>

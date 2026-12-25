@@ -418,13 +418,13 @@ const top = useTemplateRef<HTMLElement>('top')
 const content = useTemplateRef<HTMLElement>('content')
 const composer = useTemplateRef<{ focus: () => void }>('composer')
 
-// The last dialog card unmounts with the focus in it: give the focus back to the composer (not on touch: no keyboard pop-up, not over a text selection: it would be lost).
+// The last dialog card unmounts with the focus in it: give the focus back to the composer (not over a text selection: it would be lost; the composer ignores this on touch).
 watch(
   () => live.value.dialogs.length,
   (n) => {
     const a = document.activeElement
     const idle = !a || a === document.body
-    if (!n && idle && !getSelection()?.toString() && !matchMedia('(pointer: coarse)').matches) composer.value?.focus()
+    if (!n && idle && !getSelection()?.toString()) composer.value?.focus()
   },
   { flush: 'post' },
 )

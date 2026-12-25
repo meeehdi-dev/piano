@@ -1,6 +1,11 @@
 <template>
   <UApp :toaster="toaster">
-    <UTheme :props="{ modal: { content: { onOpenAutoFocus: focusFirstField } } }">
+    <UTheme
+      :props="{
+        modal: { content: { onOpenAutoFocus: focusFirstField } },
+        selectMenu: { searchInput: isTouch() ? { autofocus: false } : undefined },
+      }"
+    >
       <NuxtLayout>
         <NuxtPage />
       </NuxtLayout>

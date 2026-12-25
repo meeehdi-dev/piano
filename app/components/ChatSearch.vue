@@ -18,7 +18,7 @@ const paletteBox = ref<HTMLElement>()
 async function del(c: ChatSummary) {
   await ra.deleteChat(c)
   confirmId.value = undefined
-  paletteBox.value?.querySelector('input')?.focus()
+  if (!isTouch()) paletteBox.value?.querySelector('input')?.focus()
 }
 // Same lists as the sidebar: an agent's chats, or a project's chats including its worktrees.
 const list = computed(() => {

@@ -58,7 +58,7 @@ onMounted(async () => {
 
   term.open(el)
   fit.fit()
-  term.focus()
+  if (!isTouch()) term.focus() // a tap still focuses it
 
   const url = `/api/chats/${props.chat}/terminal`
   let connected = false

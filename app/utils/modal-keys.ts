@@ -1,6 +1,6 @@
 // Dialog keyboard helpers: focus the first field on open (nothing on touch), and ⌘/Ctrl+Enter confirms the top dialog.
 
-/** Touch devices: no dialog focuses a field or opens a list by itself (no keyboard pop-up). */
+/** Touch devices: no text field gets programmatic focus and no dialog opens a list by itself (no keyboard pop-up). */
 export const isTouch = () => matchMedia('(pointer: coarse)').matches
 
 /**

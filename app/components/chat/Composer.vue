@@ -77,7 +77,9 @@ function onHistory(dir: 'up' | 'down') {
   editor()?.commands.focus(d < 0 ? 'start' : 'end')
 }
 
-defineExpose({ focus: () => editor()?.commands.focus('end') })
+// Focus by piano itself, not by a user action in the editor: never on touch (no keyboard pop-up).
+const focusEnd = () => void (isTouch() || editor()?.commands.focus('end'))
+defineExpose({ focus: focusEnd })
 
 // Slash commands piano handles itself; anything else (e.g. pi's own /commands) is sent as typed.
 const commands = [
@@ -142,15 +144,15 @@ function insertAttachment(path: string) {
   const e = editor()
   if (!e) return
   const { $from, $to } = e.state.selection
-  if (e.isActive('codeBlock')) return void e.chain().focus().insertContent(path).run()
+  const chain = () => (isTouch() ? e.chain() : e.chain().focus()) // runs after the upload
+  if (e.isActive('codeBlock')) return void chain().insertContent(path).run()
   const before =
     $from.parentOffset > 0 &&
     !/\s/.test($from.parent.textBetween($from.parentOffset - 1, $from.parentOffset, undefined, '\0'))
   const after =
     $to.parentOffset >= $to.parent.content.size ||
     !/\s/.test($to.parent.textBetween($to.parentOffset, $to.parentOffset + 1, undefined, '\0'))
-  e.chain()
-    .focus()
+  chain()
     .insertContent([
       ...(before ? [{ type: 'text', text: ' ' }] : []),
       { type: 'attachment', attrs: { path } },
@@ -309,7 +311,7 @@ watch(
     if (!e) return
     if (text.value) load(text.value)
     else refresh()
-    if (!props.disabled) e.commands.focus('end')
+    if (!props.disabled) focusEnd()
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(e.view.dom)
@@ -322,7 +324,7 @@ watch(
 const route = useRoute()
 watch(
   () => route.fullPath.split('#')[0],
-  () => !props.disabled && editor()?.commands.focus('end'),
+  () => !props.disabled && focusEnd(),
   { flush: 'post' },
 )
 onMounted(() => {
