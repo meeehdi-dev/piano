@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync, rmdirSync, statSync } from 'node
 import { join } from 'node:path'
 import { Db } from './Db'
 import { Pi } from './Pi'
+import { PiConfig } from './PiConfig'
 import { defaultAgentDir, loadInstalledPi } from './Trust'
 import { defaultSessionsRoot } from '../utils/sessionFile'
 
@@ -11,6 +12,8 @@ const DAY = 86_400_000
 const BATCH = 100
 
 export interface PruneDeps {
+  /** The owner's switch, read at the start of every run. */
+  enabled: () => boolean
   sessionsRoot: string
   agentDir: string
   /** Defaults to macOS `/usr/bin/trash` (as Chats). */
@@ -137,7 +140,7 @@ export const makePrune = (d: PruneDeps) => {
 
   let running = false
   const run = async (): Promise<PruneSummary | undefined> => {
-    if (running) return undefined
+    if (running || !d.enabled()) return undefined
     running = true
     const s: PruneSummary = { sessions: 0, dirs: 0, trust: 0, releases: 0 }
     try {
@@ -180,8 +183,10 @@ export class Prune extends Context.Service<Prune, ReturnType<typeof makePrune>>(
     Effect.gen(function* () {
       const db = yield* Db
       const pi = yield* Pi
+      const config = yield* PiConfig
       const agentDir = defaultAgentDir()
       const prune = makePrune({
+        enabled: () => config.piano.get().prune,
         sessionsRoot: defaultSessionsRoot(),
         agentDir,
         busy: pi.has,

@@ -122,13 +122,13 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
 <template>
   <div class="flex flex-col gap-2">
     <p v-if="res?.error" role="alert" class="rounded-lg bg-(--ui-bg-base) p-2 text-sm text-error">
-      settings.json is not valid JSON ({{ res.error }}). Fix it by hand; editing is disabled.
+      settings.json cannot be read or is not valid JSON. Fix it by hand; editing is disabled.
     </p>
     <UFormField v-for="f in fields" :key="f.key" :label="f.label">
       <USwitch
         v-if="f.type === 'bool'"
         :model-value="(val(f) ?? dflt(f)) as boolean"
-        :disabled="readOnly"
+        :disabled="readOnly || saving"
         @update:model-value="setVal(f, $event)"
       />
       <UInput
@@ -136,7 +136,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
         type="number"
         min="0"
         class="w-full"
-        :disabled="readOnly"
+        :disabled="readOnly || saving"
         :placeholder="placeholder(f)"
         :model-value="String(val(f) ?? '')"
         @update:model-value="setVal(f, $event === '' ? null : Number($event))"
@@ -147,7 +147,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
         :items="modelOptions"
         value-key="value"
         class="w-full"
-        :disabled="readOnly"
+        :disabled="readOnly || saving"
         :placeholder="placeholder(f)"
         @update:model-value="setVal(f, $event)"
       />
@@ -156,7 +156,7 @@ const placeholder = (f: Field) => (dflt(f) === null ? 'pi default' : `Default: $
         :model-value="(val(f) ?? undefined) as string | undefined"
         :items="f.items"
         class="w-full"
-        :disabled="readOnly"
+        :disabled="readOnly || saving"
         :placeholder="placeholder(f)"
         @update:model-value="setVal(f, $event)"
       />

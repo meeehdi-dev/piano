@@ -179,15 +179,14 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
 
   // ---- settings.json
   const readSettingsFile = (file = P.settings): { raw: Record<string, unknown>; error?: string } => {
-    const t = read(file)
-    if (t === undefined) return { raw: {} }
     try {
-      const j = JSON.parse(t.replace(/^\uFEFF/, ''))
+      const j = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
       if (isObj(j)) return { raw: j }
-    } catch {
-      /* below */
+    } catch (e) {
+      // only a missing file means "no settings": any other failure must not look empty and get overwritten
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { raw: {} }
     }
-    return { raw: {}, error: 'settings.json is not valid JSON' }
+    return { raw: {}, error: 'settings.json cannot be read or is not valid JSON' }
   }
   const view = (): SettingsResponse => {
     const { raw, error } = readSettingsFile()
@@ -267,18 +266,24 @@ export const makePiConfig = (opts: { agentDir: string; dataDir: string; homeDir?
     const m = raw.titleModel
     return {
       titleModel: isModel(m) ? { provider: m.provider, modelId: m.modelId } : null,
+      // fail safe: an unreadable or broken file may hold `prune: false`, so nothing is pruned
+      prune: !error && raw.prune !== false,
       ...(error && { error }),
     }
   }
   // No lock: only piano writes this file, and read + write is one synchronous step.
   const putPiano = (body: unknown): Effect.Effect<PianoSettings, BadRequest | Conflict> =>
     Effect.gen(function* () {
-      const m = isObj(body) && Object.keys(body).length === 1 ? body.titleModel : undefined
-      if (m !== null && !(isModel(m) && Object.keys(m).length === 2))
-        return yield* new BadRequest({ message: 'Body must be { titleModel: null | { provider, modelId } }' })
+      const { titleModel: m, prune } = isObj(body) && Object.keys(body).length === 1 ? body : {}
+      if (!bool(prune) && m !== null && !(isModel(m) && Object.keys(m).length === 2))
+        return yield* new BadRequest({
+          message: 'Body must be { titleModel: null | { provider, modelId } } or { prune: boolean }',
+        })
       const { raw, error } = readSettingsFile(P.piano)
       if (error) return yield* new Conflict({ message: error })
-      if (m === null) delete raw.titleModel
+      if (prune === true) delete raw.prune
+      else if (prune === false) raw.prune = false
+      else if (m === null) delete raw.titleModel
       else raw.titleModel = m
       // not `write`: pi does not read this file, so idle pi processes must not restart
       yield* tryWrite('settings.json', () => writeFileAtomic(P.piano, JSON.stringify(raw, null, 2) + '\n'))

@@ -1,4 +1,4 @@
-import type { Instructions, PianoSettings, SettingsPatch, SettingsResponse } from '#shared/types/settings'
+import type { Instructions, PianoPatch, PianoSettings, SettingsPatch, SettingsResponse } from '#shared/types/settings'
 
 /** settings.json (allow-listed keys), the global AGENTS.md and piano's own settings. */
 export const useSettings = () => {
@@ -21,7 +21,7 @@ export const useSettings = () => {
   const saveInstructions = async (text: string) => {
     instructions.value = (await $fetch<Instructions>('/api/instructions', { method: 'PUT', body: { text } })).text
   }
-  const savePiano = async (body: Pick<PianoSettings, 'titleModel'>) => {
+  const savePiano = async (body: PianoPatch) => {
     piano.value = await $fetch<PianoSettings>('/api/settings/piano', { method: 'PUT', body })
   }
   return { res, instructions, piano, load, save, saveInstructions, savePiano }

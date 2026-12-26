@@ -20,7 +20,7 @@ const age = (f: string, days: number) => {
   utimesSync(f, t, t)
 }
 
-const rig = (o: { busy?: Set<string>; active?: string[]; onActive?: () => void } = {}) => {
+const rig = (o: { busy?: Set<string>; active?: string[]; onActive?: () => void; enabled?: () => boolean } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'piano-prune-')))
   const sessionsRoot = join(dir, 'sessions')
   const agentDir = join(dir, 'agent')
@@ -41,6 +41,7 @@ const rig = (o: { busy?: Set<string>; active?: string[]; onActive?: () => void }
     sessionsRoot,
     agentDir,
     trashBin: bin,
+    enabled: o.enabled ?? (() => true),
     busy: (f) => o.busy?.has(f) ?? false,
     activeIds: async () => {
       o.onActive?.()
@@ -57,6 +58,41 @@ const rig = (o: { busy?: Set<string>; active?: string[]; onActive?: () => void }
   })
   return { dir, agentDir, bin2, session, prune }
 }
+
+describe('prune switch', () => {
+  it('disabled: touches nothing; the value is read on every run', async () => {
+    let on = false
+    const r = rig({ enabled: () => on })
+    const old = r.session('--a--', 'old', 40)
+    const empty = join(r.dir, 'sessions/--empty--')
+    mkdirSync(empty)
+    const trust = join(r.agentDir, 'trust.json')
+    const dead = JSON.stringify({ [join(r.dir, 'nope')]: true })
+    writeFileSync(trust, dead)
+    const rel = join(r.agentDir, 'install/releases')
+    mkdirSync(join(rel, '1.0.0'))
+    mkdirSync(join(rel, '1.1.0'))
+    const cv = join(r.agentDir, 'install/current-version')
+    writeFileSync(cv, '1.1.0\n')
+    age(cv, 10)
+
+    expect(await r.prune.run()).toBeUndefined()
+    expect(existsSync(old)).toBe(true)
+    expect(existsSync(empty)).toBe(true)
+    expect(readFileSync(trust, 'utf8')).toBe(dead)
+    expect(readdirSync(rel).sort()).toEqual(['1.0.0', '1.1.0'])
+    expect(readdirSync(r.bin2)).toEqual([])
+
+    on = true
+    expect(await r.prune.run()).toMatchObject({ sessions: 1, trust: 1, releases: 1 })
+    expect(existsSync(old)).toBe(false)
+
+    on = false
+    const again = r.session('--a--', 'again', 40)
+    expect(await r.prune.run()).toBeUndefined()
+    expect(existsSync(again)).toBe(true)
+  })
+})
 
 describe('prune sessions', () => {
   it('trashes old sessions, keeps new, busy and active, removes empty dirs', async () => {

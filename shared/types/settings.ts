@@ -17,7 +17,7 @@ export interface PiSettings {
   }
   compaction: { enabled: boolean | null; reserveTokens: number | null; keepRecentTokens: number | null }
 }
-/** GET/PUT /api/settings. `defaults` = pi's documented defaults (settings.md); `error` = file is not valid JSON (read-only until fixed). */
+/** GET/PUT /api/settings. `defaults` = pi's documented defaults (settings.md); `error` = file cannot be read or is not valid JSON (read-only until fixed). */
 export interface SettingsResponse {
   settings: PiSettings
   defaults: PiSettings
@@ -28,11 +28,16 @@ export type SettingsPatch = Partial<Omit<PiSettings, 'retry' | 'compaction'>> & 
   retry?: Partial<PiSettings['retry']>
   compaction?: Partial<PiSettings['compaction']>
 }
-/** GET/PUT /api/settings/piano: piano's own <dataDir>/settings.json. null = Automatic; `error` = file is not valid JSON. */
+/** GET/PUT /api/settings/piano: piano's own <dataDir>/settings.json. `error` = file cannot be read or is not valid JSON. */
 export interface PianoSettings {
+  /** null = Automatic. */
   titleModel: { provider: string; modelId: string } | null
+  /** Daily cleanup (server/services/Prune.ts). Default true; false when the file is broken. */
+  prune: boolean
   error?: string
 }
+/** PUT /api/settings/piano body: exactly one key. */
+export type PianoPatch = Pick<PianoSettings, 'titleModel'> | Pick<PianoSettings, 'prune'>
 /** GET/PUT /api/instructions: <agentDir>/AGENTS.md ('' when missing). */
 export interface Instructions {
   text: string

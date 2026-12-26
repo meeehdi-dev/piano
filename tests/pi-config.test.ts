@@ -261,13 +261,13 @@ describe('piano settings', () => {
     }
     return { ...s, file, put, json: () => JSON.parse(readFileSync(file, 'utf8')) }
   }
-  it('missing file → Automatic', () => {
-    expect(piano().c.piano.get()).toEqual({ titleModel: null })
+  it('missing file → Automatic, prune on', () => {
+    expect(piano().c.piano.get()).toEqual({ titleModel: null, prune: true })
   })
   it('write/read round trip', async () => {
     const s = piano()
-    expect(await s.ok(s.c.piano.put({ titleModel: model }))).toEqual({ titleModel: model })
-    expect(s.c.piano.get()).toEqual({ titleModel: model })
+    expect(await s.ok(s.c.piano.put({ titleModel: model }))).toEqual({ titleModel: model, prune: true })
+    expect(s.c.piano.get()).toEqual({ titleModel: model, prune: true })
     expect(s.json()).toEqual({ titleModel: model })
   })
   it('keeps unknown keys; null deletes only titleModel', async () => {
@@ -275,8 +275,26 @@ describe('piano settings', () => {
     s.put('{ "other": { "a": 1 } }')
     await s.ok(s.c.piano.put({ titleModel: model }))
     expect(s.json()).toEqual({ other: { a: 1 }, titleModel: model })
-    expect(await s.ok(s.c.piano.put({ titleModel: null }))).toEqual({ titleModel: null })
+    expect(await s.ok(s.c.piano.put({ titleModel: null }))).toEqual({ titleModel: null, prune: true })
     expect(s.json()).toEqual({ other: { a: 1 } })
+  })
+  it('prune: false is stored, true deletes the key; other keys stay', async () => {
+    const s = piano()
+    s.put(JSON.stringify({ other: 1, titleModel: model }))
+    expect(await s.ok(s.c.piano.put({ prune: false }))).toEqual({ titleModel: model, prune: false })
+    expect(s.c.piano.get().prune).toBe(false)
+    expect(s.json()).toEqual({ other: 1, titleModel: model, prune: false })
+    await s.ok(s.c.piano.put({ titleModel: null }))
+    expect(s.json()).toEqual({ other: 1, prune: false })
+    expect(await s.ok(s.c.piano.put({ prune: true }))).toEqual({ titleModel: null, prune: true })
+    expect(s.json()).toEqual({ other: 1 })
+  })
+  it('non-boolean prune in the file → on', () => {
+    const s = piano()
+    for (const bad of ['null', '0', '"false"']) {
+      s.put(`{ "prune": ${bad} }`)
+      expect(s.c.piano.get()).toEqual({ titleModel: null, prune: true })
+    }
   })
   it('bad bodies → BadRequest, no file created', async () => {
     const s = piano()
@@ -292,22 +310,42 @@ describe('piano settings', () => {
       { titleModel: { provider: 1, modelId: 'm' } },
       { titleModel: { provider: 'p', modelId: 'x'.repeat(201) } },
       { titleModel: { ...model, extra: 1 } },
+      { other: true },
+      { prune: null },
+      { prune: 'false' },
+      { prune: 0 },
+      { prune: false, titleModel: null },
+      { prune: false, other: 1 },
     ])
       expect(await tag(s.c.piano.put(body))).toBe('BadRequest')
     expect(existsSync(s.file)).toBe(false)
   })
-  it('broken JSON → error on read, Conflict on write, file unchanged', async () => {
+  it('broken JSON → error and prune off on read, Conflict on write, file unchanged', async () => {
     const s = piano()
     s.put('{ nope')
-    expect(s.c.piano.get()).toEqual({ titleModel: null, error: expect.any(String) })
+    expect(s.c.piano.get()).toEqual({ titleModel: null, prune: false, error: expect.any(String) })
     expect(await tag(s.c.piano.put({ titleModel: model }))).toBe('Conflict')
+    expect(await tag(s.c.piano.put({ prune: true }))).toBe('Conflict')
     expect(readFileSync(s.file, 'utf8')).toBe('{ nope')
+  })
+  it('unreadable file (a directory) → error and prune off on read, Conflict on write, nothing overwritten', async () => {
+    const s = piano()
+    for (const dir of [s.file, s.settings]) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'keep'), 'x')
+    }
+    expect(s.c.piano.get()).toEqual({ titleModel: null, prune: false, error: expect.any(String) })
+    expect(await tag(s.c.piano.put({ titleModel: model }))).toBe('Conflict')
+    expect(await tag(s.c.piano.put({ prune: true }))).toBe('Conflict')
+    expect(s.c.settings.get().error).toEqual(expect.any(String))
+    expect(await tag(s.c.settings.patch({ defaultModel: 'm' }))).toBe('Conflict')
+    for (const dir of [s.file, s.settings]) expect(readFileSync(join(dir, 'keep'), 'utf8')).toBe('x')
   })
   it('bad titleModel shape → Automatic, no error', () => {
     const s = piano()
     for (const bad of ['"m"', '{ "provider": "p" }', '{ "provider": "p", "modelId": 3 }']) {
       s.put(`{ "titleModel": ${bad} }`)
-      expect(s.c.piano.get()).toEqual({ titleModel: null })
+      expect(s.c.piano.get()).toEqual({ titleModel: null, prune: true })
     }
   })
   it('leaves generation() and pi’s settings.json alone', async () => {
