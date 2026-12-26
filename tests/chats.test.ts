@@ -138,8 +138,8 @@ const rig = (
   }
   const piLogs = () =>
     readFileSync(piLog, 'utf8')
-      .trim()
       .split('\n')
+      .slice(0, -1) // a last line without its line end is still being written
       .filter(Boolean)
       .map((l) => JSON.parse(l))
   return {
