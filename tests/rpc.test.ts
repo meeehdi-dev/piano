@@ -917,7 +917,7 @@ describe('pi host', () => {
       const second = '/tmp/hh/second.jsonl'
       await b.pi.send(second, b.cwd, 'hi')
       expect((await hostClient(newH.socket).hello()).children.some((c: any) => c.meta?.key === second)).toBe(true)
-      b.pi.detachAll() // simulated rebuild: nothing is killed
+      b.pi.detachAll() // simulated restart: nothing is killed
 
       const c = rig({ host: newH })
       expect(await c.pi.ready).toBe(true)

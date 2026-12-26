@@ -7,7 +7,7 @@ import { childEnv } from '../services/Pi'
 /** The login shell of the user record, with piano's runtime variables removed. */
 export const shellLaunch = (base: NodeJS.ProcessEnv = process.env, shell = userInfo().shell ?? '/bin/zsh') => {
   const env: NodeJS.ProcessEnv = { ...childEnv(base), SHELL: shell, TERM: 'xterm-256color', COLORTERM: 'truecolor' }
-  if (!env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LANG = 'en_US.UTF-8' // launchd sets no locale
+  if (!env.LANG && !env.LC_ALL && !env.LC_CTYPE) env.LANG = 'en_US.UTF-8' // the parent process may set no locale
   return { file: shell, args: ['-l'], env }
 }
 
