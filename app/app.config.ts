@@ -12,7 +12,7 @@ export default defineAppConfig({
       secondary: 'blue',
       success: 'green',
       info: 'blue',
-      warning: 'yellow',
+      warning: 'orange',
       error: 'red',
       neutral: 'zinc',
     },
