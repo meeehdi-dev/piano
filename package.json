@@ -32,6 +32,7 @@
     "shiki": "4.6.1"
   },
   "devDependencies": {
+    "@types/node": "26.6.12",
     "jscpd": "5.4.3",
     "knip": "6.55.0",
     "lefthook": "2.3.3",
