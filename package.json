@@ -12,10 +12,10 @@
     "prepare": "git config --local --fixed-value --unset-all core.hooksPath .githooks; lefthook install || true"
   },
   "dependencies": {
-    "@comark/plugin-shiki": "0.10.1",
-    "@comark/vue": "0.10.1",
-    "@iconify-json/lucide": "1.2.165",
-    "@nuxt/ui": "^4.13.2",
+    "@comark/plugin-shiki": "0.11.0",
+    "@comark/vue": "0.11.0",
+    "@iconify-json/lucide": "1.2.169",
+    "@nuxt/ui": "^4.13.3",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-hard-break": "^3.35.2",
     "@tiptap/extension-list": "^3.35.2",
@@ -23,24 +23,24 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-web-links": "0.12.0",
     "@xterm/xterm": "6.0.0",
-    "comark": "0.10.1",
+    "comark": "0.11.0",
     "diff": "9.0.0",
     "effect": "4.2.1",
     "mermaid": "13.0.0",
     "node-pty": "1.1.0",
     "nuxt": "^4.7.1",
-    "shiki": "4.6.1"
+    "shiki": "4.8.2"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "jscpd": "5.4.3",
-    "knip": "6.55.0",
+    "jscpd": "5.4.4",
+    "knip": "6.57.0",
     "lefthook": "2.3.3",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.1"
+    "vue-tsc": "^3.4.4"
   },
   "engines": {
     "node": ">=26"
