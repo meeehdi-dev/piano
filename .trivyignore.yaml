@@ -108,3 +108,8 @@ vulnerabilities:
       - pkg:npm/tar@7.5.24
     statement: Build-time only dependency of @vercel/nft; piano has no build step
     expired_at: 2027-01-06
+  - id: CVE-2026-159117
+    purls:
+      - pkg:npm/node-forge@1.4.5
+    statement: Fixed in 1.5.0, younger than the 7-day minimumReleaseAge until 2027-01-03 18:29 UTC
+    expired_at: 2027-01-06
